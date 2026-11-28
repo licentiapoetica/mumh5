@@ -8,9 +8,10 @@
 
   // Everything is chosen here, with a preview, before anything is sent: what to show, which
   // sound goes with it and the quality. In a browser, and on Wayland, the system's own dialog
-  // picks the screen or window.
+  // picks the screen or window. While a screen is shared, the same dialog changes that share.
   let { onclose }: { onclose: () => void } = $props();
   const target = share.dialog!;
+  const changing = share.screenOn && share.host === target;
 
   let info = $state<{ portal: boolean; audio: 'pipewire' | 'loopback' | 'browser' | 'none'; micLabel: string }>({ portal: true, audio: desktop ? 'none' : 'browser', micLabel: '' });
   // What to show: the screen (or a window), or a camera
@@ -24,13 +25,19 @@
   let preview = $state.raw<MediaStream | null>(null);
   let apps = $state<string[]>([]);
   // '' none, 'all' everything, 'app:<name>' one program
-  let audio = $state('');
+  const soundBefore = changing ? share.soundChoice : '';
+  let audio = $state(soundBefore);
+  // Saved only on Start or Apply, so Cancel leaves a running share as it is
+  let quality = $state(store.settings.shareQuality);
+  let resolution = $state(store.settings.shareResolution);
+  let content = $state(store.settings.shareContent);
   let browserAudio = $state(false);
   let busy = $state(false);
   let error = $state('');
   let handedOver = false;
   let video = $state<HTMLVideoElement>();
-  $effect(() => { if (video) video.srcObject = preview; });
+  const shown = $derived(preview ?? (changing ? share.stream : null));
+  $effect(() => { if (video) video.srcObject = shown; });
 
   let listing = $state(false);
   async function loadSources() {
@@ -133,6 +140,21 @@
     return s.getAudioTracks()[0];
   }
 
+  function saveChoices() {
+    Object.assign(store.settings, { shareQuality: quality, shareResolution: resolution, shareContent: content });
+    store.saveSettings();
+  }
+
+  // System sound comes with a capture request; only its audio track is kept
+  async function loopback(): Promise<MediaStreamTrack | undefined> {
+    desktop!.pickScreenSource(selected || sources[0]?.id || '');
+    const extra = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true });
+    extra.getVideoTracks().forEach(t => t.stop());
+    return extra.getAudioTracks()[0];
+  }
+
+  const virtualTarget = () => audio === 'all' ? { kind: 'all' as const } : { kind: 'app' as const, name: audio.slice(4) };
+
   async function start() {
     if (!preview) return;
     if (kind === 'camera' && !(await share.confirmDirectShare())) return;
@@ -145,14 +167,10 @@
       if (kind === 'camera') { /* nothing to add */ }
       else if (audio && info.audio === 'pipewire') {
         usesVirtualMic = true;
-        await desktop!.shareAudioStart(audio === 'all' ? { kind: 'all' } : { kind: 'app', name: audio.slice(4) });
+        await desktop!.shareAudioStart(virtualTarget());
         preview.addTrack(await virtualMic());
       } else if (audio && info.audio === 'loopback') {
-        // System sound comes with a capture request; only its audio track is kept
-        desktop!.pickScreenSource(selected);
-        const extra = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true });
-        extra.getVideoTracks().forEach(t => t.stop());
-        const track = extra.getAudioTracks()[0];
+        const track = await loopback();
         if (track) preview.addTrack(track);
       }
     } catch (e) {
@@ -162,21 +180,58 @@
       return;
     }
     handedOver = true;
-    share.go(target, preview, usesVirtualMic, kind);
+    saveChoices();
+    share.go(target, preview, usesVirtualMic, kind, kind === 'screen' ? audio : '');
+    onclose();
+  }
+
+  async function apply() {
+    busy = true;
+    error = '';
+    // undefined keeps the sound as it is, null ends it
+    let sound: MediaStreamTrack | null | undefined;
+    let usesVirtualMic = share.usesVirtualMic;
+    try {
+      if (!desktop) {
+        // The browser's picker gives sound together with the picture
+        if (preview) sound = preview.getAudioTracks()[0] ?? null;
+      } else if (audio !== soundBefore) {
+        if (!audio) { sound = null; usesVirtualMic = false; }
+        else if (info.audio === 'pipewire') {
+          // A running virtual microphone only gets other programs linked to it
+          await desktop.shareAudioStart(virtualTarget());
+          if (!soundBefore) { usesVirtualMic = true; sound = await virtualMic(); }
+        } else if (info.audio === 'loopback') sound = await loopback() ?? null;
+      }
+    } catch (e) {
+      if (!soundBefore && info.audio === 'pipewire') desktop!.shareAudioStop();
+      error = `Could not capture the sound: ${(e as Error).message}`;
+      busy = false;
+      return;
+    }
+    // Cancelled while waiting: change() lets go of what was captured and the settings stay
+    if (share.dialog === target) saveChoices();
+    handedOver = true;
+    // The sound travels on its own; the picture's stream is only the picture
+    const picture = preview ? new MediaStream(preview.getVideoTracks()) : null;
+    if (preview && !desktop) preview.getAudioTracks().slice(1).forEach(t => t.stop());
+    await share.change(target, picture, sound, usesVirtualMic, audio);
     onclose();
   }
 
   onDestroy(() => { if (!handedOver) dropPreview(); });
 </script>
 
-<Modal title="Share your screen" {onclose} width={760}>
-  <p class="help">mumh5 users in your channel can watch. Nothing is sent until you press Start sharing.</p>
+<Modal title={changing ? 'Change your screen share' : 'Share your screen'} {onclose} width={760}>
+  <p class="help">{changing ? 'Viewers keep watching. Nothing changes until you press Apply.' : 'mumh5 users in your channel can watch. Nothing is sent until you press Start sharing.'}</p>
 
+  {#if !changing}
   <div class="kinds" role="tablist" aria-label="What to share">
     <button role="tab" aria-selected={kind === 'screen'} class:active={kind === 'screen'} disabled={!canScreen}
       title={canScreen ? undefined : 'This browser cannot capture the screen'} onclick={() => setKind('screen')}>Screen or window</button>
     <button role="tab" aria-selected={kind === 'camera'} class:active={kind === 'camera'} onclick={() => setKind('camera')}>Camera</button>
   </div>
+  {/if}
 
   {#if !canScreen}<p class="help">This browser cannot capture the screen (no browser on Android or iOS can), so only a camera can be shared from here. Watching other people's screens works.</p>{/if}
   {#if kind === 'camera'}
@@ -205,14 +260,14 @@
       {/each}
     </ul>
   {:else}
-    <div class="row"><button class="btn" onclick={chooseElsewhere}>{preview ? 'Choose another screen or window...' : 'Choose a screen or window...'}</button></div>
+    <div class="row"><button class="btn" onclick={chooseElsewhere}>{shown ? 'Choose another screen or window...' : 'Choose a screen or window...'}</button></div>
   {/if}
 
   <span class="label">Preview</span>
   <div class="preview">
     <!-- svelte-ignore a11y_media_has_caption -->
     <video bind:this={video} class:mirror={kind === 'camera' && store.settings.cameraMirror && preview?.getVideoTracks()[0]?.getSettings().facingMode !== 'environment'} autoplay playsinline muted></video>
-    {#if !preview}<p>Nothing chosen yet</p>{/if}
+    {#if !shown}<p>Nothing chosen yet</p>{/if}
   </div>
 
   <div class="row two">
@@ -224,6 +279,8 @@
             <option value="">No sound</option>
             <option value="all">Everything except mumh5</option>
             {#each apps as a (a)}<option value={`app:${a}`}>{a}</option>{/each}
+            <!-- The program being heard may be quiet right now -->
+            {#if soundBefore.startsWith('app:') && !apps.includes(soundBefore.slice(4))}<option value={soundBefore}>{soundBefore.slice(4)}</option>{/if}
           </select>
         {:else if info.audio === 'loopback'}
           <select id="sh-audio" bind:value={audio}>
@@ -238,19 +295,19 @@
     {#if kind === 'screen'}
       <div>
         <label for="sh-quality">Quality</label>
-        <select id="sh-quality" bind:value={store.settings.shareQuality} onchange={() => store.saveSettings()}>
+        <select id="sh-quality" bind:value={quality}>
           {#each Object.entries(QUALITY) as [id, q] (id)}<option value={id}>{q.label}</option>{/each}
         </select>
       </div>
       <div title="The largest height viewers get. A smaller picture needs less processing and upload. A smaller screen or window is not enlarged.">
         <label for="sh-resolution">Resolution</label>
-        <select id="sh-resolution" bind:value={store.settings.shareResolution} onchange={() => store.saveSettings()}>
+        <select id="sh-resolution" bind:value={resolution}>
           {#each ['full', '1440', '1080', '720'] as const as id (id)}<option value={id}>{RESOLUTIONS[id]}</option>{/each}
         </select>
       </div>
       <div title="What to keep when the computer or connection cannot manage both: sharp text, or a smooth frame rate for games and video.">
         <label for="sh-content">Optimize for</label>
-        <select id="sh-content" bind:value={store.settings.shareContent} onchange={() => store.saveSettings()}>
+        <select id="sh-content" bind:value={content}>
           <option value="detail">Sharp text</option>
           <option value="motion">Games and motion</option>
         </select>
@@ -264,7 +321,11 @@
 
   {#snippet footer()}
     <button class="btn" onclick={onclose}>Cancel</button>
-    <button class="btn primary" disabled={!preview || busy} onclick={start}>{busy ? 'Starting...' : 'Start sharing'}</button>
+    {#if changing}
+      <button class="btn primary" disabled={busy} onclick={apply}>{busy ? 'Applying...' : 'Apply'}</button>
+    {:else}
+      <button class="btn primary" disabled={!preview || busy} onclick={start}>{busy ? 'Starting...' : 'Start sharing'}</button>
+    {/if}
   {/snippet}
 </Modal>
 

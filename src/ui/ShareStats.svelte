@@ -62,7 +62,8 @@
         rows.push(['Video jitter', ms(video.jitter)]);
       }
     }
-    if (audio) {
+    // A screen share without sound still has a place for it, with nothing sent
+    if (audio && (own ? audio.bytesSent : audio.bytesReceived)) {
       rows.push(['Audio codec', codecName(report, audio.codecId)]);
       rows.push(['Audio bitrate', kbit(`${key}a`, own ? audio.bytesSent : audio.bytesReceived, audio.timestamp)]);
       if (!own) rows.push(['Audio packets lost', String(audio.packetsLost ?? 0)]);

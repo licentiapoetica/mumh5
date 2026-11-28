@@ -756,6 +756,70 @@ try {
   assert.ok(Math.abs(sent.scale - Math.max(1, sourceHeight / 720)) < 0.01, `scaled to 720p: ${JSON.stringify(sent)}`);
   await bob.page.waitForFunction(() => (document.querySelector('.spot .pic > video') as HTMLVideoElement).videoHeight <= 721, null, { timeout: 15000 });
   console.log(`ok: resolution, frame rate and motion mode apply (${sourceHeight} high source, ${JSON.stringify(sent)})`);
+  // The running share takes other choices and another picture; the viewer stays connected
+  const state = () => alice.page.evaluate(() => {
+    const pcs = ((window as any).__pcs as RTCPeerConnection[]).filter(pc => pc.connectionState !== 'closed');
+    const sender = pcs.flatMap(pc => pc.getSenders()).find(s => s.track?.kind === 'video')!;
+    const params = sender.getParameters();
+    return { connections: pcs.length, track: sender.track!.id, live: sender.track!.readyState, hint: sender.track!.contentHint,
+      capture: sender.track!.getSettings().frameRate!, keep: params.degradationPreference, fps: params.encodings[0].maxFramerate, scale: params.encodings[0].scaleResolutionDownBy! };
+  });
+  const change = async (choose: () => Promise<unknown>, confirm = 'Apply') => {
+    await alice.page.locator('.stage').getByRole('button', { name: 'Change', exact: true }).first().click();
+    const dialog = alice.page.getByRole('dialog', { name: 'Change your screen share' });
+    await choose();
+    await alice.page.getByRole('dialog', { name: 'Change your screen share' }).getByRole('button', { name: confirm, exact: true }).click();
+    await dialog.waitFor({ state: 'detached' });
+  };
+  const changeDialog = alice.page.getByRole('dialog', { name: 'Change your screen share' });
+  const viewerFrames = () => bob.page.evaluate(() => (document.querySelector('.spot .pic > video') as HTMLVideoElement).getVideoPlaybackQuality().totalVideoFrames);
+  const original = await state();
+  await change(() => changeDialog.getByLabel('Quality').selectOption('low'), 'Cancel');
+  assert.deepEqual(await state(), original, 'Cancel changes nothing');
+  await change(async () => {
+    await changeDialog.getByLabel('Quality').selectOption('low');
+    await changeDialog.getByLabel('Resolution').selectOption('full');
+    await changeDialog.getByLabel('Optimize for').selectOption('detail');
+  });
+  await alice.page.waitForTimeout(500);
+  const slower = await state();
+  assert.deepEqual([slower.connections, slower.track, slower.keep, slower.hint, slower.fps, slower.scale], [1, original.track, 'maintain-resolution', 'detail', 30, 1], JSON.stringify(slower));
+  assert.ok(slower.capture <= 30, `slowed: ${slower.capture}`);
+  await bob.page.waitForFunction(() => (document.querySelector('.spot .pic > video') as HTMLVideoElement).videoHeight > 721, null, { timeout: 20000 });
+  await change(async () => {
+    await changeDialog.getByLabel('Quality').selectOption('high');
+    for (let i = 0; i < 6 && !(await changeDialog.locator('.sources button').count()); i++) {
+      await changeDialog.locator('.sources button').first().waitFor({ timeout: 10000 }).catch(() => changeDialog.getByRole('button', { name: 'Refresh' }).click());
+    }
+    await changeDialog.locator('.sources button').first().click();
+    await alice.page.waitForFunction(() => (document.querySelector('.preview video') as HTMLVideoElement).srcObject !== null);
+    await alice.page.waitForTimeout(1000);
+  });
+  await alice.page.waitForTimeout(500);
+  const other = await state();
+  assert.notEqual(other.track, original.track, 'a new capture is sent');
+  assert.deepEqual([other.connections, other.live, other.fps], [1, 'live', 60], JSON.stringify(other));
+  assert.ok(other.capture > 30, `faster again: ${other.capture}`);
+  const had = await viewerFrames();
+  await bob.page.waitForFunction(n => (document.querySelector('.spot .pic > video') as HTMLVideoElement).getVideoPlaybackQuality().totalVideoFrames > n + 20, had, { timeout: 20000 });
+  assert.equal(await view.getByRole('slider', { name: 'Stream volume' }).count(), 0, 'no volume control without sound');
+  console.log('ok: source and quality change while sharing, the viewer keeps the connection');
+  // Sound added to the running share reaches the same connection, where the system offers it
+  await alice.page.locator('.stage').getByRole('button', { name: 'Change', exact: true }).first().click();
+  const soundSelect = changeDialog.getByLabel('Sound');
+  await alice.page.waitForTimeout(1000);
+  if (await soundSelect.isEnabled()) {
+    await soundSelect.selectOption('all');
+    await changeDialog.getByRole('button', { name: 'Apply' }).click();
+    await view.getByRole('slider', { name: 'Stream volume' }).waitFor({ timeout: 20000 });
+    assert.equal((await state()).connections, 1);
+    await change(() => changeDialog.getByLabel('Sound').selectOption(''));
+    await alice.page.waitForFunction(() => ((window as any).__pcs as RTCPeerConnection[]).filter(pc => pc.connectionState !== 'closed').every(pc => pc.getSenders().every(s => s.track?.kind !== 'audio')));
+    console.log('ok: sound added and removed while sharing');
+  } else {
+    await changeDialog.getByRole('button', { name: 'Cancel' }).click();
+    console.log('skipped: no screen share sound on this system');
+  }
   await alice.page.locator('.me').getByRole('button', { name: 'Stop sharing your screen' }).click();
   await watch.waitFor({ state: 'detached' });
 

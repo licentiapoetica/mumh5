@@ -50,6 +50,8 @@ export interface Watching {
   session: number;
   kind: ShareKind;
   stream: MediaStream | null;
+  // Sound has arrived; a screen share keeps a silent place for it, so the track alone says nothing
+  sound?: boolean;
   state: 'connecting' | 'live' | 'failed';
   route?: ShareRoute;
   error?: string;
@@ -99,9 +101,12 @@ class ScreenShare {
   error = $state('');
   // The large picture is in a window of its own; the main window keeps only a bar for it
   poppedOut = $state(false);
-  // The server the start dialog is open for
+  // The program whose sound goes with our screen, as chosen in the dialog; empty is none
+  soundChoice = '';
+  // The server the share dialog is open for, to start a share or to change the running one
   dialog = $state.raw<Session | null>(null);
-  private usesVirtualMic = false;
+  // The sound of the running share comes from the virtual microphone
+  usesVirtualMic = false;
 
   private peers = new Map<number, RTCPeerConnection>();
   private watchPcs = new Map<number, RTCPeerConnection>();
@@ -210,8 +215,78 @@ class ScreenShare {
     }
   }
 
+  // The same dialog for a running screen share
+  changeScreen(): void {
+    if (this.screenOn && !this.dialog) { this.error = ''; this.dialog = this.host; }
+  }
+
+  // A screen track as the chosen quality and purpose want it
+  private async prepare(track: MediaStreamTrack): Promise<void> {
+    // Text on a screen must stay sharp; a game may blur a little but should move smoothly
+    track.contentHint = store.settings.shareContent;
+    // The quality may have been chosen after the capture started. Constraints replace each other,
+    // so what the capture was asked for stays, or its size could change here.
+    await track.applyConstraints({ ...track.getConstraints(), frameRate: { max: QUALITY[store.settings.shareQuality].fps } }).catch(() => {});
+  }
+
+  // How a video track is sent to one viewer
+  private async tune(sender: RTCRtpSender): Promise<void> {
+    const track = sender.track;
+    if (track?.kind !== 'video') return;
+    const params = sender.getParameters();
+    const camera = this.kind === 'camera';
+    params.degradationPreference = camera || store.settings.shareContent === 'motion' ? 'maintain-framerate' : 'maintain-resolution';
+    const quality = QUALITY[store.settings.shareQuality];
+    for (const enc of params.encodings ?? []) {
+      enc.maxBitrate = camera ? cameraBitrate() : quality.bitrate;
+      if (camera) continue;
+      enc.maxFramerate = quality.fps;
+      enc.scaleResolutionDownBy = screenScale(track);
+    }
+    await sender.setParameters(params).catch(() => {});
+  }
+
+  // The system's "stop sharing" control, or the shared window closing. A track we replaced says nothing
+  private stopWhenEnded(track: MediaStreamTrack): void {
+    track.addEventListener('ended', () => { if (this.stream?.getVideoTracks()[0] === track) this.stop(); });
+  }
+
+  // Another source, sound or quality for the running screen share; viewers keep their connection.
+  // video null keeps the picture; sound undefined keeps the sound, null ends it
+  async change(s: Session, video: MediaStream | null, sound: MediaStreamTrack | null | undefined, usesVirtualMic: boolean, soundChoice: string): Promise<void> {
+    const old = this.stream;
+    if (this.dialog !== s || this.host !== s || !old || !this.screenOn) {
+      video?.getTracks().forEach(t => t.stop());
+      sound?.stop();
+      // Only a virtual microphone made for this change; a running share keeps its own
+      if (usesVirtualMic && !this.usesVirtualMic) desktop?.shareAudioStop();
+      return;
+    }
+    this.dialog = null;
+    const picture = video?.getVideoTracks()[0] ?? old.getVideoTracks()[0];
+    const audio = sound === undefined ? old.getAudioTracks()[0] : sound;
+    const next = new MediaStream(audio ? [picture, audio] : [picture]);
+    if (video) this.stopWhenEnded(picture);
+    // Viewers who join from here on get the new tracks
+    this.stream = next;
+    const hadVirtualMic = this.usesVirtualMic;
+    this.usesVirtualMic = usesVirtualMic;
+    this.soundChoice = soundChoice;
+    await this.prepare(picture);
+    if (this.stream !== next) return;
+    await Promise.all([...this.peers.values()].flatMap(pc => pc.getTransceivers().map(async t => {
+      const track = t.receiver.track.kind === 'video' ? picture : audio ?? null;
+      if (t.sender.track !== track) {
+        await t.sender.replaceTrack(track).catch(e => { this.error = `A viewer did not get the change: ${(e as Error).message}`; });
+      }
+      await this.tune(t.sender);
+    })));
+    for (const track of old.getTracks()) if (!next.getTracks().includes(track)) track.stop();
+    if (hadVirtualMic && !usesVirtualMic) desktop?.shareAudioStop();
+  }
+
   // The dialog hands over what it captured
-  go(s: Session, stream: MediaStream, usesVirtualMic: boolean, kind: ShareKind = 'screen'): void {
+  go(s: Session, stream: MediaStream, usesVirtualMic: boolean, kind: ShareKind = 'screen', soundChoice = ''): void {
     const dialog = this.dialog;
     this.dialog = null;
     if (!s.client || this.stream || (kind === 'screen' && (dialog !== s || screenRoute() === 'off'))) {
@@ -220,15 +295,13 @@ class ScreenShare {
       return;
     }
     for (const t of stream.getVideoTracks()) {
-      // Text on a screen must stay sharp; a face or a game may blur a little but should move smoothly
-      t.contentHint = kind === 'camera' ? 'motion' : store.settings.shareContent;
-      // The quality may have been chosen after the capture started. Constraints replace each other,
-      // so what the capture was asked for stays, or its size could change here.
-      if (kind === 'screen') t.applyConstraints({ ...t.getConstraints(), frameRate: { max: QUALITY[store.settings.shareQuality].fps } }).catch(() => {});
-      // The system's "stop sharing" control
-      t.addEventListener('ended', () => this.stop());
+      // A face may blur a little but should move smoothly
+      if (kind === 'camera') t.contentHint = 'motion';
+      else void this.prepare(t);
+      this.stopWhenEnded(t);
     }
     this.usesVirtualMic = usesVirtualMic;
+    this.soundChoice = soundChoice;
     this.kind = kind;
     this.facingAway = stream.getVideoTracks()[0]?.getSettings().facingMode === 'environment';
     this.cameras = 0;
@@ -312,6 +385,8 @@ class ScreenShare {
   }
 
   private release(): void {
+    // A dialog changing this share has nothing left to change
+    if (this.dialog && this.dialog === this.host) this.dialog = null;
     this.dropPeers();
     this.stream?.getTracks().forEach(t => t.stop());
     this.stream = null;
@@ -441,6 +516,8 @@ class ScreenShare {
     const pc = this.watchPcs.get(session);
     this.watchPcs.delete(session);
     pc?.close();
+    // The next connection says again whether there is sound
+    if (this.watchOf(session)?.sound) this.watches = this.watches.map(w => w.session === session ? { ...w, sound: false } : w);
   }
 
   private setWatchState(session: number, state: Watching['state'], stream?: MediaStream, detail?: Pick<Watching, 'route' | 'error'>): void {
@@ -560,11 +637,12 @@ class ScreenShare {
 
   private async offerTo(a: OfferAttempt): Promise<void> {
     const { session: s, viewer, request, route } = a;
-    const stream = this.stream;
-    if (!stream || !this.offerCurrent(a)) return;
+    if (!this.offerCurrent(a)) return;
     try {
       const config = await (a.lease?.config ?? this.rtcConfig(route));
-      if (!this.offerCurrent(a) || a.route !== route) return;
+      // Read after waiting: the source may have changed meanwhile
+      const stream = this.stream;
+      if (!stream || !this.offerCurrent(a) || a.route !== route) return;
       const pc = new RTCPeerConnection(config);
       this.peers.set(viewer, pc);
       recordHistory(pc, true);
@@ -580,22 +658,12 @@ class ScreenShare {
           else this.failOffer(a, 'Could not connect to the viewer.');
         } else if (pc.connectionState === 'closed') this.dropPeer(viewer);
       });
-      for (const track of stream.getTracks()) {
-        const sender = pc.addTrack(track, stream);
-        if (track.kind !== 'video') continue;
-        const params = sender.getParameters();
-        const camera = this.kind === 'camera';
-        params.degradationPreference = camera || store.settings.shareContent === 'motion' ? 'maintain-framerate' : 'maintain-resolution';
-        const quality = QUALITY[store.settings.shareQuality];
-        for (const enc of params.encodings ?? []) {
-          enc.maxBitrate = camera ? cameraBitrate() : quality.bitrate;
-          if (camera) continue;
-          enc.maxFramerate = quality.fps;
-          enc.scaleResolutionDownBy = screenScale(track);
-        }
-        await sender.setParameters(params).catch(() => {});
-        if (!current()) return;
-      }
+      // All in one go, so a change of source finds every sender
+      for (const track of stream.getTracks()) pc.addTrack(track, stream);
+      // A screen share without sound keeps a place for it, so it can be added without reconnecting
+      if (this.kind === 'screen' && !stream.getAudioTracks().length) pc.addTransceiver('audio', { direction: 'sendonly', streams: [stream] });
+      await Promise.all(pc.getSenders().map(sender => this.tune(sender)));
+      if (!current()) return;
       await pc.setLocalDescription({ type: 'offer', sdp: stereo((await pc.createOffer()).sdp ?? '') });
       await this.gathered(pc);
       if (!current() || !pc.localDescription) return;
@@ -623,7 +691,13 @@ class ScreenShare {
       recordHistory(pc, false);
       const current = () => mine() && this.watchPcs.get(sharer) === pc;
       pc.addEventListener('track', e => {
-        if (current()) this.setWatchState(sharer, pc.connectionState === 'connected' ? 'live' : 'connecting', e.streams[0], { route });
+        if (!current()) return;
+        this.setWatchState(sharer, pc.connectionState === 'connected' ? 'live' : 'connecting', e.streams[0], { route });
+        if (e.track.kind !== 'audio') return;
+        const heard = () => { if (current()) this.watches = this.watches.map(w => w.session === sharer ? { ...w, sound: true } : w); };
+        // A received track stays muted until its first packet
+        if (e.track.muted) e.track.addEventListener('unmute', heard, { once: true });
+        else heard();
       });
       pc.addEventListener('connectionstatechange', () => {
         if (!current()) return;
