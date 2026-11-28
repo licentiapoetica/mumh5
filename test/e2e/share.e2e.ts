@@ -806,6 +806,21 @@ try {
   console.log('ok: source and quality change while sharing, the viewer keeps the connection');
   // Sound added to the running share reaches the same connection, where the system offers it
   await alice.page.locator('.stage').getByRole('button', { name: 'Change', exact: true }).first().click();
+  // The fake devices hide PipeWire's virtual microphone, so a tone stands in for what it records
+  await alice.page.evaluate(() => {
+    const media = navigator.mediaDevices;
+    const list = media.enumerateDevices.bind(media), open = media.getUserMedia.bind(media);
+    media.enumerateDevices = async () => [...await list(),
+      { kind: 'audioinput', deviceId: 'e2e-share-mic', groupId: '', label: 'mumh5 screen share audio' } as MediaDeviceInfo];
+    media.getUserMedia = async c => {
+      if (!JSON.stringify(c?.audio ?? '').includes('e2e-share-mic')) return open(c);
+      const ctx = new AudioContext(), tone = ctx.createOscillator(), out = ctx.createMediaStreamDestination();
+      tone.connect(out);
+      tone.start();
+      await ctx.resume();
+      return out.stream;
+    };
+  });
   const soundSelect = changeDialog.getByLabel('Sound');
   await alice.page.waitForTimeout(1000);
   if (await soundSelect.isEnabled()) {
