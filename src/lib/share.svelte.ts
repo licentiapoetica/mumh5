@@ -16,6 +16,7 @@ import { store, type ScreenShareRoute } from './settings.svelte.ts';
 import { ui } from './ui.svelte.ts';
 import { sounds } from './audio/sounds.svelte.ts';
 import { cameraBitrate, cameraError, cameraWishes, openCamera } from './camera.ts';
+import { historyOf, recordHistory, type Sample } from './share-history.ts';
 
 // Every viewer is a separate upload from the sharer
 const MAX_VIEWERS = 8;
@@ -565,6 +566,7 @@ class ScreenShare {
       if (!this.offerCurrent(a) || a.route !== route) return;
       const pc = new RTCPeerConnection(config);
       this.peers.set(viewer, pc);
+      recordHistory(pc, true);
       this.viewers = this.peers.size;
       const current = () => this.offerCurrent(a) && this.peers.get(viewer) === pc;
       pc.addEventListener('connectionstatechange', () => {
@@ -617,6 +619,7 @@ class ScreenShare {
       this.closeWatchConnection(sharer);
       const pc = new RTCPeerConnection(config);
       this.watchPcs.set(sharer, pc);
+      recordHistory(pc, false);
       const current = () => mine() && this.watchPcs.get(sharer) === pc;
       pc.addEventListener('track', e => {
         if (current()) this.setWatchState(sharer, pc.connectionState === 'connected' ? 'live' : 'connecting', e.streams[0], { route });
@@ -712,12 +715,13 @@ class ScreenShare {
   }
 
   // Raw WebRTC statistics for the overlay: of a stream we watch, or one per viewer of ours
-  async reports(own: boolean, session?: number): Promise<{ viewer: number | null; report: RTCStatsReport }[]> {
+  async reports(own: boolean, session?: number): Promise<{ viewer: number | null; report: RTCStatsReport; history: Sample[] }[]> {
+    const read = async (viewer: number | null, pc: RTCPeerConnection) => ({ viewer, report: await pc.getStats(), history: historyOf(pc) });
     if (!own) {
       const pc = session != null ? this.watchPcs.get(session) : undefined;
-      return pc ? [{ viewer: null, report: await pc.getStats() }] : [];
+      return pc ? [await read(null, pc)] : [];
     }
-    return Promise.all([...this.peers].map(async ([viewer, pc]) => ({ viewer, report: await pc.getStats() })));
+    return Promise.all([...this.peers].map(([viewer, pc]) => read(viewer, pc)));
   }
 
   // ─── Called by the session ────────────────────────────────────────────────

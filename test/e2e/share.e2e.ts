@@ -199,6 +199,11 @@ try {
     const box = page.getByRole('status', { name: 'Stream statistics' });
     for (const e of expect) await box.getByText(e).first().waitFor({ timeout: 8000 });
     const text = (await box.innerText()).replace(/\n+/g, ' | ');
+    // Recorded since the connection began, not only while this is open
+    await box.getByRole('button', { name: 'Show history' }).click();
+    await box.getByRole('table', { name: 'Statistics history' }).locator('tbody tr').nth(1).waitFor({ timeout: 8000 });
+    await box.getByRole('button', { name: 'Copy history' }).click();
+    await box.getByText('Copied', { exact: true }).waitFor();
     await box.getByRole('button', { name: 'Close statistics' }).click();
     await box.waitFor({ state: 'detached' });
     return text;
