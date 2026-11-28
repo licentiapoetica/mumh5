@@ -870,6 +870,7 @@ export class MumbleClient extends Emitter<ClientEvents> {
     // A new hash without text means the text changed and must be fetched (RequestBlob)
     if (msg.comment_hash != null && msg.comment == null) user.comment = '';
     if (msg.texture_hash != null && msg.texture == null) user.texture = null;
+    const registeredAs = user.userId;
     const changed: string[] = [];
     for (const [src, dst] of fields) {
       if (msg[src] != null) {
@@ -879,7 +880,7 @@ export class MumbleClient extends Emitter<ClientEvents> {
     }
     // Someone connected whose registration was removed arrives as -1 in an unsigned field
     if (msg.user_id === NO_USER_ID) {
-      if (user.userId != null) this.registeredNames.delete(user.userId);
+      if (registeredAs != null) this.registeredNames.delete(registeredAs);
       user.userId = null;
     }
     // An emptied comment comes without a hash; the old one would mean text is still to fetch

@@ -2032,7 +2032,8 @@ try {
     console.log('ok: roles with a permission, icon, member and access key');
     // Removing a registration takes a second click and applies without Save
     const leaving = await openRoles();
-    await leaving.getByRole('tab', { name: 'Members' }).click();
+    // The Roles tab has a section tab of the same name
+    await leaving.locator('.top').getByRole('tab', { name: 'Members' }).click();
     const memberRow = leaving.getByRole('list', { name: 'Members' }).getByRole('button', { name: /^carol/ });
     await memberRow.click();
     await leaving.getByRole('button', { name: 'Remove registration...' }).click();

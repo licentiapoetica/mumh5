@@ -790,6 +790,8 @@ export class Session {
         } else if (changed.includes('userId') && user.userId != null) {
           const who = user.session === self.session ? 'You are' : `${escapeHtml(store.displayName(user))} is`;
           this.system(this.view, `${who} now registered on this server`);
+          // The id may have belonged to someone removed elsewhere
+          this.refreshAdmins();
         } else if (changed.includes('userId')) {
           const who = user.session === self.session ? 'You are' : `${escapeHtml(store.displayName(user))} is`;
           this.system(this.view, `${who} no longer registered on this server`);

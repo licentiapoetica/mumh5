@@ -690,10 +690,14 @@ test('removing a registration: the server forgets the id and gives it to the nex
     next.removeRegistration(id);
     assert.equal(await denied, PERM.Register);
 
+    // A name a bystander had learned for this id
+    next.registeredNames.set(id, gone.self!.name);
+
     su.removeRegistration(id);
     assert.ok(!(await userList()).some(u => u.id === id), 'no longer listed');
     const seen = su.users.get(gone.session!)!;
-    await poll(() => seen.userId == null && gone.self?.userId == null);
+    await poll(() => seen.userId == null && gone.self?.userId == null && next.users.get(gone.session!)?.userId == null);
+    assert.ok(!next.registeredNames.has(id), 'a bystander forgets the name');
     const after = await aclOf();
     assert.deepEqual(roleMembers(after, made.group), []);
     assert.ok(!after.acls.some(r => r.userId === id));
