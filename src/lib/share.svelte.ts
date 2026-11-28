@@ -222,8 +222,9 @@ class ScreenShare {
     for (const t of stream.getVideoTracks()) {
       // Text on a screen must stay sharp; a face or a game may blur a little but should move smoothly
       t.contentHint = kind === 'camera' ? 'motion' : store.settings.shareContent;
-      // The quality may have been chosen after the capture started
-      if (kind === 'screen') t.applyConstraints({ frameRate: { max: QUALITY[store.settings.shareQuality].fps } }).catch(() => {});
+      // The quality may have been chosen after the capture started. Constraints replace each other,
+      // so what the capture was asked for stays, or its size could change here.
+      if (kind === 'screen') t.applyConstraints({ ...t.getConstraints(), frameRate: { max: QUALITY[store.settings.shareQuality].fps } }).catch(() => {});
       // The system's "stop sharing" control
       t.addEventListener('ended', () => this.stop());
     }

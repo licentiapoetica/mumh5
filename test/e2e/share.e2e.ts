@@ -101,6 +101,8 @@ try {
   await ownView.waitFor({ state: 'detached' });
   await alice.page.locator('.stage .tile.self').click();
   await ownView.waitFor();
+  const lowFps = await alice.page.evaluate(() => ((document.querySelector('.spot .pic > video') as HTMLVideoElement).srcObject as MediaStream).getVideoTracks()[0].getSettings().frameRate!);
+  assert.ok(lowFps <= 30, `capture slowed to the quality's frame rate: ${lowFps}`);
   console.log('ok: sharing started from the dialog, own stream shown large');
 
   // Stacked layout: only the picture, as wide as the chat, and the layout stays stacked on narrow windows
@@ -728,6 +730,9 @@ try {
     window.RTCPeerConnection = class extends Real {
       constructor(c?: RTCConfiguration) { super(c); made.push(this); }
     } as typeof RTCPeerConnection;
+    // The test screen is 720 high unless asked for more, which would leave nothing to shrink
+    const capture = navigator.mediaDevices.getDisplayMedia.bind(navigator.mediaDevices);
+    navigator.mediaDevices.getDisplayMedia = o => capture({ ...o, video: { ...(o?.video as MediaTrackConstraints), width: 1920, height: 1080 } });
   });
   let sourceHeight = 0;
   await shareBtn.click();
@@ -747,6 +752,7 @@ try {
   });
   assert.deepEqual([sent.keep, sent.fps, sent.hint, sent.height], ['maintain-framerate', 60, 'motion', sourceHeight], JSON.stringify(sent));
   assert.ok(sent.capture > 30, `captured fast enough for High: ${sent.capture}`);
+  assert.ok(sourceHeight > 720, `a source taller than the cap: ${sourceHeight}`);
   assert.ok(Math.abs(sent.scale - Math.max(1, sourceHeight / 720)) < 0.01, `scaled to 720p: ${JSON.stringify(sent)}`);
   await bob.page.waitForFunction(() => (document.querySelector('.spot .pic > video') as HTMLVideoElement).videoHeight <= 721, null, { timeout: 15000 });
   console.log(`ok: resolution, frame rate and motion mode apply (${sourceHeight} high source, ${JSON.stringify(sent)})`);
