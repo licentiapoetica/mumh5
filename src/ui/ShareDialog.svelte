@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
   import Modal from './Modal.svelte';
-  import { share, QUALITY, type ShareKind } from '../lib/share.svelte.ts';
+  import { share, QUALITY, RESOLUTIONS, CAPTURE_FPS, type ShareKind } from '../lib/share.svelte.ts';
   import { desktop, type ScreenSource } from '../lib/native.ts';
   import { store } from '../lib/settings.svelte.ts';
   import { cameraError, openCamera } from '../lib/camera.ts';
@@ -31,8 +31,6 @@
   let handedOver = false;
   let video = $state<HTMLVideoElement>();
   $effect(() => { if (video) video.srcObject = preview; });
-
-  const fps = () => QUALITY[store.settings.shareQuality].fps;
 
   let listing = $state(false);
   async function loadSources() {
@@ -68,7 +66,7 @@
     selected = id;
     try {
       desktop!.pickScreenSource(id);
-      preview = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: fps() }, audio: false });
+      preview = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: CAPTURE_FPS }, audio: false });
     } catch (e) {
       error = `Could not capture this: ${(e as Error).message}`;
     }
@@ -113,7 +111,7 @@
         await show(picked[0].id);
       } else {
         dropPreview();
-        preview = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: fps() }, audio: browserAudio });
+        preview = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: CAPTURE_FPS }, audio: browserAudio });
       }
     } catch (e) {
       if ((e as Error).name !== 'NotAllowedError') error = `Could not capture the screen: ${(e as Error).message}`;
@@ -244,6 +242,19 @@
           {#each Object.entries(QUALITY) as [id, q] (id)}<option value={id}>{q.label}</option>{/each}
         </select>
       </div>
+      <div title="The largest height viewers get. A smaller picture needs less processing and upload. A smaller screen or window is not enlarged.">
+        <label for="sh-resolution">Resolution</label>
+        <select id="sh-resolution" bind:value={store.settings.shareResolution} onchange={() => store.saveSettings()}>
+          {#each ['full', '1440', '1080', '720'] as const as id (id)}<option value={id}>{RESOLUTIONS[id]}</option>{/each}
+        </select>
+      </div>
+      <div title="What to keep when the computer or connection cannot manage both: sharp text, or a smooth frame rate for games and video.">
+        <label for="sh-content">Optimize for</label>
+        <select id="sh-content" bind:value={store.settings.shareContent} onchange={() => store.saveSettings()}>
+          <option value="detail">Sharp text</option>
+          <option value="motion">Games and motion</option>
+        </select>
+      </div>
     {/if}
   </div>
   {#if kind === 'camera'}<p class="help">Resolution and frame rate are in Settings, Video.</p>{/if}
@@ -264,8 +275,8 @@
   .kinds button.active { color: var(--text); box-shadow: inset 0 -2px 0 var(--accent); }
   .row { display: flex; align-items: center; gap: 8px; margin-top: 12px; }
   .row.head { justify-content: space-between; margin-top: 0; }
-  .row.two { align-items: flex-end; gap: 12px; }
-  .row.two > div { flex: 1; min-width: 0; }
+  .row.two { flex-wrap: wrap; align-items: flex-end; gap: 12px; }
+  .row.two > div { flex: 1 1 150px; min-width: 0; }
   .label { display: block; font-size: 13px; font-weight: 600; color: var(--text-dim); margin: 16px 0 6px; }
   .link { color: var(--link); font-size: 13px; margin-top: 8px; }
   .sources { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; max-height: 190px; overflow-y: auto; }

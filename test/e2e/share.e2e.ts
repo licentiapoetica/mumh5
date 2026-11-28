@@ -76,7 +76,7 @@ try {
   // The dialog: pick a source, see the preview, then start
   const picker = alice.page.getByRole('dialog', { name: 'Share your screen' });
   const startBtn = picker.getByRole('button', { name: 'Start sharing' });
-  const pickAndStart = async () => {
+  const pickAndStart = async (choose?: () => Promise<unknown>) => {
     assert.ok(await startBtn.isDisabled(), 'nothing can start before a source is chosen');
     // Listing is slow on the bare test display and can come back empty the first time
     for (let i = 0; i < 6 && !(await picker.locator('.sources button').count()); i++) {
@@ -85,6 +85,7 @@ try {
     }
     await picker.locator('.sources button').first().click();
     await alice.page.waitForFunction(() => (document.querySelector('.preview video') as HTMLVideoElement | null)?.videoWidth! > 0, null, { timeout: 15000 });
+    await choose?.();
     await startBtn.click();
   };
   await picker.getByLabel('Quality').selectOption('low');
@@ -714,6 +715,38 @@ try {
   await bob.page.getByRole('button', { name: `Transfer details of ${relayName}` }).click();
   await details(bob.page, relayName).locator('li', { hasText: aliceName }).getByText('No mumpeer link: No relay announced').waitFor();
   console.log('ok: a sender who wants the relay gets no direct route');
+
+  // Quality, resolution and what to keep, chosen after the source, all reach what is sent
+  await alice.page.evaluate(() => {
+    const Real = window.RTCPeerConnection;
+    const made = (window as any).__pcs = [] as RTCPeerConnection[];
+    window.RTCPeerConnection = class extends Real {
+      constructor(c?: RTCConfiguration) { super(c); made.push(this); }
+    } as typeof RTCPeerConnection;
+  });
+  let sourceHeight = 0;
+  await shareBtn.click();
+  await pickAndStart(async () => {
+    sourceHeight = await alice.page.evaluate(() => (document.querySelector('.preview video') as HTMLVideoElement).videoHeight);
+    await picker.getByLabel('Quality').selectOption('high');
+    await picker.getByLabel('Resolution').selectOption('720');
+    await picker.getByLabel('Optimize for').selectOption('motion');
+  });
+  await watch.click();
+  await bob.page.waitForFunction(() => (document.querySelector('.spot .pic > video') as HTMLVideoElement | null)?.videoWidth! > 0, null, { timeout: 20000 });
+  const sent = await alice.page.evaluate(() => {
+    const sender = ((window as any).__pcs as RTCPeerConnection[]).flatMap(pc => pc.getSenders()).find(s => s.track?.kind === 'video')!;
+    const params = sender.getParameters(), track = sender.track!;
+    return { keep: params.degradationPreference, fps: params.encodings[0].maxFramerate, scale: params.encodings[0].scaleResolutionDownBy!,
+      hint: track.contentHint, capture: track.getSettings().frameRate!, height: track.getSettings().height };
+  });
+  assert.deepEqual([sent.keep, sent.fps, sent.hint, sent.height], ['maintain-framerate', 60, 'motion', sourceHeight], JSON.stringify(sent));
+  assert.ok(sent.capture > 30, `captured fast enough for High: ${sent.capture}`);
+  assert.ok(Math.abs(sent.scale - Math.max(1, sourceHeight / 720)) < 0.01, `scaled to 720p: ${JSON.stringify(sent)}`);
+  await bob.page.waitForFunction(() => (document.querySelector('.spot .pic > video') as HTMLVideoElement).videoHeight <= 721, null, { timeout: 15000 });
+  console.log(`ok: resolution, frame rate and motion mode apply (${sourceHeight} high source, ${JSON.stringify(sent)})`);
+  await alice.page.locator('.me').getByRole('button', { name: 'Stop sharing your screen' }).click();
+  await watch.waitFor({ state: 'detached' });
 
   // A sharer who disconnects takes the stream with them
   await shareBtn.click();
