@@ -272,8 +272,13 @@ class ScreenShare {
     const hadVirtualMic = this.usesVirtualMic;
     this.usesVirtualMic = usesVirtualMic;
     this.soundChoice = soundChoice;
+    // What the change replaced, also if the share is stopped while it is still being applied
+    const letGo = () => {
+      for (const track of old.getTracks()) if (!next.getTracks().includes(track)) track.stop();
+      if (hadVirtualMic && !this.usesVirtualMic) desktop?.shareAudioStop();
+    };
     await this.prepare(picture);
-    if (this.stream !== next) return;
+    if (this.stream !== next) return letGo();
     await Promise.all([...this.peers.values()].flatMap(pc => pc.getTransceivers().map(async t => {
       const track = t.receiver.track.kind === 'video' ? picture : audio ?? null;
       if (t.sender.track !== track) {
@@ -281,8 +286,7 @@ class ScreenShare {
       }
       await this.tune(t.sender);
     })));
-    for (const track of old.getTracks()) if (!next.getTracks().includes(track)) track.stop();
-    if (hadVirtualMic && !usesVirtualMic) desktop?.shareAudioStop();
+    letGo();
   }
 
   // The dialog hands over what it captured
