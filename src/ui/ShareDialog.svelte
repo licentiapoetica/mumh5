@@ -31,7 +31,8 @@
   let quality = $state(store.settings.shareQuality);
   let resolution = $state(store.settings.shareResolution);
   let content = $state(store.settings.shareContent);
-  let browserAudio = $state(false);
+  // In a browser the sound comes with the picture, so a change starts from what is shared now
+  let browserAudio = $state(changing && !!share.stream?.getAudioTracks().length);
   let busy = $state(false);
   let error = $state('');
   let handedOver = false;
@@ -241,6 +242,7 @@
     </select>
   {:else if !desktop && info.audio === 'browser'}
     <label class="check"><input type="checkbox" bind:checked={browserAudio} disabled={!!preview} /> Include sound (the browser offers what it can share, usually a tab's sound)</label>
+    {#if changing}<p class="help">Changing the sound takes effect when you choose a screen or window again.</p>{/if}
   {/if}
 
   {#if kind === 'camera'}
