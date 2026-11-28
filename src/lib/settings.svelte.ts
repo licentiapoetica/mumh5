@@ -54,6 +54,8 @@ export interface Settings {
   classicSide: 'left' | 'right'; // the side of the chat the channel list is on in the Classic layout
   railHidden: boolean;   // the server list is closed; the current server's button brings it back
   shareQuality: 'low' | 'medium' | 'high'; // bitrate and frame rate of our own stream
+  shareResolution: 'full' | '1440' | '1080' | '720'; // largest height of our shared screen
+  shareContent: 'detail' | 'motion'; // what a screen share keeps when it has to give way: sharpness or frame rate
   autoCameras: boolean;   // show other people's cameras as they come on
   cameraDevice: string;   // the webcam; empty is the system's default
   cameraSize: '480' | '720' | '1080';
@@ -133,6 +135,8 @@ const defaults: Settings = {
   classicSide: 'right',
   railHidden: true,
   shareQuality: 'medium',
+  shareResolution: 'full',
+  shareContent: 'detail',
   autoCameras: true,
   cameraDevice: '',
   cameraSize: '720',
@@ -173,7 +177,7 @@ const PARTS: Record<keyof Settings, SettingsPart> = {
   toolbar: 'appearance.layout', treeLines: 'appearance.layout',
   railHidden: 'kept',
   cameraDevice: 'video', cameraSize: 'video', cameraFps: 'video', cameraMirror: 'video', autoCameras: 'video',
-  shareQuality: 'sharing', shareVolume: 'sharing', screenShareRoute: 'sharing', relayServer: 'sharing', stunServer: 'sharing',
+  shareQuality: 'sharing', shareResolution: 'sharing', shareContent: 'sharing', shareVolume: 'sharing', screenShareRoute: 'sharing', relayServer: 'sharing', stunServer: 'sharing',
   shareNoticeSeen: 'kept',
   mediaVolume: 'files',
   hints: 'accessibility',

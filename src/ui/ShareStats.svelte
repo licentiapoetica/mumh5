@@ -3,6 +3,7 @@
   import { share } from '../lib/share.svelte.ts';
   import { session } from '../lib/session.svelte.ts';
   import { store } from '../lib/settings.svelte.ts';
+  import { historyTable, historyText, type Sample } from '../lib/share-history.ts';
 
   // "Stats for nerds" over the stream: codecs, picture, bitrate and the network path, read
   // from the WebRTC connection once a second. own: our stream (one block per viewer).
@@ -10,7 +11,17 @@
   let { own, session: watched = null, onclose }: { own: boolean; session?: number | null; onclose: () => void } = $props();
 
   type Row = [string, string];
-  let blocks = $state<{ title: string; rows: Row[] }[]>([]);
+  let blocks = $state.raw<{ title: string; rows: Row[]; history: Sample[] }[]>([]);
+  let showHistory = $state(false);
+  // Which block was copied last, and whether that worked
+  let copied = $state<{ title: string; text: string } | null>(null);
+
+  async function copy(event: MouseEvent, title: string, history: Sample[]) {
+    // The clipboard of the window the button is in, which may be the stream's own
+    const clipboard = (event.currentTarget as HTMLElement).ownerDocument.defaultView!.navigator.clipboard;
+    const text = [title, historyText(history, own)].filter(Boolean).join('\n');
+    copied = { title, text: await clipboard.writeText(text).then(() => 'Copied', () => 'Could not copy') };
+  }
   // Byte counters from the previous reading, for the bitrate
   const last = new Map<string, { bytes: number; at: number }>();
 
@@ -87,7 +98,8 @@
     const reports = await share.reports(own, watched ?? undefined);
     blocks = reports.map(r => {
       const user = r.viewer != null ? session.user(r.viewer) : undefined;
-      return { title: r.viewer == null ? '' : `To ${user ? store.displayName(user) : `#${r.viewer}`}`, rows: describe(r.report, String(r.viewer)) };
+      const title = r.viewer == null ? '' : `To ${user ? store.displayName(user) : `#${r.viewer}`}`;
+      return { title, rows: describe(r.report, String(r.viewer)), history: r.history };
     });
   }
   read();
@@ -100,6 +112,22 @@
   {#each blocks as b (b.title)}
     {#if b.title}<strong>{b.title}</strong>{/if}
     <dl>{#each b.rows as [k, v] (k)}<dt>{k}</dt><dd>{v}</dd>{/each}</dl>
+    <div class="actions">
+      <button onclick={() => showHistory = !showHistory} aria-expanded={showHistory}>{showHistory ? 'Hide history' : 'Show history'}</button>
+      <button onclick={e => copy(e, b.title, b.history)} disabled={!b.history.length}
+        title="Up to the last 10 minutes of this connection, one line a second">Copy history</button>
+      {#if copied && copied.title === b.title}<span>{copied.text}</span>{/if}
+    </div>
+    {#if showHistory}
+      {@const table = historyTable(b.history, own)}
+      <div class="history">
+        <table aria-label="Statistics history">
+          <thead><tr>{#each table[0] as h (h)}<th>{h}</th>{/each}</tr></thead>
+          <!-- Newest first, so the latest is in view without scrolling -->
+          <tbody>{#each table.slice(1).reverse() as line, i (table.length - i)}<tr>{#each line as cell, c (c)}<td>{cell}</td>{/each}</tr>{/each}</tbody>
+        </table>
+      </div>
+    {/if}
   {:else}
     <p>{own ? 'Nobody is watching yet.' : 'Not connected.'}</p>
   {/each}
@@ -114,6 +142,14 @@
   strong { display: block; margin: 6px 0 2px; color: #fff; }
   strong:first-of-type { margin-top: 0; }
   p { margin: 0; }
+  .actions { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
+  .actions button { padding: 1px 6px; border: 1px solid #667; color: #ccc; font: inherit; }
+  .actions button:hover:enabled { color: #fff; }
+  .actions button:disabled { opacity: 0.5; }
+  .history { max-height: 220px; overflow: auto; margin-top: 4px; }
+  table { border-collapse: collapse; white-space: nowrap; }
+  th, td { padding: 0 8px 0 0; text-align: right; }
+  th { position: sticky; top: 0; background: #000; color: #9aa; font-weight: 400; }
   .close { position: absolute; top: 2px; right: 4px; padding: 2px 6px; color: #ccc; font: inherit; }
   .close:hover { color: #fff; }
 </style>

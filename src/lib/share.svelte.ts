@@ -16,6 +16,7 @@ import { store, type ScreenShareRoute } from './settings.svelte.ts';
 import { ui } from './ui.svelte.ts';
 import { sounds } from './audio/sounds.svelte.ts';
 import { cameraBitrate, cameraError, cameraWishes, openCamera } from './camera.ts';
+import { historyOf, recordHistory, type Sample } from './share-history.ts';
 
 // Every viewer is a separate upload from the sharer
 const MAX_VIEWERS = 8;
@@ -26,6 +27,16 @@ export const QUALITY = {
   medium: { label: 'Medium (4 Mbit/s, 30 fps)', bitrate: 4_000_000, fps: 30 },
   high: { label: 'High (8 Mbit/s, 60 fps)', bitrate: 8_000_000, fps: 60 }
 } as const;
+// The fastest preset; capture asks for this, since a running capture can be slowed down but may not speed up
+export const CAPTURE_FPS = QUALITY.high.fps;
+export const RESOLUTIONS = { full: 'Full', 1440: '1440p', 1080: '1080p', 720: '720p' } as const;
+
+// How much the encoder shrinks a screen of this height to fit the chosen resolution; never enlarges
+function screenScale(track: MediaStreamTrack): number {
+  const limit = Number(store.settings.shareResolution);
+  const height = track.getSettings().height;
+  return limit && height ? Math.max(1, height / limit) : 1;
+}
 
 // Opus is negotiated as mono speech by default; shared sound is stereo and often music
 const stereo = (sdp: string) => sdp.replace(/a=fmtp:(\d+) ([^\r\n]*useinbandfec=1[^\r\n]*)/g,
@@ -209,8 +220,11 @@ class ScreenShare {
       return;
     }
     for (const t of stream.getVideoTracks()) {
-      // Text on a screen must stay sharp; a face may blur a little but should move smoothly
-      t.contentHint = kind === 'camera' ? 'motion' : 'detail';
+      // Text on a screen must stay sharp; a face or a game may blur a little but should move smoothly
+      t.contentHint = kind === 'camera' ? 'motion' : store.settings.shareContent;
+      // The quality may have been chosen after the capture started. Constraints replace each other,
+      // so what the capture was asked for stays, or its size could change here.
+      if (kind === 'screen') t.applyConstraints({ ...t.getConstraints(), frameRate: { max: QUALITY[store.settings.shareQuality].fps } }).catch(() => {});
       // The system's "stop sharing" control
       t.addEventListener('ended', () => this.stop());
     }
@@ -553,6 +567,7 @@ class ScreenShare {
       if (!this.offerCurrent(a) || a.route !== route) return;
       const pc = new RTCPeerConnection(config);
       this.peers.set(viewer, pc);
+      recordHistory(pc, true);
       this.viewers = this.peers.size;
       const current = () => this.offerCurrent(a) && this.peers.get(viewer) === pc;
       pc.addEventListener('connectionstatechange', () => {
@@ -569,9 +584,15 @@ class ScreenShare {
         const sender = pc.addTrack(track, stream);
         if (track.kind !== 'video') continue;
         const params = sender.getParameters();
-        params.degradationPreference = this.kind === 'camera' ? 'maintain-framerate' : 'maintain-resolution';
-        const wanted = this.kind === 'camera' ? cameraBitrate() : QUALITY[store.settings.shareQuality].bitrate;
-        for (const enc of params.encodings ?? []) enc.maxBitrate = wanted;
+        const camera = this.kind === 'camera';
+        params.degradationPreference = camera || store.settings.shareContent === 'motion' ? 'maintain-framerate' : 'maintain-resolution';
+        const quality = QUALITY[store.settings.shareQuality];
+        for (const enc of params.encodings ?? []) {
+          enc.maxBitrate = camera ? cameraBitrate() : quality.bitrate;
+          if (camera) continue;
+          enc.maxFramerate = quality.fps;
+          enc.scaleResolutionDownBy = screenScale(track);
+        }
         await sender.setParameters(params).catch(() => {});
         if (!current()) return;
       }
@@ -599,6 +620,7 @@ class ScreenShare {
       this.closeWatchConnection(sharer);
       const pc = new RTCPeerConnection(config);
       this.watchPcs.set(sharer, pc);
+      recordHistory(pc, false);
       const current = () => mine() && this.watchPcs.get(sharer) === pc;
       pc.addEventListener('track', e => {
         if (current()) this.setWatchState(sharer, pc.connectionState === 'connected' ? 'live' : 'connecting', e.streams[0], { route });
@@ -694,12 +716,13 @@ class ScreenShare {
   }
 
   // Raw WebRTC statistics for the overlay: of a stream we watch, or one per viewer of ours
-  async reports(own: boolean, session?: number): Promise<{ viewer: number | null; report: RTCStatsReport }[]> {
+  async reports(own: boolean, session?: number): Promise<{ viewer: number | null; report: RTCStatsReport; history: Sample[] }[]> {
+    const read = async (viewer: number | null, pc: RTCPeerConnection) => ({ viewer, report: await pc.getStats(), history: historyOf(pc) });
     if (!own) {
       const pc = session != null ? this.watchPcs.get(session) : undefined;
-      return pc ? [{ viewer: null, report: await pc.getStats() }] : [];
+      return pc ? [await read(null, pc)] : [];
     }
-    return Promise.all([...this.peers].map(async ([viewer, pc]) => ({ viewer, report: await pc.getStats() })));
+    return Promise.all([...this.peers].map(([viewer, pc]) => read(viewer, pc)));
   }
 
   // ─── Called by the session ────────────────────────────────────────────────
