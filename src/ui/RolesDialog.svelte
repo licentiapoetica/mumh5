@@ -6,7 +6,7 @@
   import { makeRoleIcon } from '../lib/images.ts';
   import { PERM, type ChannelAcl } from '../core/client.ts';
   import { PERMISSION_GROUPS, VOICE_BITS, adminsSilenced, cellValue, keepAdminVoice, setCell, type Cell } from '../core/access.ts';
-  import { MAX_ROLES, MAX_ROLE_NAME, ROLE_COLORS, ROLE_ICONS, accessKeys, addKey, canHaveKeys, createRole, deleteRole, docFromRoles, isBuiltinRole, isFixedRole, newKeyCode, prepareRoles, removeKey, roleMembers, rolesFromAcl, roleTarget, roleTint, setMember, type RoleInfo } from '../core/roles.ts';
+  import { MAX_ROLES, MAX_ROLE_NAME, ROLE_COLORS, ROLE_ICONS, accessKeys, addKey, canHaveKeys, createRole, deleteRole, docFromRoles, forgetUser, isBuiltinRole, isFixedRole, newKeyCode, prepareRoles, removeKey, roleMembers, rolesFromAcl, roleTarget, roleTint, setMember, type RoleInfo } from '../core/roles.ts';
 
   type Tab = 'roles' | 'members' | 'keys';
   // windowed: in a window of its own (roles-window.svelte.ts). jump: a tab or person asked for while open
@@ -31,6 +31,9 @@
   // svelte-ignore state_referenced_locally
   let person = $state<number | null>(userId);
   let keyRole = $state('');
+  // The registration being asked about, and the one sent to the server
+  let confirming = $state<number | null>(null);
+  let removing: number | null = null;
   let copied = $state('');
   let picker = $state<HTMLInputElement>();
   let body = $state<HTMLDivElement>();
@@ -44,7 +47,13 @@
   const offs: (() => void)[] = [];
   if (client) {
     offs.push(client.on('acl', a => { if (a.channelId === 0 && !fetched) fetched = a; }));
-    offs.push(client.on('userList', list => { registered = list.filter(u => u.id !== 0).sort((a, b) => a.name.localeCompare(b.name)); }));
+    offs.push(client.on('userList', list => {
+      registered = list.filter(u => u.id !== 0).sort((a, b) => a.name.localeCompare(b.name));
+      if (removing == null) return;
+      // Still listed means the server refused
+      if (!list.some(u => u.id === removing)) forget(removing);
+      removing = null;
+    }));
     client.queryAcl(0);
     client.queryUserList();
   }
@@ -155,7 +164,27 @@
     refreshTimer = setTimeout(() => client?.queryUserList(), 900);
   }
 
-  const keys = $derived(acl ? accessKeys(acl) : []);
+  // Not for yourself: it would end your own access
+  const canUnregister = $derived.by(() => {
+    void session.tick;
+    return !!chosen && chosen.id !== client?.self?.userId && session.can(0, PERM.Register) === true;
+  });
+
+  function unregister(id: number) {
+    confirming = null;
+    removing = id;
+    session.removeRegistration(id);
+  }
+
+  // Other unsaved changes stay; only this person leaves them
+  function forget(id: number) {
+    if (person === id) person = null;
+    if (!acl) return;
+    acl = forgetUser(acl, id);
+    roles = roles.map(r => ({ ...r, m: r.m.filter(m => m !== id) }));
+  }
+
+  const keys = $derived(acl? accessKeys(acl) : []);
   const keyRoles = $derived(acl ? custom.filter(r => canHaveKeys(acl!, r.g)) : []);
   const roleName = (g: string) => roles.find(r => r.g === g)?.n ?? g;
 
@@ -310,7 +339,7 @@
         <ul aria-label="Members">
           {#each shownPeople as u (u.id)}
             <li class:sel={u.id === person}>
-              <button class="pick" aria-pressed={u.id === person} onclick={() => (person = u.id)}>
+              <button class="pick" aria-pressed={u.id === person} onclick={() => { person = u.id; confirming = null; }}>
                 <span class="rn">{u.name}</span>
                 <span class="mini">{#each personRoles(u.id).slice(0, 4) as r (r.g)}<span title={r.n} style:color={roleTint(r.c)}><RoleIcon role={r} size={13} /></span>{/each}</span>
               </button>
@@ -341,6 +370,19 @@
               </label>
             {/each}
           </div>
+          {#if canUnregister}
+            <div class="unregister">
+              {#if confirming === chosen.id}
+                <p class="small">Remove the registration of {chosen.name}? Their roles and personal rules go with it, and the name is free again. This happens at once, without Save, and cannot be undone.</p>
+                <div class="row">
+                  <button class="btn" onclick={() => (confirming = null)}>Keep</button>
+                  <button class="btn danger" onclick={() => unregister(chosen!.id)}>Remove</button>
+                </div>
+              {:else}
+                <button class="btn danger" onclick={() => (confirming = chosen!.id)}>Remove registration...</button>
+              {/if}
+            </div>
+          {/if}
         {:else}
           <p class="dim">Select a person. Guests need to be registered before they can hold a role.</p>
         {/if}
@@ -442,6 +484,7 @@
   .toggle { display: flex; align-items: center; gap: 8px; min-height: 40px; margin: 0; padding: 0 10px; background: var(--bg-2); border: 1px solid var(--line-strong); font-size: 14px; font-weight: 550; color: var(--text); }
   .toggle.on { border-color: var(--accent); }
   .toggle span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .unregister { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin-top: 18px; padding-top: 12px; border-top: 1px solid var(--line); }
   .keys { display: flex; flex-direction: column; gap: 8px; max-width: 720px; }
   .key { display: flex; flex-direction: column; min-width: 0; }
   code { font-family: var(--mono); font-size: 13px; overflow-wrap: anywhere; }

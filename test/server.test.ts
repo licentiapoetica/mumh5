@@ -8,7 +8,7 @@ import { channelPassword, withPassword } from '../src/core/channel-password.ts';
 import { parseAdmins, withAdmins } from '../src/core/admins.ts';
 import { withDisplayName } from '../src/core/display-name.ts';
 import { ROOT_ONLY, effectivePermissions, explain, setCell, type AccessLevel, type Person } from '../src/core/access.ts';
-import { addKey, createRole, docFromRoles, parseRoles, prepareRoles, roleMembers, rolesFromAcl, roleTarget, setMember, withRoles } from '../src/core/roles.ts';
+import { addKey, createRole, docFromRoles, forgetUser, parseRoles, prepareRoles, roleMembers, rolesFromAcl, roleTarget, setMember, withRoles } from '../src/core/roles.ts';
 import type { Transport } from '../src/core/transport.ts';
 import { openTls } from '../electron/tls-transport.ts';
 import { generateIdentity } from '../electron/identity.ts';
@@ -655,6 +655,61 @@ test('the access checker agrees with the server on random rules', { skip: !targe
     // Saves are paced: the answer to this query means the server has the old rules back
     await aclOf(0);
     for (const c of [a, b, guest, su]) c.disconnect();
+  }
+});
+
+test('removing a registration: the server forgets the id and gives it to the next person', { skip: !target || !superPw, timeout: 60000 }, async () => {
+  const tag = Date.now() % 100000;
+  const su = await connect('SuperUser', superPw);
+  const [gone, next] = await Promise.all([connect(`unrega${tag}`), connect(`unregb${tag}`)]);
+  const poll = (ok: () => boolean) => until<void>(res => {
+    const t = setInterval(() => { if (ok()) { clearInterval(t); res(); } }, 25);
+  }, 8000);
+  const aclOf = () => until<ChannelAcl>(res => {
+    const off = su.on('acl', x => { if (x.channelId === 0) { off(); res(x); } });
+    su.queryAcl(0);
+  }, 15000);
+  const userList = () => until<{ id: number; name: string }[]>(res => {
+    const off = su.on('userList', list => { off(); res(list); });
+    su.queryUserList();
+  });
+  const baseAcl = await aclOf();
+  try {
+    su.register(gone.self!.session);
+    await poll(() => gone.self?.userId != null);
+    const id = gone.self!.userId!;
+    const made = createRole(baseAcl, 'Leaver', `u${tag}`);
+    const withRule = setMember(made.acl, made.group, id, true);
+    withRule.acls = [...withRule.acls, { applyHere: true, applySubs: true, inherited: false, userId: id, group: null, grant: PERM.Move, deny: 0 }];
+    su.saveAcl(withRule);
+    const saved = await aclOf();
+    assert.deepEqual(roleMembers(saved, made.group), [id]);
+
+    // Without Register the server refuses
+    const denied = until<number>(res => { const off = next.on('permissionDenied', d => { off(); res(d.permission); }); });
+    next.removeRegistration(id);
+    assert.equal(await denied, PERM.Register);
+
+    su.removeRegistration(id);
+    assert.ok(!(await userList()).some(u => u.id === id), 'no longer listed');
+    const seen = su.users.get(gone.session!)!;
+    await poll(() => seen.userId == null && gone.self?.userId == null);
+    const after = await aclOf();
+    assert.deepEqual(roleMembers(after, made.group), []);
+    assert.ok(!after.acls.some(r => r.userId === id));
+    // What a dialog that read the rules earlier does to its copy matches the server
+    assert.deepEqual(roleMembers(forgetUser(saved, id), made.group), []);
+    assert.ok(!forgetUser(saved, id).acls.some(r => r.userId === id));
+
+    su.register(next.self!.session);
+    await poll(() => next.self?.userId != null);
+    assert.equal(next.self!.userId, id, 'the id is used again');
+    su.removeRegistration(id);
+    await poll(() => next.self?.userId == null);
+  } finally {
+    su.saveAcl(baseAcl);
+    await aclOf();
+    for (const c of [gone, next, su]) c.disconnect();
   }
 });
 
