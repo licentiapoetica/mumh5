@@ -9,12 +9,12 @@
   import { menu } from '../lib/menu.svelte.ts';
   import { store } from '../lib/settings.svelte.ts';
   import { bannerImageUrl, parseBanner, stripProfileMarks } from '../core/banner.ts';
-  import { userMenu } from '../lib/actions.ts';
+  import { userMenu, mutedForMe } from '../lib/actions.ts';
   import { voice } from '../lib/audio/voice.svelte.ts';
   import { share } from '../lib/share.svelte.ts';
+  import { t } from '../lib/i18n.svelte.ts';
   import { renderIncoming } from '../lib/html.ts';
   import { roleTint } from '../core/roles.ts';
-  import { t } from '../lib/i18n.svelte.ts';
 
   // A person's card, next to what was clicked (a sheet at the bottom on phones)
   const open = $derived(ui.profile);
@@ -150,10 +150,11 @@
           {/each}
         </ul>
       {/if}
-      {#if user.selfMute || user.mute || user.selfDeaf || user.deaf || user.prioritySpeaker || user.recording}
+      {#if user.selfMute || user.mute || user.selfDeaf || user.deaf || user.prioritySpeaker || user.recording || mutedForMe(user)}
         <p class="flags">
-          {#if user.selfDeaf || user.deaf}<span>{user.deaf ? t('profile.serverDeafened') : t('profile.deafened')}</span>
-          {:else if user.selfMute || user.mute}<span>{user.mute ? t('profile.serverMuted') : t('profile.muted')}</span>{/if}
+          {#if mutedForMe(user)}<span>{t('user.mutedForMe')}</span>{/if}
+          {#if user.selfDeaf || user.deaf}<span>{user.deaf ? t('profile.serverDeafened') : t('user.deafened')}</span>
+          {:else if user.selfMute || user.mute}<span>{user.mute ? t('profile.serverMuted') : t('user.muted')}</span>{/if}
           {#if user.prioritySpeaker}<span>{t('profile.priority')}</span>{/if}
           {#if user.recording}<span class="bad">{t('profile.recording')}</span>{/if}
         </p>

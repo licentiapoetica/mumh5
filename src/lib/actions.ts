@@ -4,6 +4,7 @@ import { session, sessions } from './session.svelte.ts';
 import { share } from './share.svelte.ts';
 import { ui } from './ui.svelte.ts';
 import { store } from './settings.svelte.ts';
+import { t } from './i18n.svelte.ts';
 import { voice, userKey } from './audio/voice.svelte.ts';
 import { sounds } from './audio/sounds.svelte.ts';
 import { menu, type MenuItem } from './menu.svelte.ts';
@@ -11,7 +12,6 @@ import { PERM, type Channel, type User } from '../core/client.ts';
 import { POKE_MAX } from '../core/poke.ts';
 import { roleSubmenu } from './quick-roles.svelte.ts';
 import { makeAnimatedAvatar } from './images.ts';
-import { t } from './i18n.svelte.ts';
 
 // Sets your picture from a file; returns what went wrong, if anything
 export async function setPictureFromFile(file: Blob): Promise<string | null> {
@@ -26,11 +26,23 @@ export async function setPictureFromFile(file: Blob): Promise<string | null> {
   }
 }
 
-// The icon for someone muted or deafened; deafened comes first, since it includes muted
-export function voiceMark(u: User): { icon: 'headphones-off' | 'mic-off'; admin: boolean; title: string } | null {
-  if (u.deaf || u.selfDeaf) return { icon: 'headphones-off', admin: !!u.deaf, title: u.deaf ? t('state.deafenedByServer') : t('profile.deafened') };
-  if (u.mute || u.selfMute || u.suppress) return { icon: 'mic-off', admin: !!(u.mute || u.suppress), title: u.mute ? t('state.mutedByServer') : u.suppress ? t('state.suppressed') : t('profile.muted') };
-  return null;
+// Someone you cannot hear by your own choice: "Mute for me" or a volume of 0. Only this client knows.
+export function mutedForMe(u: User): boolean {
+  if (u.session === session.self?.session) return false;
+  const key = userKey(u);
+  return !!voice.settings.localMutes[key] || (voice.settings.userVolumes[key] ?? 1) <= 0;
+}
+
+// The icon for someone muted or deafened. Your own mute comes first, since it is the one you can
+// undo, then deafened, since it includes muted
+export function voiceMark(u: User): { icon: 'volume-off' | 'headphones-off' | 'mic-off'; admin: boolean; title: string } | null {
+  const theirs = u.deaf || u.selfDeaf
+    ? { icon: 'headphones-off' as const, admin: !!u.deaf, title: u.deaf ? t('user.deafenedByServer') : t('user.deafened') }
+    : u.mute || u.selfMute || u.suppress
+      ? { icon: 'mic-off' as const, admin: !!(u.mute || u.suppress), title: u.mute ? t('user.mutedByServer') : u.suppress ? t('user.suppressed') : t('user.muted') }
+      : null;
+  if (!mutedForMe(u)) return theirs;
+  return { icon: 'volume-off', admin: false, title: [t('user.mutedForMe'), theirs?.title].filter(Boolean).join(', ') };
 }
 
 // A person's profile card, next to the element that was clicked (or at a point, from a menu)
