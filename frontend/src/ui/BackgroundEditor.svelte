@@ -5,21 +5,22 @@
   import {
     BACKGROUND_TYPES, MARK_RANGE, SPACING_RANGE, editedBackground, patternSize, setBackgroundStyle, type BackgroundArea
   } from '../lib/background.svelte.ts';
+  import { t } from '../lib/i18n.svelte.ts';
 
-  // name: prefix for labels of a second editor ('' keeps the chat's labels as they were)
+  // name: title of a second editor, whose labels then name the channel list ('' for the chat's)
   let { area, name = '' }: { area: BackgroundArea; name?: string } = $props();
 
-  const designs: { id: BackgroundDesign; name: string }[] = [
-    { id: 'none', name: 'None' }, { id: 'image', name: 'Image' },
-    { id: 'gradient', name: 'Gradient' }, { id: 'grid', name: 'Grid' }, { id: 'dots', name: 'Dots' }
-  ];
+  const designs: { id: BackgroundDesign; name: string }[] = $derived([
+    { id: 'none', name: t('common.none') }, { id: 'image', name: t('background.image') },
+    { id: 'gradient', name: t('background.gradient') }, { id: 'grid', name: t('background.grid') }, { id: 'dots', name: t('background.dots') }
+  ]);
   const edited = $derived(editedBackground(area));
   const style = $derived(edited.style);
   const image = $derived(edited.image);
   const pattern = $derived(style.design === 'grid' || style.design === 'dots');
   const size = $derived(patternSize(style));
   const id = (s: string) => (area === 'main' ? `background-${s}` : `${area}-background-${s}`);
-  const label = (s: string) => (name ? `${name} ${s.toLowerCase()}` : s);
+
   let fileInput = $state<HTMLInputElement>();
 
   // A new design starts from its own pattern size
@@ -37,7 +38,7 @@
   }
 </script>
 
-<div class="designs" role="group" aria-label={label('Background design')}>
+<div class="designs" role="group" aria-label={name ? t('background.treeDesign') : t('background.design')}>
   {#each designs as design (design.id)}
     <button class="btn" class:primary={style.design === design.id} aria-pressed={style.design === design.id}
       onclick={() => pick(design.id)}>{design.name}</button>
@@ -46,17 +47,17 @@
 
 {#if style.design === 'image' || image.url}
   <div class="image-controls">
-    <input class="file-input" type="file" accept={BACKGROUND_TYPES} aria-label={label('Background image')} bind:this={fileInput} onchange={upload} disabled={image.busy} />
-    <button class="btn" disabled={image.busy} onclick={() => fileInput?.click()}>{image.busy ? 'Loading image...' : image.url ? 'Change image' : 'Choose image'}</button>
-    {#if image.url}<button class="btn" disabled={image.busy} onclick={remove}>Remove image</button>{/if}
+    <input class="file-input" type="file" accept={BACKGROUND_TYPES} aria-label={name ? t('background.treeImage') : t('background.imageLabel')} bind:this={fileInput} onchange={upload} disabled={image.busy} />
+    <button class="btn" disabled={image.busy} onclick={() => fileInput?.click()}>{image.busy ? t('background.loading') : image.url ? t('background.change') : t('background.choose')}</button>
+    {#if image.url}<button class="btn" disabled={image.busy} onclick={remove}>{t('background.remove')}</button>{/if}
     {#if image.name}<span class="filename">{image.name}</span>{/if}
   </div>
   {#if style.design === 'image'}
-    <p class="help">PNG, JPEG, WebP, GIF or AVIF, up to 20 MB.</p>
-    <label for={id('fit')}>Image fit</label>
+    <p class="help">{t('background.formats')}</p>
+    <label for={id('fit')}>{t('background.fit')}</label>
     <select id={id('fit')} value={style.fit}
       onchange={e => setBackgroundStyle(area, { fit: e.currentTarget.value as BackgroundFit })}>
-      <option value="cover">Fill</option><option value="contain">Fit</option><option value="tile">Tile</option>
+      <option value="cover">{t('background.fill')}</option><option value="contain">{t('background.contain')}</option><option value="tile">{t('background.tile')}</option>
     </select>
   {/if}
 {/if}
@@ -64,27 +65,27 @@
 
 {#if style.design !== 'none'}
   {#if style.design !== 'image'}
-    <label for={id('color')}>{label('Design color')}</label>
+    <label for={id('color')}>{name ? t('background.treeColor') : t('background.color')}</label>
     <div class="color-row">
       <input id={id('color')} type="color" value={style.color}
         oninput={e => setBackgroundStyle(area, { color: e.currentTarget.value })} />
-      <PickColor label="Pick the design color from the screen" onpick={color => setBackgroundStyle(area, { color })} />
+      <PickColor label={t('background.pickColor')} onpick={color => setBackgroundStyle(area, { color })} />
     </div>
   {/if}
   {#if pattern}
-    <label for={id('mark')}>{style.design === 'dots' ? 'Dot size' : 'Line width'} <span>{size.mark} px</span></label>
+    <label for={id('mark')}>{style.design === 'dots' ? t('background.dotSize') : t('background.lineWidth')} <span>{size.mark} px</span></label>
     <input id={id('mark')} type="range" min={MARK_RANGE[0]} max={MARK_RANGE[1]} step="0.5" value={size.mark}
       oninput={e => setBackgroundStyle(area, { mark: Number(e.currentTarget.value) })} />
-    <label for={id('spacing')}>Spacing <span>{size.spacing} px</span></label>
+    <label for={id('spacing')}>{t('background.spacing')} <span>{size.spacing} px</span></label>
     <input id={id('spacing')} type="range" min={SPACING_RANGE[0]} max={SPACING_RANGE[1]} step="2" value={size.spacing}
       oninput={e => setBackgroundStyle(area, { spacing: Number(e.currentTarget.value) })} />
   {/if}
-  <label for={id('strength')}>{label('Background strength')} <span>{style.strength}%</span></label>
+  <label for={id('strength')}>{name ? t('background.treeStrength') : t('background.strength')} <span>{style.strength}%</span></label>
   <input id={id('strength')} type="range" min="0" max="60" step="5" value={style.strength}
     oninput={e => setBackgroundStyle(area, { strength: Number(e.currentTarget.value) })} />
-  <div class="preview" data-background role="img" aria-label={label('Background preview')}>
+  <div class="preview" data-background role="img" aria-label={name ? t('background.treePreview') : t('background.preview')}>
     <Background {area} source={edited} />
-    <strong>{name || 'Your background'}</strong><span>Lower the strength for clearer text.</span>
+    <strong>{name || t('background.yours')}</strong><span>{t('background.lower')}</span>
   </div>
 {/if}
 

@@ -6,10 +6,10 @@
   let { vertical = false }: { vertical?: boolean } = $props();
   const idle = $derived(sessions.active.status === 'idle');
   const home = $derived(idle || sessions.homeShown);
-  const label = $derived(idle ? 'Home' : sessions.homeShown ? 'Back to server' : 'Go to home screen');
+  const label = $derived(idle ? t('nav.home') : sessions.homeShown ? t('rail.back') : t('rail.home'));
 </script>
 
-<div class="app-navigation" class:vertical role="group" aria-label="App navigation">
+<div class="app-navigation" class:vertical role="group" aria-label={t('nav.group')}>
   <button class:active={home} title={label} aria-label={label} aria-pressed={home} disabled={idle}
     onclick={() => (sessions.homeShown = !sessions.homeShown)}><Icon name="home" size={18} /></button>
   <button title={t('nav.settings')} aria-label={t('nav.settings')} onclick={() => (ui.settingsOpen = true)}><Icon name="settings" size={18} /></button>

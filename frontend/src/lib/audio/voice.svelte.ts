@@ -10,6 +10,7 @@ import type { MumbleClient } from '../../core/client.ts';
 import { atDefaults, changedFrom, load, save } from '../storage.ts';
 import { desktop } from '../native.ts';
 import { connLog } from '../conn-log.svelte.ts';
+import { t } from '../i18n.svelte.ts';
 
 export type TransmitMode = 'vad' | 'ptt' | 'continuous';
 export type NoiseEngine = 'browser' | 'deepfilter';
@@ -27,6 +28,7 @@ export interface VoiceSettings {
   echoCancellation: boolean;
   noiseSuppression: boolean;
   noiseEngine: NoiseEngine;  // which filter noiseSuppression uses
+  denoiseLimit: number;      // dB the DeepFilterNet filter may cut at most; 100 is no limit
   autoGainControl: boolean;
   bitrate: number;           // Opus bits per second
   frameMs: 10 | 20 | 40 | 60;
@@ -60,6 +62,7 @@ const defaults: VoiceSettings = {
   noiseSuppression: true,
   // In the browser the strong filter is a large download, so it is a choice there
   noiseEngine: desktop ? 'deepfilter' : 'browser',
+  denoiseLimit: 100,
   autoGainControl: true,
   bitrate: 40000,
   frameMs: 20,
@@ -181,6 +184,11 @@ class VoiceEngine {
       this.syncDenoise();
       this.applyMicNoise();
     }
+    // The engine takes its limit when it is created, so a new value starts a new one
+    if ('denoiseLimit' in patch && this.denoiser) {
+      this.dropDenoiser();
+      this.syncDenoise();
+    }
     if (['inputDevice', 'echoCancellation', 'autoGainControl'].some(k => k in patch)) this.syncInput(true);
     else if ('releaseMicMuted' in patch) this.syncInput();
     if ('mode' in patch) this.syncDenoisePause();
@@ -192,7 +200,7 @@ class VoiceEngine {
     if (!navigator.mediaDevices?.enumerateDevices) return;
     const all = await navigator.mediaDevices.enumerateDevices();
     const map = (kind: MediaDeviceKind) => all.filter(d => d.kind === kind && d.deviceId !== 'communications')
-      .map(d => ({ id: d.deviceId, label: d.label || (d.deviceId === 'default' ? 'System default' : 'Unnamed device') }));
+      .map(d => ({ id: d.deviceId, label: d.label || (d.deviceId === 'default' ? t('common.systemDefault') : t('voice.unnamedDevice')) }));
     this.inputDevices = map('audioinput');
     this.outputsRead = true;
     const outputs = map('audiooutput');
@@ -250,7 +258,7 @@ class VoiceEngine {
         try {
           this.opus = await loadOpus();
         } catch (e) {
-          throw new Error(`This browser has no Opus audio codec, and the built-in one could not be loaded (${(e as Error).message})`);
+          throw new Error(t('voice.noOpus', { error: (e as Error).message }));
         }
       }
       const ctx = new AudioContext({ sampleRate: SAMPLE_RATE, latencyHint: 'interactive' });
@@ -286,7 +294,7 @@ class VoiceEngine {
       ctx.resume().catch(() => {});
       this.levelTimer = setInterval(() => { this.level = this.levelRaw; this.watchdog(); }, 50);
       this.running = true;
-      androidVoiceStart();
+      androidVoiceStart(t('android.inVoice'));
       this.syncAwake();
       // Not awaited: voice works with the browser's filter until the model is ready
       this.syncDenoise();
@@ -384,7 +392,7 @@ class VoiceEngine {
       });
     } catch (e) {
       this.openingSince = 0;
-      this.error = `Microphone unavailable: ${(e as Error).message}`;
+      this.error = t('voice.micUnavailable', { error: (e as Error).message });
       connLog.add(`microphone unavailable (${(e as Error).name})${document.hidden ? ' while the page was hidden' : ''}`);
       return;
     }
@@ -409,7 +417,7 @@ class VoiceEngine {
     this.micOpen = true;
     this.error = '';
     this.source = ctx.createMediaStreamSource(this.stream);
-    this.source.connect(this.denoiser ?? gain);
+    this.source.connect(gain);
     this.refreshDevices();
     // The model became ready, or failed, while the browser was getting the microphone
     this.applyMicNoise();
@@ -427,9 +435,10 @@ class VoiceEngine {
   }
 
   private routeMic(): void {
-    if (!this.source || !this.inputGainNode) return;
-    this.source.disconnect();
-    this.source.connect(this.denoiser ?? this.inputGainNode);
+    // The microphone gain comes first, so the model sees the level the user set
+    if (!this.inputGainNode || !this.capture) return;
+    this.inputGainNode.disconnect();
+    this.inputGainNode.connect(this.denoiser ?? this.capture);
   }
 
   private async syncDenoise(): Promise<void> {
@@ -451,7 +460,7 @@ class VoiceEngine {
       if (run !== this.denoiseRun) return;
       const node = new AudioWorkletNode(ctx, 'mumh5-denoise', {
         numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1],
-        channelCount: 1, channelCountMode: 'explicit', processorOptions: { module, model }
+        channelCount: 1, channelCountMode: 'explicit', processorOptions: { module, model, limit: this.settings.denoiseLimit }
       });
       node.port.onmessage = e => this.onDenoiser(node, run, e.data);
       node.onprocessorerror = () => this.onDenoiser(node, run, { failed: 'Processor error' });
@@ -464,7 +473,7 @@ class VoiceEngine {
   private onDenoiser(node: AudioWorkletNode, run: number, msg: { ready?: boolean; failed?: string; overloaded?: boolean }): void {
     if (run !== this.denoiseRun || !this.inputGainNode) return this.closeDenoiser(node);
     if (msg.ready) {
-      node.connect(this.inputGainNode);
+      if (this.capture) node.connect(this.capture);
       this.denoiser = node;
       this.denoise = 'on';
       this.denoisePaused = false;
@@ -573,7 +582,7 @@ class VoiceEngine {
     try {
       await ctx.setSinkId(device);
     } catch (e) {
-      this.error = `Output device unavailable: ${(e as Error).message}`;
+      this.error = t('voice.outputUnavailable', { error: (e as Error).message });
     }
   }
 

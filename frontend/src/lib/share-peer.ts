@@ -5,16 +5,32 @@ export interface OutgoingShare {
   stream: MediaStream;
   bitrate: number;
   motion: boolean;
+  // A screen share without sound keeps a place for it, so sound can be added without reconnecting
+  soundSlot?: boolean;
+}
+
+// How the picture goes to one viewer: frame rate first (motion) or sharpness, and for a screen the
+// quality's frame rate and the resolution cap as a scale-down factor
+export interface SendTuning {
+  bitrate: number;
+  motion: boolean;
+  fps?: number;
+  scale?: number;
 }
 
 export interface SharePeer {
   onState?: (state: RTCPeerConnectionState) => void;
-  onStream?: (stream: MediaStream) => void;
+  // track: the one that arrived, where the connection says (not the desktop app's native one)
+  onStream?: (stream: MediaStream, track?: MediaStreamTrack) => void;
   readonly waitingForAnswer: boolean;
+  readonly closed: boolean;
   offer(): Promise<string>;
   answer(sdp: string): Promise<string>;
   accept(sdp: string): Promise<void>;
   replaceVideo(track: MediaStreamTrack): Promise<void>;
+  // Picture and sound of a running share; null sound ends it
+  replaceTracks(video: MediaStreamTrack, audio: MediaStreamTrack | null): Promise<void>;
+  tune(tuning: SendTuning): Promise<void>;
   setBitrate(bitrate: number): Promise<void>;
   stats(): Promise<RTCStatsReport>;
   close(): void;
@@ -37,23 +53,49 @@ class WebSharePeer implements SharePeer {
   private video?: RTCRtpSender;
   private motion = false;
   onState?: (state: RTCPeerConnectionState) => void;
-  onStream?: (stream: MediaStream) => void;
+  onStream?: (stream: MediaStream, track?: MediaStreamTrack) => void;
 
   constructor(config: RTCConfiguration, outgoing?: OutgoingShare) {
     this.pc = new RTCPeerConnection(config);
     this.pc.onconnectionstatechange = () => this.onState?.(this.pc.connectionState);
-    this.pc.ontrack = e => { if (e.streams[0]) this.onStream?.(e.streams[0]); };
+    this.pc.ontrack = e => { if (e.streams[0]) this.onStream?.(e.streams[0], e.track); };
     if (outgoing) {
       this.motion = outgoing.motion;
+      // All in one go, so a change of source finds every sender
       for (const track of outgoing.stream.getTracks()) {
         const sender = this.pc.addTrack(track, outgoing.stream);
         if (track.kind === 'video') this.video = sender;
+      }
+      if (outgoing.soundSlot && !outgoing.stream.getAudioTracks().length) {
+        this.pc.addTransceiver('audio', { direction: 'sendonly', streams: [outgoing.stream] });
       }
     }
     this.bitrateReady = outgoing ? this.setBitrate(outgoing.bitrate) : Promise.resolve();
   }
 
   get waitingForAnswer(): boolean { return this.pc.signalingState === 'have-local-offer'; }
+  get closed(): boolean { return this.pc.connectionState === 'closed'; }
+
+  async tune(tuning: SendTuning): Promise<void> {
+    this.motion = tuning.motion;
+    const sender = this.video;
+    if (sender?.track?.kind !== 'video') return;
+    const params = sender.getParameters();
+    params.degradationPreference = tuning.motion ? 'maintain-framerate' : 'maintain-resolution';
+    for (const enc of params.encodings ?? []) {
+      enc.maxBitrate = tuning.bitrate;
+      if (tuning.fps) enc.maxFramerate = tuning.fps;
+      if (tuning.scale) enc.scaleResolutionDownBy = tuning.scale;
+    }
+    await sender.setParameters(params).catch(() => {});
+  }
+
+  async replaceTracks(video: MediaStreamTrack, audio: MediaStreamTrack | null): Promise<void> {
+    await Promise.all(this.pc.getTransceivers().map(async line => {
+      const track = line.receiver.track.kind === 'video' ? video : audio;
+      if (line.sender.track !== track) await line.sender.replaceTrack(track);
+    }));
+  }
 
   async setBitrate(bitrate: number): Promise<void> {
     if (!this.video) return;

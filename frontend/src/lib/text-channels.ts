@@ -9,6 +9,7 @@ import { currentChatMessage, historyHours } from '../core/chat-retention.ts';
 import { store } from './settings.svelte.ts';
 import { sounds } from './audio/sounds.svelte.ts';
 import { copyReactions, readReactions, type Reaction } from '../core/reactions.ts';
+import { t } from './i18n.svelte.ts';
 
 // Stored reactions are checked again; a message without any keeps no x
 function withReactions(m: TextMsg): TextMsg {
@@ -121,14 +122,14 @@ class TextChannels {
   async post(s: Session, channelId: number, html: string): Promise<string | null> {
     const st = this.states.get(s);
     const self = s.client?.self;
-    if (!st || !self) return 'Not connected.';
-    if (html.length > MAX_HTML) return `Message too long for a text channel (${html.length} / ${MAX_HTML} characters)`;
+    if (!st || !self) return t('stats.notConnected');
+    if (html.length > MAX_HTML) return t('system.tooLongText', { n: html.length, limit: MAX_HTML });
     const m: TextMsg = { i: newId(), c: channelId, t: Date.now(), n: self.displayName || self.name, k: self.hash, h: html };
     let packets: Uint8Array[];
     try {
       packets = await encodeText(TEXT.msg, { i: m.i, c: m.c, h: m.h });
     } catch {
-      return 'Message too long for a text channel.';
+      return t('text.tooLong');
     }
     const to = this.everyone(s);
     for (const packet of packets) st.queue.push({ to, packet });

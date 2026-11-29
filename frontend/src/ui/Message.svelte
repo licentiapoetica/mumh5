@@ -9,8 +9,9 @@
   import { session } from '../lib/session.svelte.ts';
   import { menu } from '../lib/menu.svelte.ts';
   import { userMenu, openProfile } from '../lib/actions.ts';
-  import { reactorKey, reactorNames, type Reaction } from '../core/reactions.ts';
+  import { reactorKey, type Reaction } from '../core/reactions.ts';
   import type { ChatEntry } from '../lib/session.svelte.ts';
+  import { t, tn } from '../lib/i18n.svelte.ts';
 
   // onreact opens the emoji picker at the given button; left out where reactions are not possible.
   // active: the picker is open for this message, or it was tapped on a touch screen.
@@ -27,8 +28,16 @@
   let reactButton = $state<HTMLButtonElement>();
   const me = $derived(session.self ? reactorKey(session.self) : '');
   const mine = (r: Reaction) => r.who.some(w => w.k === me);
-  const names = (r: Reaction) => r.who.map(w => (w.k === me ? 'You' : w.name)).sort((a, b) => Number(b === 'You') - Number(a === 'You'));
-  const reactedBy = (r: Reaction) => reactorNames(names(r));
+  // Yourself first
+  const names = (r: Reaction) => [...r.who].sort((a, b) => Number(b.k === me) - Number(a.k === me)).map(w => (w.k === me ? t('message.you') : w.name));
+  function reactedLabel(r: Reaction): string {
+    const all = names(r), max = 3, params = { emoji: r.emoji, n: r.who.length };
+    if (all.length === 1) return t('message.reactedOne', { ...params, names: all[0] });
+    const list = all.length <= max
+      ? t('message.namesAnd', { names: all.slice(0, -1).join(', '), last: all.at(-1)! })
+      : tn('message.namesMore', all.length - max, { names: all.slice(0, max).join(', ') });
+    return t('message.reactedMany', { ...params, names: list });
+  }
 
   // Who reacted: a popover on hover (short delay), keyboard focus and touch long-press.
   // Native title tooltips do not show reliably in Tauri and never on touch.
@@ -137,7 +146,7 @@
     const day = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
     const ago = Math.round((day(new Date()) - day(time)) / 86400000);
     if (ago === 0) return hhmm;
-    if (ago === 1) return `Yesterday ${hhmm}`;
+    if (ago === 1) return t('message.yesterday', { time: hhmm });
     return time.toLocaleString([], { dateStyle: 'short', timeStyle: 'short' });
   });
 </script>
@@ -152,7 +161,7 @@
     <div class="tools">
       <time class="stamp" datetime={time.toISOString()}>{full}</time>
       {#if onreact}
-        <button class="react" title="Add reaction" aria-label="Add reaction" bind:this={reactButton}
+        <button class="react" title={t('message.addReaction')} aria-label={t('message.addReaction')} bind:this={reactButton}
           onclick={e => onreact(e.currentTarget)}><Icon name="smile" size={14} /></button>
       {/if}
     </div>
@@ -182,7 +191,7 @@
         <div class="reactions">
           {#each entry.reactions as r (r.emoji)}
             <button class="reaction" class:mine={mine(r)} aria-pressed={mine(r)} disabled={!ontoggle}
-              aria-label="{r.emoji} {r.who.length}, {reactedBy(r)} reacted" aria-describedby={tip?.emoji === r.emoji ? tipId : undefined}
+              aria-label={reactedLabel(r)} aria-describedby={tip?.emoji === r.emoji ? tipId : undefined}
               onclick={() => chipClick(r.emoji)}
               onpointerenter={e => { if (e.pointerType === 'mouse') showTip(e.currentTarget, r.emoji, 350); }}
               onpointerleave={e => { if (e.pointerType === 'mouse') hideTip(120); }}
@@ -196,7 +205,7 @@
             </button>
           {/each}
           {#if onreact}
-            <button class="reaction add" title="Add reaction" aria-label="Add reaction" onclick={e => onreact(e.currentTarget)}><Icon name="smile" size={14} /></button>
+            <button class="reaction add" title={t('message.addReaction')} aria-label={t('message.addReaction')} onclick={e => onreact(e.currentTarget)}><Icon name="smile" size={14} /></button>
           {/if}
         </div>
       {/if}

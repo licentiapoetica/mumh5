@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { passwordProblemText } from '../lib/access-labels.ts';
   import Modal from './Modal.svelte';
   import RichEditor from './RichEditor.svelte';
   import ChannelAccess from './ChannelAccess.svelte';
@@ -13,6 +14,7 @@
   import { channelPassword, passwordProblem, withPassword } from '../core/channel-password.ts';
   import { textChannels } from '../lib/text-channels.ts';
   import { sessions } from '../lib/session.svelte.ts';
+  import { t } from '../lib/i18n.svelte.ts';
 
   type Props =
     | { mode: 'create'; parent: number; onclose: () => void; tab?: undefined; id?: undefined }
@@ -112,7 +114,7 @@
     if (readableIds.length) parentsTimer = setTimeout(() => { parentsGaveUp = true; }, 8000);
   });
 
-  const userName = (id: number) => names[id] ?? `user #${id}`;
+  const userName = (id: number) => names[id] ?? t('channel.userNumber', { id });
   const touch = () => { aclDirty = true; };
 
   const plainAcl = $derived(acl ? ($state.snapshot(acl) as ChannelAcl) : null);
@@ -122,17 +124,17 @@
   const levels = $derived.by((): AccessLevel[] | null => {
     const own = plainAcl;
     if (!own || channelId == null) return null;
-    const here: AccessLevel = { channelId, name: channel?.name || 'Root', inheritAcls: own.inheritAcls, rules: own.acls.filter(r => !r.inherited), groups: own.groups };
+    const here: AccessLevel = { channelId, name: channel?.name || t('userBar.root'), inheritAcls: own.inheritAcls, rules: own.acls.filter(r => !r.inherited), groups: own.groups };
     if (!aboveIds.length) return [here];
     if (!parentsGaveUp && readableIds.some(id => !parentAcls[id])) return null;
     if (aboveIds.every(id => parentAcls[id])) {
       return [...aboveIds.map(id => {
         const a = $state.snapshot(parentAcls[id]) as ChannelAcl;
-        return { channelId: id, name: session.channel(id)?.name || 'Root', inheritAcls: a.inheritAcls, rules: a.acls, groups: a.groups };
+        return { channelId: id, name: session.channel(id)?.name || t('userBar.root'), inheritAcls: a.inheritAcls, rules: a.acls, groups: a.groups };
       }), here];
     }
     const inherited = own.acls.filter(r => r.inherited).map(r => ({ ...r, inherited: false }));
-    return [{ channelId: aboveIds[aboveIds.length - 1], name: 'Parent channels', inheritAcls: true, rules: inherited, groups: [], partial: true }, here];
+    return [{ channelId: aboveIds[aboveIds.length - 1], name: t('channel.parents'), inheritAcls: true, rules: inherited, groups: [], partial: true }, here];
   });
 
   // Saving would take away the right to undo it
@@ -150,13 +152,13 @@
     touch();
   }
 
-  const AUDIENCES: Record<string, string> = { all: 'Everyone', auth: 'Registered', admin: 'Admin', in: 'In this channel', out: 'Outside this channel' };
+  const AUDIENCES: Record<string, string> = $derived({ all: t('audience.all'), auth: t('audience.auth'), admin: t('audience.admin'), in: t('audience.in'), out: t('audience.out') });
   const audience = (g: string | null) => {
-    if (g?.startsWith('#mk.')) return 'Access key';
-    if (g?.startsWith('#')) return 'Password or access token';
+    if (g?.startsWith('#mk.')) return t('audience.key');
+    if (g?.startsWith('#')) return t('audience.token');
     return session.roleName(g ?? '') ?? AUDIENCES[g ?? ''] ?? groupLabel(g);
   };
-  const targetLabel = (t: AccessTarget) => t.userId != null ? userName(t.userId) : audience(t.group);
+  const targetLabel = (target: AccessTarget) => target.userId != null ? userName(target.userId) : audience(target.group);
   const checkLabel = (r: AclEntry) => r.userId != null ? userName(r.userId) : audience(r.group);
 
   // Registered user id for a name, asked from the server
@@ -174,25 +176,25 @@
     });
   }
 
-  const PERMS: { bit: number; name: string; rootOnly?: boolean }[] = [
-    { bit: PERM.Write, name: 'Write ACL (full control)' },
-    { bit: PERM.Traverse, name: 'Traverse' },
-    { bit: PERM.Enter, name: 'Enter' },
-    { bit: PERM.Speak, name: 'Speak' },
-    { bit: PERM.Whisper, name: 'Whisper' },
-    { bit: PERM.TextMessage, name: 'Text message' },
-    { bit: PERM.Listen, name: 'Listen' },
-    { bit: PERM.MuteDeafen, name: 'Mute and deafen' },
-    { bit: PERM.Move, name: 'Move users' },
-    { bit: PERM.MakeChannel, name: 'Make channel' },
-    { bit: PERM.MakeTempChannel, name: 'Make temporary channel' },
-    { bit: PERM.LinkChannel, name: 'Link channel' },
-    { bit: PERM.Kick, name: 'Kick users', rootOnly: true },
-    { bit: PERM.Ban, name: 'Ban users', rootOnly: true },
-    { bit: PERM.Register, name: 'Register users', rootOnly: true },
-    { bit: PERM.SelfRegister, name: 'Register self', rootOnly: true },
-    { bit: PERM.ResetUserContent, name: 'Reset user content', rootOnly: true }
-  ];
+  const PERMS: { bit: number; name: string; rootOnly?: boolean }[] = $derived([
+    { bit: PERM.Write, name: t('acl.write') },
+    { bit: PERM.Traverse, name: t('acl.traverse') },
+    { bit: PERM.Enter, name: t('acl.enter') },
+    { bit: PERM.Speak, name: t('perm.speak') },
+    { bit: PERM.Whisper, name: t('perm.whisper') },
+    { bit: PERM.TextMessage, name: t('acl.text') },
+    { bit: PERM.Listen, name: t('perm.listen') },
+    { bit: PERM.MuteDeafen, name: t('acl.muteDeafen') },
+    { bit: PERM.Move, name: t('acl.move') },
+    { bit: PERM.MakeChannel, name: t('acl.make') },
+    { bit: PERM.MakeTempChannel, name: t('acl.makeTemp') },
+    { bit: PERM.LinkChannel, name: t('acl.link') },
+    { bit: PERM.Kick, name: t('acl.kick'), rootOnly: true },
+    { bit: PERM.Ban, name: t('acl.ban'), rootOnly: true },
+    { bit: PERM.Register, name: t('acl.register'), rootOnly: true },
+    { bit: PERM.SelfRegister, name: t('perm.selfRegister'), rootOnly: true },
+    { bit: PERM.ResetUserContent, name: t('acl.reset'), rootOnly: true }
+  ]);
   const permList = $derived(PERMS.filter(p => !p.rootOnly || isRoot));
   const BUILTIN_GROUPS = ['all', 'auth', 'in', 'out', 'sub', 'admin'];
   const groupSuggestions = $derived([...new Set([...BUILTIN_GROUPS, ...(acl?.groups.map(g => g.name) ?? [])])]);
@@ -201,7 +203,7 @@
   function groupLabel(g: string | null): string {
     if (g?.startsWith('$')) {
       const u = session.allUsers().find(x => x.hash === g.slice(1));
-      return u ? `Certificate of ${u.name}` : `Certificate ${g.slice(1, 9)}...`;
+      return u ? t('channel.certOf', { name: u.name }) : t('channel.certHash', { hash: g.slice(1, 9) });
     }
     return `@${g}`;
   }
@@ -248,7 +250,7 @@
       rule.group = targetText.trim().replace(/^@/, '') || 'all';
     } else {
       const id = await resolveName(targetText);
-      if (id == null) { error = `"${targetText}" is not a registered user on this server.`; return; }
+      if (id == null) { error = t('access.notRegistered', { name: targetText }); return; }
       rule.userId = id;
       rule.group = null;
     }
@@ -288,7 +290,7 @@
     if (!group) return;
     error = '';
     const id = await resolveName(newMember);
-    if (id == null) { error = `"${newMember}" is not a registered user on this server.`; return; }
+    if (id == null) { error = t('access.notRegistered', { name: newMember }); return; }
     if (!group.add.includes(id)) group.add.push(id);
     group.remove = group.remove.filter(x => x !== id);
     newMember = '';
@@ -306,11 +308,11 @@
     error = '';
     const passwordChanged = password !== savedPassword;
     const problem = passwordChanged ? passwordProblem(password) : null;
-    if (problem) { error = problem; return; }
+    if (problem) { error = passwordProblemText(problem); return; }
     // Its messages go to everyone on the server, so a password would protect nothing
-    if (textChannel && password) { error = 'A text channel cannot have a password.'; return; }
+    if (textChannel && password) { error = t('channel.textNoPassword'); return; }
     if (mode === 'create') {
-      if (!name.trim()) { error = 'The channel needs a name.'; return; }
+      if (!name.trim()) { error = t('channel.needsName'); return; }
       if (password) session.passwordForNewChannel(parentId!, name.trim(), password);
       client.createChannel(parentId!, name.trim(), { temporary, description: markText(description, textChannel), position, maxUsers });
       sounds.play('channelCreated');
@@ -338,117 +340,117 @@
     onclose();
   }
 
-  const title = $derived(mode === 'create' ? `New channel in ${parent?.name || 'Root'}` : `Channel: ${channel?.name || 'Root'}`);
+  const title = $derived(mode === 'create' ? t('channel.newIn', { parent: parent?.name || t('userBar.root') }) : t('channel.title', { name: channel?.name || t('userBar.root') }));
 </script>
 
 <Modal {title} {onclose} width={760}>
   {#if mode === 'edit'}
     <div class="tabs" role="tablist">
-      <button role="tab" aria-selected={tab === 'general'} class:active={tab === 'general'} onclick={() => (tab = 'general')}>General</button>
-      <button role="tab" aria-selected={tab === 'permissions'} class:active={tab === 'permissions'} onclick={() => (tab = 'permissions')}>Access</button>
-      <button role="tab" aria-selected={tab === 'check'} class:active={tab === 'check'} onclick={() => (tab = 'check')} title="See what someone can do here, and which rule decides">Check</button>
-      <button role="tab" aria-selected={tab === 'groups'} class:active={tab === 'groups'} onclick={() => (tab = 'groups')}>Groups</button>
+      <button role="tab" aria-selected={tab === 'general'} class:active={tab === 'general'} onclick={() => (tab = 'general')}>{t('channel.general')}</button>
+      <button role="tab" aria-selected={tab === 'permissions'} class:active={tab === 'permissions'} onclick={() => (tab = 'permissions')}>{t('channel.access')}</button>
+      <button role="tab" aria-selected={tab === 'check'} class:active={tab === 'check'} onclick={() => (tab = 'check')} title={t('channel.checkHint')}>{t('channel.check')}</button>
+      <button role="tab" aria-selected={tab === 'groups'} class:active={tab === 'groups'} onclick={() => (tab = 'groups')}>{t('channel.groups')}</button>
     </div>
   {/if}
 
   {#if tab === 'general'}
-    <label for="ch-name">Name</label>
-    <input id="ch-name" bind:value={name} disabled={isRoot} placeholder="Channel name" />
-    <label for="ch-desc">Description</label>
+    <label for="ch-name">{t('common.name')}</label>
+    <input id="ch-name" bind:value={name} disabled={isRoot} placeholder={t('channel.name')} />
+    <label for="ch-desc">{t('common.description')}</label>
     {#if descLoaded}
-      <RichEditor value={description} limit={session.htmlLimit} placeholder="What is this channel for?" onchange={h => (description = h)} />
+      <RichEditor value={description} limit={session.htmlLimit} placeholder={t('channel.descriptionPlaceholder')} onchange={h => (description = h)} />
     {:else}
-      <p class="dim">Loading description...</p>
+      <p class="dim">{t('channel.loadingDescription')}</p>
     {/if}
     <div class="row3">
       <div>
-        <label for="ch-pos">Position</label>
+        <label for="ch-pos">{t('channel.position')}</label>
         <input id="ch-pos" type="number" bind:value={position} />
       </div>
       <div>
-        <label for="ch-max">User limit</label>
+        <label for="ch-max">{t('channel.userLimit')}</label>
         <input id="ch-max" type="number" min="0" bind:value={maxUsers} />
       </div>
       {#if mode === 'create'}
-        <label class="check"><input type="checkbox" bind:checked={temporary} disabled={!canTemp || !canPermanent} /> Temporary (removed when empty)</label>
+        <label class="check"><input type="checkbox" bind:checked={temporary} disabled={!canTemp || !canPermanent} /> {t('channel.temporary')}</label>
       {/if}
     </div>
     {#if !isRoot}
-      <label for="ch-password" title="People need it to join. Not case sensitive. Anyone who can edit this channel can read it.">Password</label>
+      <label for="ch-password" title={t('channel.passwordHint')}>{t('common.password')}</label>
       <div class="target">
         <input id="ch-password" type={showPassword ? 'text' : 'password'} bind:value={password} autocomplete="new-password"
           disabled={(mode === 'edit' && !acl) || (textChannel && !password)}
-          placeholder={mode === 'edit' && !acl ? 'Loading...' : textChannel ? 'Not available for text channels' : 'No password'}
-          title="People need it to join. Not case sensitive. Anyone who can edit this channel can read it." />
-        <button class="btn" type="button" onclick={() => (showPassword = !showPassword)}>{showPassword ? 'Hide' : 'Show'}</button>
+          placeholder={mode === 'edit' && !acl ? t('common.loading') : textChannel ? t('channel.noTextPassword') : t('channel.noPassword')}
+          title={t('channel.passwordHint')} />
+        <button class="btn" type="button" onclick={() => (showPassword = !showPassword)}>{showPassword ? t('common.hide') : t('common.show')}</button>
       </div>
-      <label class="check top" title="Read and written without joining, from any channel. Only mumh5 shows it this way; in other Mumble clients it is an ordinary channel and its messages are not visible there. The server keeps no messages: mumh5 clients keep them and pass the recent ones on to people who connect later. Everyone on the server who uses mumh5 can read it.">
-        <input type="checkbox" bind:checked={textChannel} disabled={!textPossible} /> Text channel (mumh5 only)
+      <label class="check top" title={t('channel.textHint')}>
+        <input type="checkbox" bind:checked={textChannel} disabled={!textPossible} /> {t('channel.textChannel')}
       </label>
-      {#if !textPossible}<p class="dim small">Text channels need a server from version 1.4 that allows HTML.</p>{/if}
+      {#if !textPossible}<p class="dim small">{t('channel.textNeeds')}</p>{/if}
     {/if}
-    <p class="dim small">Lower positions come first. A user limit of 0 uses the server default.</p>
+    <p class="dim small">{t('channel.positionHelp')}</p>
   {:else if !acl}
-    <p class="dim">Loading permissions...</p>
+    <p class="dim">{t('channel.loadingPermissions')}</p>
   {:else if tab === 'permissions'}
-    <label class="check top"><input type="checkbox" bind:checked={acl.inheritAcls} onchange={touch} /> Inherit rules from the parent channel</label>
+    <label class="check top"><input type="checkbox" bind:checked={acl.inheritAcls} onchange={touch} /> {t('channel.inheritRules')}</label>
     {#if !advanced && plainAcl}
       <ChannelAccess acl={plainAcl} {isRoot} label={targetLabel} resolve={resolveName} onchange={changeAccess} onadvanced={() => (advanced = true)} />
     {:else}
-    <div class="advanced"><button type="button" class="link" onclick={() => (advanced = false)}>Simple view</button></div>
+    <div class="advanced"><button type="button" class="link" onclick={() => (advanced = false)}>{t('channel.simpleView')}</button></div>
     <div class="split">
       <div class="listcol">
-        <ul class="list" role="listbox" aria-label="Rules">
+        <ul class="list" role="listbox" aria-label={t('channel.rules')}>
           {#each acl.acls as r, i (i)}
             <li>
               <button role="option" aria-selected={i === selectedRule} class:sel={i === selectedRule} class:inh={r.inherited} onclick={() => (selectedRule = i)}>
                 <span>{ruleLabel(r)}</span>
-                {#if r.inherited}<small>inherited</small>{/if}
+                {#if r.inherited}<small>{t('channel.inherited')}</small>{/if}
               </button>
             </li>
           {:else}
-            <li class="dim small pad">No rules yet</li>
+            <li class="dim small pad">{t('channel.noRules')}</li>
           {/each}
         </ul>
         <div class="listbtns">
-          <button class="btn" onclick={addRule}>Add</button>
-          <button class="btn" disabled={!rule || rule.inherited} onclick={removeRule}>Remove</button>
-          <button class="btn" disabled={!rule || rule.inherited} onclick={() => moveRule(-1)} aria-label="Move up">Up</button>
-          <button class="btn" disabled={!rule || rule.inherited} onclick={() => moveRule(1)} aria-label="Move down">Down</button>
+          <button class="btn" onclick={addRule}>{t('common.add')}</button>
+          <button class="btn" disabled={!rule || rule.inherited} onclick={removeRule}>{t('common.remove')}</button>
+          <button class="btn" disabled={!rule || rule.inherited} onclick={() => moveRule(-1)} aria-label={t('common.moveUp')}>{t('common.up')}</button>
+          <button class="btn" disabled={!rule || rule.inherited} onclick={() => moveRule(1)} aria-label={t('common.moveDown')}>{t('common.down')}</button>
         </div>
       </div>
       <div class="detail">
         {#if rule}
-          {#if rule.inherited}<p class="note">Inherited from a parent channel. Edit it there, or turn off inheriting above.</p>{/if}
+          {#if rule.inherited}<p class="note">{t('channel.inheritedNote')}</p>{/if}
           <fieldset disabled={rule.inherited}>
             <div class="target">
-              <select bind:value={targetKind} aria-label="Target type">
-                <option value="group">Group</option>
-                <option value="user">User</option>
+              <select bind:value={targetKind} aria-label={t('channel.targetType')}>
+                <option value="group">{t('channel.group')}</option>
+                <option value="user">{t('channel.user')}</option>
               </select>
-              <input bind:value={targetText} list="ch-groups" aria-label="Target" onchange={applyTarget}
-                placeholder={targetKind === 'group' ? 'all, auth, in, admin...' : 'Registered user name'} />
+              <input bind:value={targetText} list="ch-groups" aria-label={t('channel.target')} onchange={applyTarget}
+                placeholder={targetKind === 'group' ? 'all, auth, in, admin...' : t('channel.registeredName')} />
               <datalist id="ch-groups">{#each groupSuggestions as g (g)}<option value={g}></option>{/each}</datalist>
             </div>
             <div class="applies">
-              <label class="check"><input type="checkbox" bind:checked={rule.applyHere} onchange={touch} /> Applies to this channel</label>
-              <label class="check"><input type="checkbox" bind:checked={rule.applySubs} onchange={touch} /> Applies to subchannels</label>
+              <label class="check"><input type="checkbox" bind:checked={rule.applyHere} onchange={touch} /> {t('channel.appliesHere')}</label>
+              <label class="check"><input type="checkbox" bind:checked={rule.applySubs} onchange={touch} /> {t('channel.appliesSubs')}</label>
             </div>
             <table class="perms">
-              <thead><tr><th>Permission</th><th>Allow</th><th>Deny</th></tr></thead>
+              <thead><tr><th>{t('channel.permission')}</th><th>{t('channel.allow')}</th><th>{t('channel.deny')}</th></tr></thead>
               <tbody>
                 {#each permList as p (p.bit)}
                   <tr>
                     <td>{p.name}</td>
-                    <td><input type="checkbox" aria-label="Allow {p.name}" checked={(rule.grant & p.bit) !== 0} onchange={e => setBit('grant', p.bit, e.currentTarget.checked)} /></td>
-                    <td><input type="checkbox" aria-label="Deny {p.name}" checked={(rule.deny & p.bit) !== 0} onchange={e => setBit('deny', p.bit, e.currentTarget.checked)} /></td>
+                    <td><input type="checkbox" aria-label={t('channel.allowNamed', { name: p.name })} checked={(rule.grant & p.bit) !== 0} onchange={e => setBit('grant', p.bit, e.currentTarget.checked)} /></td>
+                    <td><input type="checkbox" aria-label={t('channel.denyNamed', { name: p.name })} checked={(rule.deny & p.bit) !== 0} onchange={e => setBit('deny', p.bit, e.currentTarget.checked)} /></td>
                   </tr>
                 {/each}
               </tbody>
             </table>
           </fieldset>
         {:else}
-          <p class="dim">Select a rule, or add one.</p>
+          <p class="dim">{t('channel.selectRule')}</p>
         {/if}
       </div>
     </div>
@@ -458,63 +460,63 @@
   {:else}
     <div class="split">
       <div class="listcol">
-        <ul class="list" role="listbox" aria-label="Groups">
+        <ul class="list" role="listbox" aria-label={t('channel.groups')}>
           {#each acl.groups as g (g.name)}
             <li>
               <button role="option" aria-selected={g.name === selectedGroup} class:sel={g.name === selectedGroup} onclick={() => (selectedGroup = g.name)}>
                 <span>@{g.name}</span>
-                {#if g.inherited}<small>inherited</small>{/if}
+                {#if g.inherited}<small>{t('channel.inherited')}</small>{/if}
               </button>
             </li>
           {:else}
-            <li class="dim small pad">No groups yet</li>
+            <li class="dim small pad">{t('channel.noGroups')}</li>
           {/each}
         </ul>
         <div class="listbtns">
-          <input bind:value={newGroup} placeholder="New group" aria-label="New group name" onkeydown={e => { if (e.key === 'Enter') addGroup(); }} />
-          <button class="btn" onclick={addGroup} disabled={!newGroup.trim()}>Add</button>
-          <button class="btn" disabled={!group || group.inherited} onclick={deleteGroup}>Delete</button>
+          <input bind:value={newGroup} placeholder={t('channel.newGroup')} aria-label={t('channel.newGroupName')} onkeydown={e => { if (e.key === 'Enter') addGroup(); }} />
+          <button class="btn" onclick={addGroup} disabled={!newGroup.trim()}>{t('common.add')}</button>
+          <button class="btn" disabled={!group || group.inherited} onclick={deleteGroup}>{t('common.delete')}</button>
         </div>
       </div>
       <div class="detail">
         {#if group}
-          <label class="check"><input type="checkbox" bind:checked={group.inherit} onchange={touch} /> Include members of the parent's @{group.name}</label>
-          <label class="check"><input type="checkbox" bind:checked={group.inheritable} onchange={touch} /> Subchannels can use this group</label>
-          <h4>Members added here</h4>
+          <label class="check"><input type="checkbox" bind:checked={group.inherit} onchange={touch} /> {t('channel.includeParent', { name: group.name })}</label>
+          <label class="check"><input type="checkbox" bind:checked={group.inheritable} onchange={touch} /> {t('channel.inheritable')}</label>
+          <h4>{t('channel.addedHere')}</h4>
           <ul class="members">
             {#each group.add as id (id)}
-              <li><span>{userName(id)}</span><button class="link danger" onclick={() => { group.add = group.add.filter(x => x !== id); touch(); }}>Remove</button></li>
+              <li><span>{userName(id)}</span><button class="link danger" onclick={() => { group.add = group.add.filter(x => x !== id); touch(); }}>{t('common.remove')}</button></li>
             {:else}
-              <li class="dim small">Nobody yet</li>
+              <li class="dim small">{t('channel.nobody')}</li>
             {/each}
           </ul>
           <div class="target">
-            <input bind:value={newMember} placeholder="Registered user name" aria-label="Member name" onkeydown={e => { if (e.key === 'Enter') addMember(); }} />
-            <button class="btn" onclick={addMember} disabled={!newMember.trim()}>Add member</button>
+            <input bind:value={newMember} placeholder={t('channel.registeredName')} aria-label={t('channel.memberName')} onkeydown={e => { if (e.key === 'Enter') addMember(); }} />
+            <button class="btn" onclick={addMember} disabled={!newMember.trim()}>{t('channel.addMember')}</button>
           </div>
           {#if group.inheritedMembers.length}
-            <h4>Inherited members</h4>
+            <h4>{t('channel.inheritedMembers')}</h4>
             <ul class="members">
               {#each group.inheritedMembers as id (id)}
                 {@const excluded = group.remove.includes(id)}
                 <li><span class:struck={excluded}>{userName(id)}</span>
-                  <button class="link" onclick={() => toggleInheritedMember(group, id)}>{excluded ? 'Include again' : 'Exclude here'}</button></li>
+                  <button class="link" onclick={() => toggleInheritedMember(group, id)}>{excluded ? t('channel.includeAgain') : t('channel.excludeHere')}</button></li>
               {/each}
             </ul>
           {/if}
         {:else}
-          <p class="dim">Select a group, or add one.</p>
+          <p class="dim">{t('channel.selectGroup')}</p>
         {/if}
       </div>
     </div>
   {/if}
 
-  {#if losesAdmin}<p class="note lose">Saving removes your own admin access to this channel.</p>{/if}
+  {#if losesAdmin}<p class="note lose">{t('channel.losesAdmin')}</p>{/if}
   {#if error}<p class="error">{error}</p>{/if}
 
   {#snippet footer()}
-    <button class="btn" onclick={onclose}>Cancel</button>
-    <button class="btn primary" onclick={save}>{mode === 'create' ? 'Create channel' : 'Save'}</button>
+    <button class="btn" onclick={onclose}>{t('common.cancel')}</button>
+    <button class="btn primary" onclick={save}>{mode === 'create' ? t('channel.create') : t('common.save')}</button>
   {/snippet}
 </Modal>
 

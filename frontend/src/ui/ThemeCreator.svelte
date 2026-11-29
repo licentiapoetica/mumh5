@@ -1,4 +1,7 @@
 <script lang="ts">
+  import { currentLanguage, t, tn } from '../lib/i18n.svelte.ts';
+  import { colorGroupName, colorName, colorNote, fontName, shapeName } from '../lib/creator-labels.ts';
+  import { themeName } from '../lib/theme-labels.ts';
   import Icon from './Icon.svelte';
   import PickColor from './PickColor.svelte';
   import PromptDialog from './PromptDialog.svelte';
@@ -6,24 +9,22 @@
   import { THEMES } from '../lib/settings.svelte.ts';
   import { studio, type MainColor } from '../lib/theme-studio.svelte.ts';
   import {
-    CHAT_SIZE, COLOR_GROUPS, ORB_GLOW_MAX, ORB_SHAPES, ORB_SIZE, THEME_FONTS, THEME_NAME_MAX, colorProblems, normalizeHex,
+    CHAT_SIZE, COLOR_GROUPS, WAVE_STRENGTH, ORB_GLOW_MAX, ORB_SHAPES, ORB_SIZE, THEME_FONTS, THEME_NAME_MAX, colorProblems, normalizeHex,
     type ColorKey, type OrbShape, type OrbState, type ThemeFont
   } from '../lib/custom-themes.ts';
 
   // docked: over the app's edge, where no window of its own could open
   let { docked = false }: { docked?: boolean } = $props();
 
-  const MAIN: { key: MainColor; name: string; note: string }[] = [
-    { key: 'bg-2', name: 'Background', note: 'Panels, fields, hover and lines follow it' },
-    { key: 'text', name: 'Text', note: 'Secondary and faint text follow it' },
-    { key: 'accent', name: 'Accent', note: 'Links and button labels follow it' }
-  ];
+  const MAIN: { key: MainColor; name: string; note: string }[] = $derived([
+    { key: 'bg-2', name: t('background.title'), note: t('creator.mainBackground') },
+    { key: 'text', name: t('creator.group.text'), note: t('creator.mainText') },
+    { key: 'accent', name: t('creator.group.accent'), note: t('creator.mainAccent') }
+  ]);
 
   let mode = $state<'quick' | 'all' | 'indicator'>('quick');
   const problems = $derived(studio.draft ? colorProblems(studio.draft.colors) : []);
-  const colorNames = new Map<string, string>(COLOR_GROUPS.flatMap(g => g.colors.map(c => [c.key, c.name] as [string, string])));
-  const colorName = (key: ColorKey) => colorNames.get(key) ?? key;
-  const problemNames = $derived(problems.map(p => `${colorName(p.key)}: ${p.ratio.toFixed(1)}, needs ${p.min}`).join('\n'));
+  const problemNames = $derived(problems.map(p => `${colorName(p.key)}: ${t('creator.ratioNeeds', { ratio: p.ratio.toFixed(1), min: p.min })}`).join('\n'));
 
   function typed(input: HTMLInputElement, current: string, set: (hex: string) => void) {
     const hex = normalizeHex(input.value);
@@ -37,12 +38,18 @@
   {@const problem = problems.find(p => p.key === key)}
   <div class="color">
     <label for={id} title={note}>{name}</label>
-    {#if problem}<span class="low" title="Contrast {problem.ratio.toFixed(1)}, needs {problem.min}">Low {problem.ratio.toFixed(1)}</span>{/if}
+    {#if problem}<span class="low" title={t('creator.contrastNeeds', { ratio: problem.ratio.toFixed(1), min: problem.min })}>{t('creator.low', { ratio: problem.ratio.toFixed(1) })}</span>{/if}
     <input {id} type="color" {value} oninput={e => set(e.currentTarget.value)} />
-    <input class="hex" aria-label="{name} code" spellcheck="false" maxlength="7" {value}
+    <input class="hex" aria-label={t('creator.code', { name })} spellcheck="false" maxlength="7" {value}
       onchange={e => typed(e.currentTarget, value, set)} />
-    <PickColor label="Pick {name} from the screen" size={16} onpick={set} />
+    <PickColor label={t('creator.pick', { name })} size={16} onpick={set} />
   </div>
+{/snippet}
+
+{#snippet waveStrength()}
+  {@const d = studio.draft!}
+  <label for="tc-wave-strength" title={t('creator.waveHint')}>{t('creator.waveBrightness')} <span class="value">{d.waveStrength}%</span></label>
+  <input id="tc-wave-strength" type="range" min={WAVE_STRENGTH.min} max={WAVE_STRENGTH.max} step="5" bind:value={d.waveStrength} />
 {/snippet}
 
 {#snippet orbState(state: OrbState, title: string)}
@@ -53,127 +60,138 @@
     <span class="orb-box"><SpeakOrb speaking={state === 'talking'} box={30} /></span>
   </div>
   <div class="orb-row">
-    <label for="tc-{state}-shape">Shape</label>
-    <select id="tc-{state}-shape" aria-label="{title} shape" value={look.shape}
+    <label for="tc-{state}-shape">{t('creator.shape')}</label>
+    <select id="tc-{state}-shape" aria-label={t('creator.shapeOf', { state: title })} value={look.shape}
       onchange={e => studio.setOrb(state, 'shape', e.currentTarget.value as OrbShape)}>
-      {#each ORB_SHAPES.filter(s => state === 'idle' || s.id !== 'none') as s (s.id)}<option value={s.id}>{s.name}</option>{/each}
+      {#each ORB_SHAPES.filter(s => state === 'idle' || s.id !== 'none') as s (s.id)}<option value={s.id}>{shapeName(s.id)}</option>{/each}
     </select>
   </div>
   {#if look.shape !== 'none'}
     <div class="color">
-      <label for="tc-{state}-color">Color</label>
-      <input id="tc-{state}-color" aria-label="{title} color" type="color" value={look.color} oninput={e => set(e.currentTarget.value)} />
-      <input class="hex" aria-label="{title} color code" spellcheck="false" maxlength="7" value={look.color}
+      <label for="tc-{state}-color">{t('common.color')}</label>
+      <input id="tc-{state}-color" aria-label={t('creator.colorOf', { state: title })} type="color" value={look.color} oninput={e => set(e.currentTarget.value)} />
+      <input class="hex" aria-label={t('creator.colorCodeOf', { state: title })} spellcheck="false" maxlength="7" value={look.color}
         onchange={e => typed(e.currentTarget, look.color, set)} />
-      <PickColor label="Pick the {title.toLowerCase()} color from the screen" size={16} onpick={set} />
+      <PickColor label={t('creator.pickOf', { state: currentLanguage() === 'en' ? title.toLowerCase() : title })} size={16} onpick={set} />
     </div>
     {#if look.shape === 'sphere'}
       <div class="orb-row">
-        <label for="tc-{state}-border">Border</label>
-        <input id="tc-{state}-border" aria-label="{title} border" type="checkbox" checked={look.border}
+        <label for="tc-{state}-border">{t('creator.border')}</label>
+        <input id="tc-{state}-border" aria-label={t('creator.borderOf', { state: title })} type="checkbox" checked={look.border}
           onchange={e => studio.setOrb(state, 'border', e.currentTarget.checked)} />
       </div>
     {/if}
     <div class="orb-row">
-      <label for="tc-{state}-size">Size</label>
-      <input id="tc-{state}-size" aria-label="{title} size" type="range" min={ORB_SIZE.min} max={ORB_SIZE.max} step="5" value={look.size}
+      <label for="tc-{state}-size">{t('creator.size')}</label>
+      <input id="tc-{state}-size" aria-label={t('creator.sizeOf', { state: title })} type="range" min={ORB_SIZE.min} max={ORB_SIZE.max} step="5" value={look.size}
         oninput={e => studio.setOrb(state, 'size', e.currentTarget.valueAsNumber)} />
       <output for="tc-{state}-size">{look.size}%</output>
     </div>
     <div class="orb-row">
-      <label for="tc-{state}-glow">Glow</label>
-      <input id="tc-{state}-glow" aria-label="{title} glow" type="range" min="0" max={ORB_GLOW_MAX} step="1" value={look.glow}
+      <label for="tc-{state}-glow">{t('creator.glow')}</label>
+      <input id="tc-{state}-glow" aria-label={t('creator.glowOf', { state: title })} type="range" min="0" max={ORB_GLOW_MAX} step="1" value={look.glow}
         oninput={e => studio.setOrb(state, 'glow', e.currentTarget.valueAsNumber)} />
-      <output for="tc-{state}-glow">{look.glow ? `${look.glow}px` : 'Off'}</output>
+      <output for="tc-{state}-glow">{look.glow ? `${look.glow}px` : t('common.off')}</output>
     </div>
   {/if}
 {/snippet}
 
 {#if studio.draft}
   {@const d = studio.draft}
-  <section class="creator" class:docked aria-label="Theme creator">
+  <section class="creator" class:docked aria-label={t('creator.title')}>
     <header>
-      <h2>Theme creator</h2>
-      <button class="btn" disabled={!studio.canUndo} onclick={() => studio.undo()}>Undo</button>
-      <button class="icon-btn" aria-label="Close theme creator" onclick={() => studio.discard()}><Icon name="x" /></button>
+      <h2>{studio.editing ? themeName({ id: studio.editing, name: d.name }) : t('creator.title')}</h2>
+      {#if studio.editing}
+        <button class="btn" title={t('creator.originalHint')} onclick={() => studio.restore()}>{t('creator.original')}</button>
+      {/if}
+      <button class="btn" disabled={!studio.canUndo} onclick={() => studio.undo()}>{t('common.undo')}</button>
+      <button class="icon-btn" aria-label={t('creator.close')} onclick={() => studio.discard()}><Icon name="x" /></button>
     </header>
 
     <div class="body">
-      <label for="tc-name">Name</label>
-      <input id="tc-name" maxlength={THEME_NAME_MAX} bind:value={d.name} />
+      {#if studio.editing}
+        <p class="help">{t('creator.editingHelp')}</p>
+      {:else}
+        <label for="tc-name">{t('common.name')}</label>
+        <input id="tc-name" maxlength={THEME_NAME_MAX} bind:value={d.name} />
+      {/if}
 
       <div class="sample" aria-hidden="true">
         <div class="people">
-          <span><span class="orb-slot"><SpeakOrb box={20} /></span>Idle</span>
-          <span style:color={d.indicator.name ?? undefined}><span class="orb-slot"><SpeakOrb speaking box={20} /></span>Talking</span>
+          <span><span class="orb-slot"><SpeakOrb box={20} /></span>{t('creator.idle')}</span>
+          <span style:color={d.indicator.name ?? undefined}><span class="orb-slot"><SpeakOrb speaking box={20} /></span>{t('userBar.talking')}</span>
         </div>
         <div><strong>Sam</strong> <span class="time">12:04</span></div>
-        <p>A message with a <span class="a">link</span> in it.</p>
+        <p>{t('creator.sampleBefore')} <span class="a">{t('creator.sampleLink')}</span> {t('creator.sampleAfter')}</p>
         <div class="chips">
-          <span class="primary">Button</span>
-          <span class="s">Connected</span><span class="w">Warning</span><span class="e">Error</span>
-          <span class="f">Hint</span>
+          <span class="primary">{t('creator.sampleButton')}</span>
+          <span class="s">{t('creator.sampleConnected')}</span><span class="w">{t('color.warning')}</span><span class="e">{t('common.error')}</span>
+          <span class="f">{t('creator.sampleHint')}</span>
         </div>
       </div>
 
-      <div class="shades" role="group" aria-label="Section">
-        <button class:on={mode === 'quick'} aria-pressed={mode === 'quick'} onclick={() => (mode = 'quick')}>Quick</button>
-        <button class:on={mode === 'all'} aria-pressed={mode === 'all'} onclick={() => (mode = 'all')}>All colors</button>
-        <button class:on={mode === 'indicator'} aria-pressed={mode === 'indicator'} title="The speaking indicator beside people"
-          onclick={() => (mode = 'indicator')}>Indicator</button>
+      <div class="shades" role="group" aria-label={t('creator.section')}>
+        <button class:on={mode === 'quick'} aria-pressed={mode === 'quick'} onclick={() => (mode = 'quick')}>{t('creator.quick')}</button>
+        <button class:on={mode === 'all'} aria-pressed={mode === 'all'} onclick={() => (mode = 'all')}>{t('creator.allColors')}</button>
+        <button class:on={mode === 'indicator'} aria-pressed={mode === 'indicator'} title={t('creator.indicatorHint')}
+          onclick={() => (mode = 'indicator')}>{t('creator.indicator')}</button>
       </div>
 
       {#if mode === 'indicator'}
-        <p class="help">The mark beside people in the lists. The other colors do not change it.</p>
-        {@render orbState('idle', 'Idle')}
-        {@render orbState('talking', 'Talking')}
+        <p class="help">{t('creator.indicatorHelp')}</p>
+        {@render orbState('idle', t('creator.idle'))}
+        {@render orbState('talking', t('userBar.talking'))}
         <label class="check"><input type="checkbox" checked={d.indicator.name !== null}
-          onchange={e => studio.setTalkingName(e.currentTarget.checked ? d.indicator.talking.color : null)} /> Color the name while talking</label>
+          onchange={e => studio.setTalkingName(e.currentTarget.checked ? d.indicator.talking.color : null)} /> {t('creator.colorName')}</label>
         {#if d.indicator.name}
           {@const nameColor = d.indicator.name}
           {@const setName = (hex: string) => studio.setTalkingName(hex)}
           <div class="color">
-            <label for="tc-talking-name">Name color</label>
-            <input id="tc-talking-name" aria-label="Talking name color" type="color" value={nameColor} oninput={e => setName(e.currentTarget.value)} />
-            <input class="hex" aria-label="Talking name color code" spellcheck="false" maxlength="7" value={nameColor}
+            <label for="tc-talking-name">{t('creator.nameColor')}</label>
+            <input id="tc-talking-name" aria-label={t('creator.talkingNameColor')} type="color" value={nameColor} oninput={e => setName(e.currentTarget.value)} />
+            <input class="hex" aria-label={t('creator.talkingNameCode')} spellcheck="false" maxlength="7" value={nameColor}
               onchange={e => typed(e.currentTarget, nameColor, setName)} />
-            <PickColor label="Pick the name color from the screen" size={16} onpick={setName} />
+            <PickColor label={t('creator.pickName')} size={16} onpick={setName} />
           </div>
         {/if}
       {:else}
-        <label for="tc-from">Copy colors from</label>
+        <label for="tc-from">{t('creator.copyFrom')}</label>
         <select id="tc-from" value="" onchange={e => { if (e.currentTarget.value) studio.copyColors(e.currentTarget.value); e.currentTarget.value = ''; }}>
-          <option value="">Choose a theme</option>
+          <option value="">{t('creator.chooseTheme')}</option>
           {#if studio.list.length}
-            <optgroup label="Your themes">
-              {#each studio.list as t (t.id)}<option value={t.id}>{t.name}</option>{/each}
+            <optgroup label={t('creator.yourThemes')}>
+              {#each studio.list as own (own.id)}<option value={own.id}>{own.name}</option>{/each}
             </optgroup>
           {/if}
-          <optgroup label="Color schemes">
-            {#each THEMES as t (t.id)}<option value={t.id}>{t.name}</option>{/each}
+          <optgroup label={t('creator.schemes')}>
+            {#each THEMES as scheme (scheme.id)}<option value={scheme.id}>{themeName(scheme)}</option>{/each}
           </optgroup>
         </select>
 
         {#if mode === 'quick'}
-          <p class="help">The other colors follow these three.</p>
+          <p class="help">{t('creator.quickHelp')}</p>
           {#each MAIN as c (c.key)}
             {@render colorRow(`tc-main-${c.key}`, c.key, c.name, c.note, hex => studio.setMain(c.key, hex))}
           {/each}
+          <h3>{t('color.wave')}</h3>
+          {@render colorRow('tc-quick-wave', 'wave', t('creator.waveColor'), t('color.waveNote'), hex => studio.setColor('wave', hex))}
+          {@render waveStrength()}
         {:else}
           {#each COLOR_GROUPS as group (group.name)}
-            <h3>{group.name}</h3>
+            <h3>{colorGroupName(group.name)}</h3>
             {#each group.colors as c (c.key)}
-              {@render colorRow(`tc-${c.key}`, c.key, c.name, c.note, hex => studio.setColor(c.key, hex))}
+              {@render colorRow(`tc-${c.key}`, c.key, colorName(c.key), colorNote(c.key), hex => studio.setColor(c.key, hex))}
+              {#if c.key === 'wave'}{@render waveStrength()}{/if}
             {/each}
           {/each}
         {/if}
 
-        <h3>Font and size</h3>
-        <label for="tc-font">Font</label>
+        <h3>{t('creator.fontSize')}</h3>
+        <label for="tc-font">{t('creator.font')}</label>
         <select id="tc-font" value={d.font} onchange={e => { d.font = e.currentTarget.value as ThemeFont; }}>
-          {#each THEME_FONTS as f (f.id)}<option value={f.id}>{f.name}</option>{/each}
+          {#each THEME_FONTS as f (f.id)}<option value={f.id}>{fontName(f.id)}</option>{/each}
         </select>
-        <label for="tc-size">Chat text size <span class="value">{d.chatSize}px</span></label>
+        <label for="tc-size">{t('creator.chatSize')} <span class="value">{d.chatSize}px</span></label>
         <input id="tc-size" type="range" min={CHAT_SIZE.min} max={CHAT_SIZE.max} step="1" bind:value={d.chatSize} />
       {/if}
     </div>
@@ -181,14 +199,14 @@
     <footer>
       <div class="check" role="status" title={problemNames}>
         {#if problems.length}
-          <span class="bad">{problems.length === 1 ? '1 color' : `${problems.length} colors`} hard to read</span>
-          <button class="link" onclick={() => studio.fix()}>Fix</button>
+          <span class="bad">{tn('creator.hardToRead', problems.length)}</span>
+          <button class="link" onclick={() => studio.fix()}>{t('creator.fix')}</button>
         {:else}
-          <span>Contrast is fine</span>
+          <span>{t('creator.contrastFine')}</span>
         {/if}
       </div>
-      <button class="btn" onclick={() => studio.discard()}>Cancel</button>
-      <button class="btn primary" disabled={!d.name.trim()} onclick={() => studio.save()}>Save</button>
+      <button class="btn" onclick={() => studio.discard()}>{t('common.cancel')}</button>
+      <button class="btn primary" disabled={!d.name.trim()} onclick={() => studio.save()}>{t('common.save')}</button>
     </footer>
   </section>
   {#if studio.question}

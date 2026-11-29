@@ -5,6 +5,7 @@
   import { store } from '../lib/settings.svelte.ts';
   import { isWeb } from '../lib/native.ts';
   import { askNotifyPermission } from '../lib/notify.ts';
+  import { t, tn } from '../lib/i18n.svelte.ts';
 
   // A browser asks for notification permission only from a click; right after a poke is when it makes sense
   const close = () => {
@@ -13,7 +14,7 @@
   };
   // Several servers open: say which one each poke came from
   const many = $derived(new Set(sessions.list.map(s => s.server?.id)).size > 1);
-  const title = $derived(ui.pokes.length === 1 ? `${ui.pokes[0].name} poked you` : `${ui.pokes.length} pokes`);
+  const title = $derived(ui.pokes.length === 1 ? t('poke.one', { name: ui.pokes[0].name }) : tn('poke.many', ui.pokes.length));
   const time = (t: number) => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
   function reply(p: Poke): void {
@@ -37,14 +38,14 @@
         <div class="head">
           <span class="who">{p.name}</span>
           <span class="meta">{many && p.serverName ? `${p.serverName}, ` : ''}{time(p.time)}</span>
-          <button class="btn" onclick={() => reply(p)} disabled={!canReply(p)} title={canReply(p) ? 'Open a private conversation' : 'No longer on the server'}>Reply</button>
+          <button class="btn" onclick={() => reply(p)} disabled={!canReply(p)} title={canReply(p) ? t('poke.open') : t('poke.gone')}>{t('poke.reply')}</button>
         </div>
         {#if p.note}<p class="note">{p.note}</p>{/if}
       </li>
     {/each}
   </ul>
   {#snippet footer()}
-    <button class="btn primary" onclick={close}>OK</button>
+    <button class="btn primary" onclick={close}>{t('common.ok')}</button>
   {/snippet}
 </Modal>
 

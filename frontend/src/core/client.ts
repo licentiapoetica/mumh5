@@ -3,6 +3,8 @@ import { Emitter } from './emitter.ts';
 import { FrameReader, frame, type Codec, type MessageName } from './proto.ts';
 import type { Transport } from './transport.ts';
 import { LinkMeter } from './link-quality.ts';
+import { BulkPace } from './bulk-pace.ts';
+import { PluginPace } from './plugin-pace.ts';
 import { labelNames, parseDisplayName } from './display-name.ts';
 
 export const CLIENT_RELEASE = 'mumh5 0.1.0';
@@ -23,6 +25,25 @@ const RATE_LIMITED = new Set<MessageName>(['TextMessage', 'ChannelState', 'ACL',
 // File pieces (bulk chat messages) use the bucket only up to here, so two of the user's own
 // messages always go out at once
 const BULK_CAP = RATE_BURST - 2;
+// A bulk message is written in slices this often (see BulkPace); a late timer writes what it
+// owes, at most this much time's worth at once
+const BULK_TICK_MS = 10;
+const BULK_CATCH_UP_MS = 250;
+// Pings this soon after a bulk message may still have some of it ahead
+const BULK_SETTLE_MS = 1000;
+
+// UTF-8 bytes of a string, without encoding it
+function utf8Length(s: string): number {
+  let n = 0;
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    if (c < 0x80) n++;
+    else if (c < 0x800) n += 2;
+    else if (c >= 0xd800 && c < 0xdc00) { n += 4; i++; }
+    else n += 3;
+  }
+  return n;
+}
 
 const sameBytes = (a: Uint8Array, b: Uint8Array | null) =>
   !!b && a.length === b.length && a.every((v, i) => v === b[i]);
@@ -87,6 +108,8 @@ export interface Denial {
   name: string;
 }
 
+const NO_USER_ID = 0xffffffff;
+
 // ACL permission bits, as used in PermissionDenied.permission
 export const PERMISSIONS: Record<number, string> = {
   0x1: 'Write ACL', 0x2: 'Traverse', 0x4: 'Enter', 0x8: 'Speak', 0x10: 'Mute/Deafen', 0x20: 'Move',
@@ -95,24 +118,50 @@ export const PERMISSIONS: Record<number, string> = {
   0x40000: 'Register', 0x80000: 'Register self', 0x100000: 'Reset user content'
 };
 
+// The words for a PermissionDenied message; the UI passes them in its own language
+export interface DenialText {
+  other: () => string;
+  permission: (permission: number, channel: string | undefined) => string;
+  superUser: () => string;
+  channelName: () => string;
+  tooLong: () => string;
+  temporary: () => string;
+  certificate: () => string;
+  userName: (name: string) => string;
+  full: () => string;
+  nesting: () => string;
+  limit: () => string;
+}
+
+const englishDenial: DenialText = {
+  other: () => 'Denied by the server',
+  permission: (bit, channel) => `You do not have permission for ${PERMISSIONS[bit] ?? 'this action'}${channel ? ` in ${channel}` : ''}`,
+  superUser: () => 'The SuperUser cannot be modified',
+  channelName: () => 'Invalid channel name',
+  tooLong: () => 'Message too long for this server',
+  temporary: () => 'Not allowed in a temporary channel',
+  certificate: () => 'This needs a registered certificate',
+  userName: name => `Invalid user name${name ? `: ${name}` : ''}`,
+  full: () => 'The channel is full',
+  nesting: () => 'Channels are nested too deeply',
+  limit: () => 'The server has reached its channel limit'
+};
+
 // Human-readable text for a PermissionDenied message
-export function describeDenial(d: Denial, channelName?: string): string {
+export function describeDenial(d: Denial, channelName?: string, text: DenialText = englishDenial): string {
   switch (d.type) {
-    case 0: return d.reason || 'Denied by the server';
-    case 1: {
-      const what = PERMISSIONS[d.permission] ?? 'this action';
-      return `You do not have permission for ${what}${channelName ? ` in ${channelName}` : ''}`;
-    }
-    case 2: return 'The SuperUser cannot be modified';
-    case 3: return 'Invalid channel name';
-    case 4: return 'Message too long for this server';
-    case 6: return 'Not allowed in a temporary channel';
-    case 7: return 'This needs a registered certificate';
-    case 8: return `Invalid user name${d.name ? `: ${d.name}` : ''}`;
-    case 9: return 'The channel is full';
-    case 10: return 'Channels are nested too deeply';
-    case 11: return 'The server has reached its channel limit';
-    default: return d.reason || 'Denied by the server';
+    case 0: return d.reason || text.other();
+    case 1: return text.permission(d.permission, channelName);
+    case 2: return text.superUser();
+    case 3: return text.channelName();
+    case 4: return text.tooLong();
+    case 6: return text.temporary();
+    case 7: return text.certificate();
+    case 8: return text.userName(d.name);
+    case 9: return text.full();
+    case 10: return text.nesting();
+    case 11: return text.limit();
+    default: return d.reason || text.other();
   }
 }
 
@@ -216,8 +265,22 @@ export class MumbleClient extends Emitter<ClientEvents> {
   private lastLimited = 0;     // when the last rate-limited message was sent
   private queue: Uint8Array[] = [];
   private queueTimer: ReturnType<typeof setTimeout> | null = null;
+  // Plugin data waiting for Murmur's plugin limit (see PluginPace); urgent ones first
+  private plugins: { urgent: boolean; receivers: number[]; dataId: string; data: Uint8Array }[] = [];
+  private pluginTimer: ReturnType<typeof setTimeout> | null = null;
+  private pluginPace = new PluginPace();
   private bulkLast = 0;        // when the last bulk message was sent
   private pingWaiters: { at: number; resolve: () => void }[] = [];
+  // The bulk message being written. Mumble frames cannot interleave, so whatever is sent
+  // meanwhile waits in `held`. Pings are not held: one goes out fresh right after the bulk
+  // message, timed from when it really leaves, and its round trip sets the pace.
+  readonly pace = new BulkPace();
+  private writing: { bytes: Uint8Array; off: number; rate: number; start: number; stop: () => void } | null = null;
+  private held: Uint8Array[] = [];
+  private probeDue = false;
+  private bulkEnd = 0;         // when the last bulk message was written out
+  private pingKinds = new Map<number, 'clean' | 'after'>();
+  private afterBulk = { bytes: 0, rate: 0 };
 
   private codec: Codec;
 
@@ -284,7 +347,12 @@ export class MumbleClient extends Emitter<ClientEvents> {
     // Only changes to our own user state count against the bucket
     const ownState = name === 'UserState' && (payload.session == null || payload.session === this.session);
     if (RATE_LIMITED.has(name) || ownState) this.sendPaced(bytes);
-    else this.transport.send(bytes);
+    else this.write(bytes);
+  }
+
+  private write(bytes: Uint8Array): void {
+    if (this.writing) this.held.push(bytes);
+    else this.transport?.send(bytes);
   }
 
   // Messages still waiting for the rate limit
@@ -304,14 +372,15 @@ export class MumbleClient extends Emitter<ClientEvents> {
   }
 
   private drain(): void {
-    if (this.queueTimer || this.closed) return;
+    // Runs again when the bulk message is out, which the bucket estimate counts from
+    if (this.queueTimer || this.closed || this.writing) return;
     while (this.queue.length) {
       const now = Date.now();
       const level = this.levelAt(now);
       if (level + 1 > RATE_BURST) break;
       this.bucket = level + 1;
       this.lastLimited = now;
-      this.transport?.send(this.queue.shift()!);
+      this.write(this.queue.shift()!);
     }
     if (this.queue.length) {
       // A full bucket leaks one message once a whole second (plus margin) has passed
@@ -323,23 +392,63 @@ export class MumbleClient extends Emitter<ClientEvents> {
   // How long until a bulk message may go out without delaying the user's own (0: now). Never
   // while their messages wait. Bulk goes in runs that start from an empty bucket: Murmur throws
   // away the part of a second that has not leaked each time a message arrives, so a steady
-  // one-by-one pace would lose most of a second every time.
-  bulkWait(now = Date.now()): number {
+  // one-by-one pace would lose most of a second every time. The server counts a message when
+  // its last byte arrives, so a paced one (see BulkPace) may start as early as writing it takes.
+  bulkWait(html = '', now = Date.now()): number {
     if (this.queue.length) return RATE_LEAK_MS;
-    const level = this.levelAt(now);
-    const inRun = this.bulkLast === this.lastLimited && now - this.lastLimited < 250;
+    if (this.writing) return Math.max(BULK_TICK_MS, Math.ceil(this.writeLeft()));
+    const arrive = now + utf8Length(html) / this.pace.rate * 1000;
+    const level = this.levelAt(arrive);
+    // A run only pays while pieces arrive close together; one that takes long to write loses
+    // less waiting for a whole second to leak
+    const inRun = this.bulkLast === this.lastLimited && arrive - this.lastLimited < RATE_MARGIN_MS;
     if (level === 0 || (inRun && level < BULK_CAP)) return 0;
-    return Math.max(5, this.lastLimited + level * RATE_LEAK_MS + RATE_MARGIN_MS - now + 5);
+    return Math.max(5, this.lastLimited + level * RATE_LEAK_MS + RATE_MARGIN_MS - arrive + 5);
   }
 
   // A chat message that waits for room instead of queueing (see bulkWait). false: not now.
   sendBulk(target: { users: number[] }, html: string): boolean {
-    if (!this.transport || this.closed || this.bulkWait() !== 0) return false;
+    if (!this.transport || this.closed || this.bulkWait(html) !== 0) return false;
+    const bytes = this.codec.encode('TextMessage', { session: target.users, channel_id: [], tree_id: [], message: html });
     const now = Date.now();
-    this.bucket = this.levelAt(now) + 1;
-    this.lastLimited = this.bulkLast = now;
-    this.transport.send(this.codec.encode('TextMessage', { session: target.users, channel_id: [], tree_id: [], message: html }));
+    const rate = this.pace.rate;
+    // Counted from when it will have arrived; writeSome puts in the real time
+    const arrive = now + bytes.length / rate * 1000;
+    this.bucket = this.levelAt(arrive) + 1;
+    this.lastLimited = this.bulkLast = arrive;
+    const w = { bytes, off: 0, rate, start: now, stop: () => {} };
+    this.writing = w;
+    w.stop = MumbleClient.every(BULK_TICK_MS, () => this.writeSome(w));
     return true;
+  }
+
+  // Milliseconds until the bulk message being written is out
+  private writeLeft(): number {
+    const w = this.writing;
+    return w ? (w.bytes.length - w.off) / w.rate * 1000 : 0;
+  }
+
+  private writeSome(w: NonNullable<MumbleClient['writing']>): void {
+    if (this.writing !== w) return;
+    if (this.closed || !this.transport) { w.stop(); return; }
+    // Counted from the start, so it is never out sooner than bulkWait expected
+    const due = Math.floor(w.rate * (Date.now() - w.start) / 1000);
+    const end = Math.min(w.bytes.length, due, w.off + Math.ceil(w.rate * BULK_CATCH_UP_MS / 1000));
+    if (end <= w.off) return;
+    // A copy: a view would carry the whole buffer through IPC each time
+    this.transport.send(w.bytes.slice(w.off, end));
+    w.off = end;
+    if (w.off < w.bytes.length) return;
+    w.stop();
+    this.writing = null;
+    this.lastLimited = this.bulkLast = this.bulkEnd = Date.now();
+    this.afterBulk = { bytes: w.bytes.length, rate: w.rate };
+    // The measuring ping goes first, so only the bulk message is ahead of it
+    this.ping('after');
+    for (const b of this.held.splice(0)) this.transport.send(b);
+    if (this.probeDue) { this.probeDue = false; this.probe(); }
+    this.drain();
+    this.drainPlugins();
   }
 
   // Resolves once the server has read everything sent before (a ping and its answer), so a
@@ -347,10 +456,8 @@ export class MumbleClient extends Emitter<ClientEvents> {
   flushed(): Promise<void> {
     if (!this.transport || this.closed) return Promise.resolve();
     return new Promise(resolve => {
-      const at = Date.now();
-      this.pingWaiters.push({ at, resolve });
-      this.link.sent(at);
-      this.send('Ping', { timestamp: at });
+      this.pingWaiters.push({ at: Date.now(), resolve });
+      this.ping();
     });
   }
 
@@ -478,6 +585,13 @@ export class MumbleClient extends Emitter<ClientEvents> {
     this.send('UserList', {});
   }
 
+  // Deletes a registration: a UserList entry without a name (needs Register on root). Murmur also
+  // drops the id from every group and rule, and hands it to the next person who registers.
+  removeRegistration(id: number): void {
+    this.registeredNames.delete(id);
+    this.send('UserList', { users: [{ user_id: id }] });
+  }
+
   // Connection details of a user; the server decides how much we may see
   requestUserStats(session: number, statsOnly = false): void {
     this.send('UserStats', { session, stats_only: statsOnly });
@@ -492,14 +606,37 @@ export class MumbleClient extends Emitter<ClientEvents> {
     });
   }
 
-  sendPluginData(receivers: number[], dataId: string, data: Uint8Array): void {
-    if (this.session == null || !receivers.length) return;
-    this.send('PluginDataTransmission', {
-      senderSession: this.session,
-      receiverSessions: receivers,
-      data,
-      dataID: dataId
-    });
+  // Queued under the server's limit instead of being dropped by it. Urgent: someone is waiting
+  // for it to set up a connection, so it goes before chat history, file requests and reactions.
+  sendPluginData(receivers: number[], dataId: string, data: Uint8Array, urgent = false): void {
+    if (this.session == null || !receivers.length || !this.transport || this.closed) return;
+    const item = { urgent, receivers, dataId, data };
+    const at = urgent ? this.plugins.findIndex(p => !p.urgent) : -1;
+    if (at < 0) this.plugins.push(item);
+    else this.plugins.splice(at, 0, item);
+    this.drainPlugins();
+  }
+
+  // Plugin data waiting for the server's limit
+  get pluginsQueued(): number {
+    return this.plugins.length;
+  }
+
+  private drainPlugins(): void {
+    // Messages held behind a bulk message would arrive together, closer than counted
+    if (this.pluginTimer || this.closed || this.writing) return;
+    const now = Date.now();
+    while (this.plugins.length && this.pluginPace.room(now) > 0) {
+      const p = this.plugins.shift()!;
+      // Some may have left while it waited
+      const receivers = p.receivers.filter(id => this.users.has(id));
+      if (!receivers.length) continue;
+      this.pluginPace.sent(now);
+      this.send('PluginDataTransmission', { senderSession: this.session, receiverSessions: receivers, data: p.data, dataID: p.dataId });
+    }
+    if (!this.plugins.length) return;
+    const wait = this.pluginPace.wait(now, this.plugins.length);
+    this.pluginTimer = setTimeout(() => { this.pluginTimer = null; this.drainPlugins(); }, Math.max(5, wait + 5));
   }
 
   // Voice over UDP when it works, else through the TCP tunnel
@@ -511,7 +648,7 @@ export class MumbleClient extends Emitter<ClientEvents> {
   // Voice over TCP: the UDPTunnel body is the raw voice packet, not a protobuf message
   sendVoiceTunnel(packet: Uint8Array): void {
     if (!this.transport || this.closed) return;
-    this.transport.send(frame(1, packet));
+    this.write(frame(1, packet));
   }
 
   // 1.5+ servers talk to 1.5+ clients in the protobuf voice format
@@ -530,6 +667,8 @@ export class MumbleClient extends Emitter<ClientEvents> {
   // network returns, where a half-open socket would otherwise look fine for a long while.
   probe(): void {
     if (this.closed || !this.transport) return;
+    // Its ping could not leave before the bulk message is out
+    if (this.writing) { this.probeDue = true; return; }
     const asked = Date.now();
     this.ping();
     setTimeout(() => {
@@ -551,15 +690,21 @@ export class MumbleClient extends Emitter<ClientEvents> {
     debugLog.record(gap > 2 * PING_INTERVAL_MS ? 'warn' : 'debug', 'keepalive', 'Keepalive tick', { connection: this.debugId, gapMs: gap, silenceMs: at - this.lastRx });
     // Only silence while the timer ran on time counts: after the page was paused, or for ticks
     // that queued up meanwhile, the answer may simply not have been read yet
-    if (this.synced && at - this.lastRx > SILENCE_LIMIT_MS && gap > PING_INTERVAL_MS / 2 && gap < 2 * PING_INTERVAL_MS) {
+    // While a bulk message is written our pings wait, so the server has nothing to answer
+    const quiet = this.writing ? 0 : at - Math.max(this.lastRx, this.bulkEnd);
+    if (this.synced && quiet > SILENCE_LIMIT_MS && gap > PING_INTERVAL_MS / 2 && gap < 2 * PING_INTERVAL_MS) {
       this.disconnect('Connection timed out');
       return;
     }
     this.ping();
   }
 
-  private ping(): void {
-    const at = Date.now();
+  private ping(kind?: 'after'): void {
+    if (this.writing) return;
+    let at = Date.now();
+    // Timestamps name the ping in its answer
+    while (this.pingKinds.has(at)) at++;
+    if (kind || at - this.bulkEnd > BULK_SETTLE_MS) this.pingKinds.set(at, kind ?? 'clean');
     this.link.sent(at);
     this.send('Ping', { timestamp: at });
   }
@@ -570,9 +715,15 @@ export class MumbleClient extends Emitter<ClientEvents> {
     debugLog.record(reason === 'Disconnected' ? 'info' : 'warn', 'connection', 'Connection closed', { connection: this.debugId, reason, synced: this.synced, silenceMs: Date.now() - this.lastRx });
     this.stopPings?.();
     if (this.queueTimer) clearTimeout(this.queueTimer);
+    if (this.pluginTimer) clearTimeout(this.pluginTimer);
     this.stopPings = null;
     this.queueTimer = null;
     this.queue = [];
+    this.pluginTimer = null;
+    this.plugins = [];
+    this.writing?.stop();
+    this.writing = null;
+    this.held = [];
     for (const w of this.pingWaiters.splice(0)) w.resolve();
     this.emit('close', reason);
   }
@@ -602,6 +753,10 @@ export class MumbleClient extends Emitter<ClientEvents> {
           const at = Number(msg.timestamp);
           this.rtt = Date.now() - at;
           this.link.answered(this.rtt, at);
+          const kind = this.pingKinds.get(at);
+          this.pingKinds.delete(at);
+          if (kind === 'clean') this.pace.idle(this.rtt);
+          else if (kind === 'after') this.pace.after(this.rtt, this.afterBulk.bytes, this.afterBulk.rate);
           this.emit('ping', this.rtt);
           if (this.pingWaiters.length) {
             const done = this.pingWaiters.filter(w => w.at <= at);
@@ -779,12 +934,18 @@ export class MumbleClient extends Emitter<ClientEvents> {
     // A new hash without text means the text changed and must be fetched (RequestBlob)
     if (msg.comment_hash != null && msg.comment == null) user.comment = '';
     if (msg.texture_hash != null && msg.texture == null) user.texture = null;
+    const registeredAs = user.userId;
     const changed: string[] = [];
     for (const [src, dst] of fields) {
       if (msg[src] != null) {
         (user as any)[dst] = msg[src];
         changed.push(dst);
       }
+    }
+    // Someone connected whose registration was removed arrives as -1 in an unsigned field
+    if (msg.user_id === NO_USER_ID) {
+      if (registeredAs != null) this.registeredNames.delete(registeredAs);
+      user.userId = null;
     }
     // An emptied comment comes without a hash; the old one would mean text is still to fetch
     if (msg.comment === '' && msg.comment_hash == null) user.commentHash = null;

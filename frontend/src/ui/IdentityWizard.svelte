@@ -1,9 +1,11 @@
 <script lang="ts">
+  import { exportWords, reasonText } from '../lib/error-text.ts';
   import Modal from './Modal.svelte';
   import Icon from './Icon.svelte';
   import { native, isWeb, type IdentitySummary } from '../lib/native.ts';
   import { store } from '../lib/settings.svelte.ts';
   import { identities } from '../lib/identities.svelte.ts';
+  import { t } from '../lib/i18n.svelte.ts';
 
   // setup: first start (marks setup as done at the end); add: adding another identity from Settings
   let { mode = 'setup', onclose }: { mode?: 'setup' | 'add'; onclose: () => void } = $props();
@@ -39,7 +41,7 @@
       await identities.refresh();
       step = next;
     } catch (e) {
-      error = (e as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
+      error = reasonText((e as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, ''));
     } finally {
       busy = false;
     }
@@ -75,13 +77,13 @@
     busy = true;
     error = '';
     try {
-      const path = await native!.identities.exportP12(result.id, backupPassword);
+      const path = await native!.identities.exportP12(result.id, backupPassword, exportWords());
       if (path) {
         savedTo = path;
         step = 'done';
       }
     } catch (e) {
-      error = (e as Error).message;
+      error = reasonText((e as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, ''));
     } finally {
       busy = false;
     }
@@ -93,83 +95,84 @@
     onclose();
   }
 
-  const title = $derived(mode === 'setup' ? 'Set up your identity' : 'Add an identity');
+  const title = $derived(mode === 'setup' ? t('wizard.setupTitle') : t('wizard.addTitle'));
   const passwordsOk = $derived(backupPassword.length >= 8 && backupPassword === backupConfirm);
 </script>
 
 <Modal {title} onclose={mode === 'setup' ? () => {} : onclose} width={560}>
   {#if step === 'welcome'}
     {#if identities.damaged.length}
-      <p class="error" role="alert">Your saved profile could not be read, so your identities did not load. It was kept as <span class="mono">{identities.damaged.join(', ')}</span>{identities.directory ? ` in ${identities.directory}` : ''}. To keep your registrations, restore it or import a backup instead of creating a new identity.</p>
+      <p class="error" role="alert">{t('wizard.damagedBefore')} <span class="mono">{identities.damaged.join(', ')}</span>{identities.directory ? t('wizard.damagedIn', { dir: identities.directory }) : ''}{t('wizard.damagedAfter')}</p>
     {/if}
-    <p>Mumble recognizes you by a <strong>certificate</strong>, not by a password. Registered names, admin rights and friends lists on servers are tied to it, so it is worth setting up once and keeping a backup.</p>
-    {#if isWeb}<p class="dim">In the browser the certificate is kept in this browser's storage and passed to the proxy at {location.host} when you connect, which presents it to the Mumble server.</p>{/if}
+    <p>{t('wizard.introBefore')} <strong>{t('wizard.introCert')}</strong>{t('wizard.introAfter')}</p>
+    {#if isWeb}<p class="dim">{t('wizard.web', { host: location.host })}</p>{/if}
     <div class="choices">
       <button class="choice" onclick={() => (step = 'create')}>
-        <Icon name="plus" /><span><strong>Create a new identity</strong><small>Start fresh with a new certificate</small></span>
+        <Icon name="plus" /><span><strong>{t('wizard.create')}</strong><small>{t('wizard.createNote')}</small></span>
       </button>
       {#if mumble}
         <button class="choice" disabled={busy} onclick={importMumble}>
-          <Icon name="download" /><span><strong>Use my Mumble desktop identity</strong><small>Found "{mumble.name}" from the desktop client; keeps your registrations</small></span>
+          <Icon name="download" /><span><strong>{t('wizard.mumble')}</strong><small>{t('wizard.mumbleNote', { name: mumble.name })}</small></span>
         </button>
       {/if}
       <button class="choice" onclick={() => (step = 'import')}>
-        <Icon name="file" /><span><strong>Import a certificate file</strong><small>A .p12 or .pfx backup, for example exported from Mumble</small></span>
+        <Icon name="file" /><span><strong>{t('wizard.import')}</strong><small>{t('wizard.importNote')}</small></span>
       </button>
       {#if existing}
         <button class="choice" onclick={keepExisting}>
-          <Icon name="shield" /><span><strong>Keep the current identity</strong><small>"{existing.name}", created automatically earlier</small></span>
+          <Icon name="shield" /><span><strong>{t('wizard.keep')}</strong><small>{t('wizard.keepNote', { name: existing.name })}</small></span>
         </button>
       {/if}
     </div>
   {:else if step === 'create'}
     <form id="w-create" onsubmit={create}>
-      <p>The name is stored in the certificate and helps you tell identities apart. Servers show the username you enter when connecting, not this.</p>
-      <label for="w-name">Name</label>
+      <p>{t('wizard.nameHelp')}</p>
+      <label for="w-name">{t('common.name')}</label>
       <!-- svelte-ignore a11y_autofocus -->
-      <input id="w-name" bind:value={name} required autofocus placeholder="e.g. your nickname" />
-      <label class="check"><input type="checkbox" bind:checked={useAsUsername} /> Use this name as my username when connecting with this identity</label>
-      <label for="w-email">Email <span class="opt">(optional, stored in the certificate)</span></label>
+      <input id="w-name" bind:value={name} required autofocus placeholder={t('wizard.namePlaceholder')} />
+      <label class="check"><input type="checkbox" bind:checked={useAsUsername} /> {t('wizard.useAsUsername')}</label>
+      <label for="w-email">{t('wizard.email')} <span class="opt">{t('wizard.emailNote')}</span></label>
       <input id="w-email" type="email" bind:value={email} />
     </form>
   {:else if step === 'import'}
     <form id="w-import" onsubmit={importFile}>
-      <label for="w-file">Certificate file</label>
+      <label for="w-file">{t('wizard.file')}</label>
       <input id="w-file" type="file" accept=".p12,.pfx,application/x-pkcs12" onchange={e => (file = (e.currentTarget as HTMLInputElement).files?.[0] ?? null)} />
-      <label for="w-fpass">Password <span class="opt">(leave empty if it has none)</span></label>
+      <label for="w-fpass">{t('common.password')} <span class="opt">{t('wizard.noPassword')}</span></label>
       <input id="w-fpass" type="password" bind:value={filePassword} autocomplete="off" />
     </form>
   {:else if step === 'backup' && result}
-    <p>Identity <strong>{result.name}</strong> is ready.</p>
+    {@const ready = t('wizard.ready', { name: '\0' }).split('\0')}
+    <p>{ready[0]}<strong>{result.name}</strong>{ready[1]}</p>
     <p class="mono">{result.fingerprint}</p>
-    <p>{isWeb ? 'If this browser\'s data is cleared' : 'If this computer dies'}, the certificate goes with it, and so do your registrations. Save a password-protected backup now; the desktop Mumble client can import it too.</p>
-    <label for="w-bpass">Backup password <span class="opt">(at least 8 characters)</span></label>
+    <p>{isWeb ? t('wizard.lossWeb') : t('wizard.lossDesktop')} {t('wizard.saveNow')}</p>
+    <label for="w-bpass">{t('wizard.backupPassword')} <span class="opt">{t('wizard.minLength')}</span></label>
     <input id="w-bpass" type="password" bind:value={backupPassword} autocomplete="new-password" />
-    <label for="w-bconf">Repeat password</label>
+    <label for="w-bconf">{t('wizard.repeat')}</label>
     <input id="w-bconf" type="password" bind:value={backupConfirm} autocomplete="new-password" />
   {:else if step === 'done'}
-    <p>You are set up{result ? ` as ${result.name}` : ''}.</p>
+    <p>{result ? t('wizard.doneAs', { name: result.name }) : t('wizard.done')}</p>
     {#if result}<p class="mono">{result.fingerprint}</p>{/if}
-    {#if savedTo}<p class="ok">Backup saved to {savedTo}</p>{/if}
-    <p class="dim">Manage identities, pick one per server and export backups in Settings.</p>
+    {#if savedTo}<p class="ok">{t('wizard.savedTo', { path: savedTo })}</p>{/if}
+    <p class="dim">{t('wizard.manage')}</p>
   {/if}
 
   {#if error}<p class="error">{error}</p>{/if}
 
   {#snippet footer()}
     {#if step === 'welcome'}
-      {#if mode === 'add'}<button class="btn" onclick={onclose}>Cancel</button>{/if}
+      {#if mode === 'add'}<button class="btn" onclick={onclose}>{t('common.cancel')}</button>{/if}
     {:else if step === 'create'}
-      <button class="btn" onclick={() => (step = 'welcome')}>Back</button>
-      <button class="btn primary" type="submit" form="w-create" disabled={busy || !name.trim()}>{busy ? 'Generating...' : 'Create'}</button>
+      <button class="btn" onclick={() => (step = 'welcome')}>{t('common.back')}</button>
+      <button class="btn primary" type="submit" form="w-create" disabled={busy || !name.trim()}>{busy ? t('wizard.generating') : t('common.create')}</button>
     {:else if step === 'import'}
-      <button class="btn" onclick={() => (step = 'welcome')}>Back</button>
-      <button class="btn primary" type="submit" form="w-import" disabled={busy || !file}>Import</button>
+      <button class="btn" onclick={() => (step = 'welcome')}>{t('common.back')}</button>
+      <button class="btn primary" type="submit" form="w-import" disabled={busy || !file}>{t('common.import')}</button>
     {:else if step === 'backup'}
-      <button class="btn" onclick={() => (step = 'done')}>Skip for now</button>
-      <button class="btn primary" disabled={busy || !passwordsOk} onclick={saveBackup}>Save backup...</button>
+      <button class="btn" onclick={() => (step = 'done')}>{t('wizard.skip')}</button>
+      <button class="btn primary" disabled={busy || !passwordsOk} onclick={saveBackup}>{t('wizard.saveBackup')}</button>
     {:else}
-      <button class="btn primary" onclick={finish}>Done</button>
+      <button class="btn primary" onclick={finish}>{t('common.done')}</button>
     {/if}
   {/snippet}
 </Modal>

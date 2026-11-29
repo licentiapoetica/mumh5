@@ -1,19 +1,24 @@
 <script lang="ts">
+  import { themeName, themeNote } from '../lib/theme-labels.ts';
   import BackgroundSettings from './BackgroundSettings.svelte';
   import CornerSettings from './CornerSettings.svelte';
   import SectionHead from './SectionHead.svelte';
   import ThemeLibrary from './ThemeLibrary.svelte';
+  import { studio } from '../lib/theme-studio.svelte.ts';
+  import { themeWindow } from '../lib/theme-window.svelte.ts';
+  import { ui } from '../lib/ui.svelte.ts';
+  import { themeVars } from '../lib/custom-themes.ts';
   import { store, THEMES, type ThemeId, type Arrangement } from '../lib/settings.svelte.ts';
-  import { desktop } from '../lib/native.ts';
+  import { t } from '../lib/i18n.svelte.ts';
 
-  const TAB_BARS = [
-    { id: 'none', name: 'Plain' }, { id: 'tree', name: 'Same as channel list' }, { id: 'chat', name: 'Same as chat' }
-  ] as const;
-  const ARRANGEMENTS: { id: Arrangement; name: string; note: string }[] = [
-    { id: 'side', name: 'Modern', note: 'Channels left, members right' },
-    { id: 'classic', name: 'Classic', note: 'Chat left, channels right, like Mumble' },
-    { id: 'stacked', name: 'Stacked', note: 'Channels on top, chat below, like Mumble' }
-  ];
+  const TAB_BARS = $derived([
+    { id: 'none' as const, name: t('appearance.tabsPlain') }, { id: 'tree' as const, name: t('appearance.sameAsTree') }, { id: 'chat' as const, name: t('appearance.sameAsChat') }
+  ]);
+  const ARRANGEMENTS: { id: Arrangement; name: string; note: string }[] = $derived([
+    { id: 'side', name: t('appearance.modern'), note: t('appearance.modernNote') },
+    { id: 'classic', name: t('appearance.classic'), note: t('appearance.classicNote') },
+    { id: 'stacked', name: t('appearance.stacked'), note: t('appearance.stackedNote') }
+  ]);
 
   function arrange(id: Arrangement) {
     store.settings.arrangement = id;
@@ -29,41 +34,49 @@
   // With this many schemes the list can be narrowed by name and by dark or light
   let find = $state('');
   let shade = $state<'all' | 'dark' | 'light'>('all');
-  const shown = $derived(THEMES.filter(t => (shade === 'all' || (shade === 'light') === t.light)
-    && (!find.trim() || `${t.name} ${t.note}`.toLowerCase().includes(find.trim().toLowerCase()))));
+  const shown = $derived(THEMES.filter(th => (shade === 'all' || (shade === 'light') === th.light)
+    && (!find.trim() || `${themeName(th)} ${themeNote(th)}`.toLowerCase().includes(find.trim().toLowerCase()))));
 
   function pick(id: ThemeId) {
     store.settings.theme = id;
     store.saveSettings();
   }
+
+  function askReset(id: string, name: string) {
+    ui.prompt = {
+      title: t('reset.question', { what: name }), label: '', confirm: t('common.reset'), danger: true, input: 'none',
+      text: t('appearance.resetSchemeText'),
+      onsubmit: () => studio.resetScheme(id)
+    };
+  }
 </script>
 
-<SectionHead first title="Role icons" part="appearance.roles" />
+<SectionHead first title={t('appearance.roleIcons')} part="appearance.roles" />
 <div class="role-opts">
-  <label for="role-icons">Show next to names</label>
+  <label for="role-icons">{t('appearance.nextToNames')}</label>
   <select id="role-icons" value={store.settings.roleIcons ?? 'all'}
     onchange={e => { store.settings.roleIcons = e.currentTarget.value as 'all' | 'top' | 'off'; store.saveSettings(); }}>
-    <option value="all">All roles</option>
-    <option value="top">Top role only</option>
-    <option value="off">Off</option>
+    <option value="all">{t('appearance.allRoles')}</option>
+    <option value="top">{t('appearance.topRole')}</option>
+    <option value="off">{t('common.off')}</option>
   </select>
   <label class="role-check"><input type="checkbox" checked={store.settings.roleColors !== false}
-    onchange={e => { store.settings.roleColors = e.currentTarget.checked; store.saveSettings(); }} /> Color names by top role</label>
+    onchange={e => { store.settings.roleColors = e.currentTarget.checked; store.saveSettings(); }} /> {t('appearance.colorNames')}</label>
 </div>
 
-<SectionHead title="People" part="appearance.people" />
+<SectionHead title={t('appearance.people')} part="appearance.people" />
 <div class="role-opts">
-  <label for="avatars">Show people as</label>
+  <label for="avatars">{t('appearance.showPeople')}</label>
   <select id="avatars" value={store.settings.avatars}
     onchange={e => { store.settings.avatars = e.currentTarget.value as 'pictures' | 'spheres'; store.saveSettings(); }}>
-    <option value="pictures">Pictures</option>
-    <option value="spheres">Spheres</option>
+    <option value="pictures">{t('appearance.pictures')}</option>
+    <option value="spheres">{t('appearance.spheres')}</option>
   </select>
 </div>
-<p class="help">Chat, members, profiles and voice tiles keep the picture.</p>
+<p class="help">{t('appearance.peopleHelp')}</p>
 
-<SectionHead title="Layout" part="appearance.layout" />
-<div class="themes" role="radiogroup" aria-label="Layout">
+<SectionHead title={t('appearance.layout')} part="appearance.layout" />
+<div class="themes" role="radiogroup" aria-label={t('appearance.layout')}>
   {#each ARRANGEMENTS as a (a.id)}
     {@const on = (store.settings.arrangement ?? 'side') === a.id}
     <button role="radio" aria-checked={on} class:active={on} onclick={() => arrange(a.id)} aria-label={a.name}>
@@ -82,68 +95,80 @@
         {#if a.id === 'side'}<span class="m-members"><i></i><i></i></span>{/if}
       </span>
       <span class="name">{a.name}</span>
-      <span class="note">{a.id === 'classic' && classicLeft ? 'Channels left, chat right' : a.note}</span>
+      <span class="note">{a.id === 'classic' && classicLeft ? t('appearance.classicLeftNote') : a.note}</span>
     </button>
   {/each}
 </div>
 {#if store.settings.arrangement === 'classic'}
-  <span class="pick-label" id="classic-side">Channel list</span>
+  <span class="pick-label" id="classic-side">{t('appearance.channelList')}</span>
   <div class="shades pick" role="group" aria-labelledby="classic-side">
     {#each ['left', 'right'] as const as k (k)}
-      <button class:on={store.settings.classicSide === k} aria-pressed={store.settings.classicSide === k} onclick={() => placeList(k)}>{k === 'left' ? 'Left' : 'Right'}</button>
+      <button class:on={store.settings.classicSide === k} aria-pressed={store.settings.classicSide === k} onclick={() => placeList(k)}>{k === 'left' ? t('common.left') : t('common.right')}</button>
     {/each}
   </div>
 {/if}
 <label class="role-check"><input type="checkbox" checked={store.settings.treeLines}
-  onchange={e => { store.settings.treeLines = e.currentTarget.checked; store.saveSettings(); }} /> Show tree lines</label>
-{#if desktop}<label class="role-check"><input type="checkbox" checked={store.settings.settingsWindow}
-  onchange={e => { store.settings.settingsWindow = e.currentTarget.checked; store.saveSettings(); }} /> Open Settings in its own window</label>{/if}
+  onchange={e => { store.settings.treeLines = e.currentTarget.checked; store.saveSettings(); }} /> {t('appearance.treeLines')}</label>
+<!-- In the browser build as well: wide browser windows open Settings as a pop-up too -->
+<label class="role-check"><input type="checkbox" checked={store.settings.settingsWindow}
+  onchange={e => { store.settings.settingsWindow = e.currentTarget.checked; store.saveSettings(); }} /> {t('appearance.settingsWindow')}</label>
 {#if store.settings.arrangement === 'stacked'}
-  <span class="pick-label" id="tab-bar-bg">Tab bar background</span>
-  <p class="help">The strip with the chat names above the messages. Backgrounds are set below.</p>
+  <span class="pick-label" id="tab-bar-bg">{t('appearance.tabBar')}</span>
+  <p class="help">{t('appearance.tabBarHelp')}</p>
   <div class="shades pick" role="group" aria-labelledby="tab-bar-bg">
-    {#each TAB_BARS as t (t.id)}
-      <button class:on={store.settings.tabBarBackground === t.id} aria-pressed={store.settings.tabBarBackground === t.id}
-        onclick={() => { store.settings.tabBarBackground = t.id; store.saveSettings(); }}>{t.name}</button>
+    {#each TAB_BARS as bar (bar.id)}
+      <button class:on={store.settings.tabBarBackground === bar.id} aria-pressed={store.settings.tabBarBackground === bar.id}
+        onclick={() => { store.settings.tabBarBackground = bar.id; store.saveSettings(); }}>{bar.name}</button>
     {/each}
   </div>
 {/if}
-<p class="help">Narrow windows use the phone layout, except Stacked, which stays as it is.</p>
+<p class="help">{t('appearance.narrowHelp')}</p>
 
 <BackgroundSettings />
 
 <CornerSettings />
 
-<SectionHead title="Color scheme" part="appearance.scheme" />
+<SectionHead title={t('appearance.scheme')} part="appearance.scheme" />
 <ThemeLibrary />
 <div class="narrow">
-  <input type="search" placeholder="Find a color scheme" aria-label="Find a color scheme" bind:value={find} />
-  <div class="shades" role="group" aria-label="Show">
+  <input type="search" placeholder={t('appearance.findScheme')} aria-label={t('appearance.findScheme')} bind:value={find} />
+  <div class="shades" role="group" aria-label={t('common.show')}>
     {#each ['all', 'dark', 'light'] as const as k (k)}
-      <button class:on={shade === k} aria-pressed={shade === k} onclick={() => (shade = k)}>{k === 'all' ? `All ${THEMES.length}` : k === 'dark' ? 'Dark' : 'Light'}</button>
+      <button class:on={shade === k} aria-pressed={shade === k} onclick={() => (shade = k)}>{k === 'all' ? t('appearance.all', { n: THEMES.length }) : k === 'dark' ? t('theme.dark') : t('theme.light')}</button>
     {/each}
   </div>
 </div>
-<div class="themes" role="radiogroup" aria-label="Color scheme">
-  {#each shown as t (t.id)}
-    <button role="radio" aria-checked={store.settings.theme === t.id} class:active={store.settings.theme === t.id}
-      onclick={() => pick(t.id)} aria-label={t.name}>
-      <!-- A miniature of the app in that theme -->
-      <span class="mini" data-theme-preview={t.id} aria-hidden="true">
-        <span class="m-rail"><span></span><span></span></span>
-        <span class="m-side"><i></i><i class="sel"></i><i></i></span>
-        <span class="m-chat">
-          <span class="m-head"></span>
-          <i class="a"></i><i></i><i class="short"></i>
-          <span class="m-box"></span>
+<div class="themes" role="radiogroup" aria-label={t('appearance.scheme')}>
+  {#each shown as th (th.id)}
+    {@const edit = studio.edits[th.id]}
+    {@const on = store.settings.theme === th.id}
+    <div class="scheme" class:active={on}>
+      <button class="pick" role="radio" aria-checked={on} onclick={() => pick(th.id)} aria-label={themeName(th)}>
+        <!-- A miniature of the app in that theme -->
+        <span class="mini" data-theme-preview={th.id} style={edit ? themeVars(edit.colors) : undefined} aria-hidden="true">
+          <span class="m-rail"><span></span><span></span></span>
+          <span class="m-side"><i></i><i class="sel"></i><i></i></span>
+          <span class="m-chat">
+            <span class="m-head"></span>
+            <i class="a"></i><i></i><i class="short"></i>
+            <span class="m-box"></span>
+          </span>
         </span>
-      </span>
-      <span class="name">{t.name}</span>
-      <span class="note">{t.note}</span>
-    </button>
+        <span class="name">{themeName(th)}</span>
+        <span class="note">{themeNote(th)}{#if edit}, {t('appearance.edited')}{/if}</span>
+      </button>
+      <div class="tools">
+        <button class="tool" disabled={!!studio.draft} aria-label={t('common.editNamed', { name: themeName(th) })} title={t('appearance.editSchemeHint')}
+          onclick={e => themeWindow.openFrom(e.currentTarget, () => studio.editScheme(th.id))}>{t('common.edit')}</button>
+        {#if edit}
+          <button class="tool" disabled={!!studio.draft} aria-label={t('reset.button', { what: themeName(th) })} title={t('appearance.resetSchemeHint')}
+            onclick={() => askReset(th.id, themeName(th))}>{t('common.reset')}</button>
+        {/if}
+      </div>
+    </div>
   {/each}
 </div>
-{#if !shown.length}<p class="nothing">No color scheme matches.</p>{/if}
+{#if !shown.length}<p class="nothing">{t('appearance.noMatch')}</p>{/if}
 
 <style>
   .role-opts { max-width: 280px; }
@@ -167,7 +192,12 @@
   .shades.pick button { min-width: 72px; min-height: var(--control-h); }
   .themes { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px; margin-top: 10px; }
   .themes > button { display: flex; flex-direction: column; gap: 2px; padding: 8px; text-align: left; border: 1px solid var(--line); background: var(--bg-0); }
-  .themes > button.active { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+  .themes > button.active, .scheme.active { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+  .scheme { display: flex; flex-direction: column; min-width: 0; border: 1px solid var(--line); background: var(--bg-0); }
+  .scheme .pick { display: flex; flex-direction: column; gap: 2px; padding: 8px 8px 2px; text-align: left; min-width: 0; }
+  .tools { display: flex; align-items: center; gap: 12px; padding: 2px 8px 6px; }
+  .tool { font-size: 13px; color: var(--link); }
+  .tool:disabled { color: var(--text-faint); }
   .name { font-weight: 600; margin-top: 6px; }
   .note { font-size: 12px; color: var(--text-dim); }
   .mini { display: flex; height: 84px; overflow: hidden; border: 1px solid var(--line); font-family: var(--font); }

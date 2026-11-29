@@ -67,7 +67,20 @@ export interface RelayAnnouncement extends RelayEndpoint {
   state: 'up' | 'down';
   seq: number;
   screen: boolean;
+  // The relay carries files (use "file"); an announcement without a list allows everything
+  files: boolean;
+  // The list as announced (img, file, scr, plg, cam), or null when the bot sent none
+  uses: string[] | null;
   registeredOnly: boolean;
+}
+
+// What a pair is for, in the bot's words: screen sharing or files
+export type PairUse = 'scr' | 'file';
+
+/** Which uses may ask for a mumpeer pair: screen sharing only on a route that names mumpeer,
+ * files whenever direct files are on (the other side may ask for the relay). */
+export function pairUses(screenRoute: string, fileLink: string): Record<PairUse, boolean> {
+  return { scr: screenRoute === 'automatic' || screenRoute === 'fallback' || screenRoute === 'relay-only', file: fileLink !== 'off' };
 }
 
 export type BotMessage = RelayAnnouncement
@@ -91,7 +104,8 @@ export function decodeBot(data: Uint8Array): BotMessage | null {
     if (typeof msg.seq !== 'number' || !Number.isSafeInteger(msg.seq) || msg.seq < 0) return null;
     if (msg.u != null && (!Array.isArray(msg.u) || msg.u.some(use => typeof use !== 'string'))) return null;
     return { ...endpoint, t: 'relay', state: msg.state, seq: msg.seq,
-      screen: msg.u == null || msg.u.includes('scr'), registeredOnly: msg.reg === true };
+      screen: msg.u == null || msg.u.includes('scr'), files: msg.u == null || msg.u.includes('file'),
+      uses: msg.u == null ? null : (msg.u as string[]).slice(0, 16).map(u => u.slice(0, 16)), registeredOnly: msg.reg === true };
   }
   if (!isRequestId(msg.rid)) return null;
   if (msg.t === 'token-err') {
@@ -103,8 +117,8 @@ export function decodeBot(data: Uint8Array): BotMessage | null {
   return { t: 'token', rid: msg.rid, a: msg.a, b: msg.b, tok: msg.tok, ttl: msg.ttl };
 }
 
-export function requestPair(peer: number, rid: string): Uint8Array {
-  return encoder.encode(JSON.stringify({ v: 1, t: 'token-req', rid, peer, use: 'scr' }));
+export function requestPair(peer: number, rid: string, use: PairUse = 'scr'): Uint8Array {
+  return encoder.encode(JSON.stringify({ v: 1, t: 'token-req', rid, peer, use }));
 }
 
 export type PairMessage = { t: 'need'; share: string }

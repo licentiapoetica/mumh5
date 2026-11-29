@@ -20,12 +20,18 @@ export interface SavedServer {
 
 export type ScreenShareRoute = 'automatic' | 'standard' | 'fallback' | 'relay-only' | 'direct-only' | 'off';
 
+// Files over a WebRTC link instead of the Mumble server. relay: only through the server's mumpeer
+// relay, which hides the IP address from the other person. direct: a direct route (or the relay
+// from Sharing), and mumpeer when the other side wants it.
+export type FileLink = 'off' | 'relay' | 'direct';
+
 export interface Settings {
   language: 'auto' | LanguageId; // the interface language; auto follows the browser
   embedHosts: string[];    // hosts whose media links render inline
   mediaLinks: 'click' | 'off'; // media links from other hosts: a card that loads when clicked, or plain links
   sendThumbnails: boolean; // a preview picture with sent pictures and videos (all that other clients see)
   autoDownload: number;    // fetch announced files up to this many MB by themselves; 0: never
+  fileLink: FileLink;      // files over WebRTC with others who turned it on too (see FileLink)
   saveChatHistory: boolean;
   chatHistoryHours: number;
   compact: boolean;
@@ -48,12 +54,15 @@ export interface Settings {
   classicSide: 'left' | 'right'; // the side of the chat the channel list is on in the Classic layout
   railHidden: boolean;   // the server list is closed; the current server's button brings it back
   shareQuality: 'low' | 'medium' | 'high'; // bitrate and frame rate of our own stream
+  shareResolution: 'full' | '1440' | '1080' | '720'; // largest height of our shared screen
+  shareContent: 'detail' | 'motion'; // what a screen share keeps when it has to give way: sharpness or frame rate
   autoCameras: boolean;   // show other people's cameras as they come on
   cameraDevice: string;   // the webcam; empty is the system's default
   cameraSize: '480' | '720' | '1080';
   cameraFps: number;
   cameraMirror: boolean;  // show our own camera mirrored to ourselves, never to others
   shareVolume: number;    // volume of streams we watch, 0 to 1
+  mediaVolume: number;    // volume of videos and sounds in the chat, 0 to 1
   screenShareRoute: ScreenShareRoute;
   relayServer: string;    // a mumh5 web proxy whose STUN and relay to use for screen sharing
   stunServer: string;     // helps screen sharing connect through routers; empty contacts nobody
@@ -66,7 +75,7 @@ export interface Settings {
   avatars: 'pictures' | 'spheres'; // spheres replace pictures and letters, except in chat, members, profiles and voice tiles
   toolbar: ToolbarLayout; // order of the toolbar's buttons and spacers, and the hidden buttons
   treeLines: boolean;     // lines and a root node in the channel tree
-  settingsWindow: boolean; // desktop: Settings opens as a window of its own
+  settingsWindow: boolean; // Settings opens as a window of its own where windows can open
   hotkeys: { mute: string; deafen: string };  // key combinations (core/hotkeys.ts), '' for none
   globalHotkeys: boolean;  // desktop: hotkeys also work in the background (desktop portal)
   zoom: number;            // desktop: page zoom of every window, 1 = 100 %
@@ -109,6 +118,7 @@ const defaults: Settings = {
   mediaLinks: 'click',
   sendThumbnails: true,
   autoDownload: 20,
+  fileLink: 'off',
   saveChatHistory: false,
   chatHistoryHours: 24,
   compact: false,
@@ -129,12 +139,15 @@ const defaults: Settings = {
   classicSide: 'right',
   railHidden: true,
   shareQuality: 'medium',
+  shareResolution: 'full',
+  shareContent: 'detail',
   autoCameras: true,
   cameraDevice: '',
   cameraSize: '720',
   cameraFps: 30,
   cameraMirror: true,
   shareVolume: 1,
+  mediaVolume: 1,
   screenShareRoute: 'automatic',
   relayServer: '',
   stunServer: '',
@@ -160,7 +173,7 @@ export type SettingsPart = 'video' | 'sharing' | 'sounds' | 'accessibility' | 'f
   | 'appearance.roles' | 'appearance.people' | 'appearance.layout'
   | 'appearance.background' | 'appearance.tree' | 'appearance.corners' | 'appearance.scheme';
 const PARTS: Record<keyof Settings, SettingsPart> = {
-  embedHosts: 'files', mediaLinks: 'files', sendThumbnails: 'files', autoDownload: 'files',
+  embedHosts: 'files', mediaLinks: 'files', sendThumbnails: 'files', autoDownload: 'files', fileLink: 'files',
   saveChatHistory: 'files', chatHistoryHours: 'files', youtube: 'files', linkPreviews: 'files',
   compact: 'kept',
   theme: 'appearance.scheme',
@@ -172,8 +185,9 @@ const PARTS: Record<keyof Settings, SettingsPart> = {
   toolbar: 'appearance.layout', treeLines: 'appearance.layout', settingsWindow: 'appearance.layout', hotkeys: 'hotkeys', globalHotkeys: 'hotkeys', zoom: 'accessibility',
   railHidden: 'kept',
   cameraDevice: 'video', cameraSize: 'video', cameraFps: 'video', cameraMirror: 'video', autoCameras: 'video',
-  shareQuality: 'sharing', shareVolume: 'sharing', screenShareRoute: 'sharing', relayServer: 'sharing', stunServer: 'sharing',
+  shareQuality: 'sharing', shareResolution: 'sharing', shareContent: 'sharing', shareVolume: 'sharing', screenShareRoute: 'sharing', relayServer: 'sharing', stunServer: 'sharing',
   shareNoticeSeen: 'kept',
+  mediaVolume: 'files',
   hints: 'accessibility',
   language: 'accessibility',
   updateCheck: 'about',

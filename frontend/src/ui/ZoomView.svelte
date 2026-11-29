@@ -1,6 +1,7 @@
 <script lang="ts">
   import Icon from './Icon.svelte';
   import { media, pictureSize } from '../lib/stream-picture.ts';
+  import { t } from '../lib/i18n.svelte.ts';
 
   // A stream picture that zooms: the wheel zooms toward the pointer, dragging pans, two
   // fingers pinch, and while zoomed and hovered a panel (bottom right; a magnifier button before) shows
@@ -141,7 +142,7 @@
   onpointerdown={pointerDown} onpointermove={pointerMove} onpointerup={pointerUp} onpointercancel={pointerUp}
   style:transform={[zoom > 1 ? `translate(${view[0] * 100}%, ${view[1] * 100}%) scale(${zoom})` : '', mirror ? 'translateX(100%) scaleX(-1)' : ''].join(' ').trim() || undefined}></video>
 {#if zoom > 1}
-<div class="zoom" role="group" aria-label="Zoom">
+<div class="zoom" role="group" aria-label={t('zoom.zoom')}>
   <!-- svelte-ignore a11y_media_has_caption -->
   <div class="map" role="presentation" style:aspect-ratio={srcW && srcH ? `${srcW} / ${srcH}` : '16 / 9'}
     onpointerdown={mapDown} onpointermove={mapMove}>
@@ -149,14 +150,14 @@
     <span class="seen" style:left="{seen.left}%" style:top="{seen.top}%" style:width="{seen.width}%" style:height="{seen.height}%"></span>
   </div>
   <div class="zoom-row">
-    <button class="icon-btn" title="Zoom out" aria-label="Zoom out" disabled={zoom <= 1} onclick={() => zoomCentre(zoom / 1.5)}><Icon name="zoom-out" size={16} /></button>
+    <button class="icon-btn" title={t('zoom.out')} aria-label={t('zoom.out')} disabled={zoom <= 1} onclick={() => zoomCentre(zoom / 1.5)}><Icon name="zoom-out" size={16} /></button>
     <input type="range" min="1" max={MAX_ZOOM} step="0.01" value={zoom} oninput={e => zoomCentre(Number(e.currentTarget.value))}
-      aria-label="Zoom" aria-valuetext="{Math.round(zoom * 100)}%" title="{Math.round(zoom * 100)}%" />
-    <button class="icon-btn" title="Zoom in" aria-label="Zoom in" disabled={zoom >= MAX_ZOOM} onclick={() => zoomCentre(zoom * 1.5)}><Icon name="zoom-in" size={16} /></button>
+      aria-label={t('zoom.zoom')} aria-valuetext="{Math.round(zoom * 100)}%" title="{Math.round(zoom * 100)}%" />
+    <button class="icon-btn" title={t('zoom.in')} aria-label={t('zoom.in')} disabled={zoom >= MAX_ZOOM} onclick={() => zoomCentre(zoom * 1.5)}><Icon name="zoom-in" size={16} /></button>
   </div>
 </div>
 {:else}
-<button class="icon-btn zoom-btn" title="Zoom in (or scroll on the picture)" aria-label="Zoom in" onclick={() => zoomCentre(2)}><Icon name="zoom-in" size={16} /></button>
+<button class="icon-btn zoom-btn" title={t('zoom.inHint')} aria-label={t('zoom.in')} onclick={() => zoomCentre(2)}><Icon name="zoom-in" size={16} /></button>
 {/if}
 
 <style>

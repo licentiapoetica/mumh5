@@ -26,6 +26,13 @@ test('English has no keys the code does not use', () => {
   assert.deepEqual(Object.keys(en).filter(k => !used.has(base(k))), []);
 });
 
+test('every built-in color scheme has a name and a note', () => {
+  const schemes = ['src/lib/settings.svelte.ts', 'src/lib/themes-generated.ts']
+    .flatMap(f => [...readFileSync(f, 'utf8').matchAll(/\{ id: '([\w-]+)', name: '/g)].map(m => m[1]));
+  assert.ok(schemes.length > 50);
+  assert.deepEqual(schemes.filter(id => !(`theme.${id}` in en) || !(`themeNote.${id}` in en)), []);
+});
+
 const holes = (s: string) => (s.match(/\{\w+\}/g) ?? []).sort().join();
 for (const [lang, cat] of Object.entries(catalogs)) {
   test(`${lang}: only known keys, same placeholders`, () => {

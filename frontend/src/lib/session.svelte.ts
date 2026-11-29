@@ -1,6 +1,8 @@
 import { debugLog } from '../core/debug-log.ts';
 import { createCodec } from '../core/proto.ts';
-import { MumbleClient, PERM, describeDenial, type Channel, type ChannelAcl, type User, type TextMessage } from '../core/client.ts';
+import { denialText } from './error-text.ts';
+import { shownRoleName } from './role-labels.ts';
+import { MumbleClient, PERM, type Channel, type ChannelAcl, type User, type TextMessage } from '../core/client.ts';
 import { native, desktop, openTransport, relayTransport } from './native.ts';
 import { MumpeerSession } from './mumpeer.svelte.ts';
 import { share, type ShareKind } from './share.svelte.ts';
@@ -14,12 +16,14 @@ import { docFromRoles, isBuiltinRole, parseRoles, prepareRoles, refreshDoc, role
 import { effectivePermissions } from '../core/access.ts';
 import { withPassword } from '../core/channel-password.ts';
 import { cleanDisplayName, withDisplayName } from '../core/display-name.ts';
+import { bannerMark, withBanner, type Banner } from '../core/banner.ts';
 import type { ServerCertInfo } from '../core/transport.ts';
 import { store, type SavedServer } from './settings.svelte.ts';
 import { renderIncoming, textToHtml, formatBytes, type Embed } from './html.ts';
 import { escapeHtml } from '../core/html.ts';
 import { makeInlineImage, originalImage, videoPoster } from './images.ts';
 import { ownAvatar } from './avatar.svelte.ts';
+import { ownBanner, type BannerSource } from './banner.svelte.ts';
 import { files, fileKind } from './files.svelte.ts';
 import { announce, isPiece } from '../core/file-transfer.ts';
 import { encodePoke, decodePoke } from '../core/poke.ts';
@@ -31,6 +35,7 @@ import { voice } from './audio/voice.svelte.ts';
 import { connLog } from './conn-log.svelte.ts';
 import { sounds } from './audio/sounds.svelte.ts';
 import { planUserMove, movePending, confirmUserMove, failUserMove, remainingSelection, type UserMove } from '../core/user-move.ts';
+import { t } from './i18n.svelte.ts';
 
 const codec = createCodec();
 const commentTag = (session: number, hash: Uint8Array) => `c:${session}:${[...hash].join(',')}`;
@@ -138,9 +143,12 @@ export class Session {
   // Blob hashes already requested, so a preview does not ask the server repeatedly
   private requested = new Set<string>();
   // Your chosen name waits for your own long description, which must not be overwritten
-  private nameTask: { set: string } | 'restore' | 'persist' | null = null;
+  private nameTask: { set: string } | 'restore' | 'persist' | 'banner' | null = null;
   // A new name on its way to the server, undone if the server refuses the longer comment
   private nameWrite: { key: string; before: string; at: number } | null = null;
+  // A comment with your banner picture on its way; if refused, it goes again without the picture
+  private bannerWrite: { base: string; name: string; at: number } | null = null;
+  private bannerColorOnly = false;
   private namesStarted = false;
   // Long comments to fetch for the names inside them, asked for a few at a time
   private wantedComments = new Set<number>();
@@ -258,6 +266,8 @@ export class Session {
     if (!this.movingUsers) {
       clearTimeout(this.userMoveTimer);
       if (!this.selectedUsers.length) this.selectingUsers = false;
+      // The bar shows a finished move only when someone was not moved
+      if (!this.userMove.people.some(p => p.status === 'failed')) this.userMove = null;
     }
   }
 
@@ -274,7 +284,7 @@ export class Session {
       if (this.userMove !== batch) return;
       // Waiting for a password is a user decision, not a network timeout.
       for (const person of batch.people) {
-        if (person.status === 'pending') failUserMove(batch, 'No confirmation received. Check their channel before retrying.', person.id);
+        if (person.status === 'pending') failUserMove(batch, t('move.unconfirmed'), person.id);
       }
       this.updateUserMove();
     }, 15000);
@@ -410,7 +420,9 @@ export class Session {
   }
 
   roleLabel(user: { userId: number | null }): string {
-    return this.rolesFor(user)[0]?.n ?? (this.isAdmin(user) ? 'Admin' : user.userId != null ? 'Registered' : 'Guest');
+    const top = this.rolesFor(user)[0];
+    if (top) return shownRoleName(top.g, top.n);
+    return this.isAdmin(user) ? t('audience.admin') : user.userId != null ? t('audience.auth') : t('profile.guest');
   }
 
   roleName(group: string): string | undefined {
@@ -428,9 +440,9 @@ export class Session {
 
   viewTitle(key: string = this.view): string {
     const [kind, id] = key.split(':');
-    if (kind === 'ch') return this.channel(Number(id))?.name || 'Root';
+    if (kind === 'ch') return this.channel(Number(id))?.name || t('userBar.root');
     const user = this.user(Number(id));
-    return user ? store.displayName(user) : this.dmNames[key] ?? 'Offline user';
+    return user ? store.displayName(user) : this.dmNames[key] ?? t('chat.offlineUser');
   }
 
   // Keys whose chat is on screen right now (main view and an open side chat)
@@ -469,6 +481,8 @@ export class Session {
     this.requested.clear();
     this.nameTask = null;
     this.nameWrite = null;
+    this.bannerWrite = null;
+    this.bannerColorOnly = false;
     this.namesStarted = false;
     this.wantedComments.clear();
     if (this.commentTimer) clearTimeout(this.commentTimer);
@@ -488,7 +502,7 @@ export class Session {
     this.status = 'connecting';
 
     if (!native) {
-      this.fail('Connecting needs the desktop app or the web build served by a mumh5 proxy.', false);
+      this.fail(t('connect.needsApp'), false);
       return;
     }
 
@@ -516,7 +530,7 @@ export class Session {
     } else if (pinned !== info.fingerprint && !info.authorized) {
       transport.close();
       this.certPrompt = { server, hostPort, fingerprint: info.fingerprint, previous: pinned };
-      this.fail('The server certificate changed.', false);
+      this.fail(t('connect.certChanged'), false);
       return;
     }
 
@@ -658,7 +672,7 @@ export class Session {
       // The admin list is on the root channel; whoever may edit it keeps it current
       this.loadDescription(0);
       this.refreshAdmins();
-      if (back) this.system(this.view, 'Reconnected');
+      if (back) this.system(this.view, t('system.reconnected'));
       else if (client.welcomeText) this.system(this.view, client.welcomeText, true);
       // Back to the channel we were in; the server may still refuse it
       if (rejoin != null && rejoin !== client.self?.channelId && client.channels.has(rejoin)) {
@@ -721,7 +735,7 @@ export class Session {
     client.on('channelRemove', id => {
       if (!live()) return;
       if (this.userMove?.channelId === id && this.movingUsers) {
-        failUserMove(this.userMove, 'The destination channel was removed.');
+        failUserMove(this.userMove, t('move.removed'));
         this.updateUserMove();
       }
       if (this.panel.kind === 'channel' && this.panel.id === id) this.panel = { kind: 'members' };
@@ -747,7 +761,7 @@ export class Session {
       const self = client.self;
       if (changed.includes('comment') && user.commentHash) this.requested.delete(commentTag(user.session, user.commentHash));
       if (user.session === client.session) {
-        if (changed.includes('comment') || changed.includes('commentHash')) this.nameWrite = null;
+        if (changed.includes('comment') || changed.includes('commentHash')) this.nameWrite = this.bannerWrite = null;
         // Murmur stores only what is written after registering, not the comment a guest already had
         if (client.synced && !isNew && changed.includes('userId') && user.userId != null) this.nameTask ??= 'persist';
         this.runNameTask(client);
@@ -786,16 +800,23 @@ export class Session {
             }
           }
         } else if (changed.includes('userId') && user.userId != null) {
-          const who = user.session === self.session ? 'You are' : `${escapeHtml(store.displayName(user))} is`;
-          this.system(this.view, `${who} now registered on this server`);
+          const name = escapeHtml(store.displayName(user)), own = user.session === self.session;
+          this.system(this.view, own ? t('system.youRegistered') : t('system.registered', { name }));
+          // The id may have belonged to someone removed elsewhere
+          this.refreshAdmins();
+        } else if (changed.includes('userId')) {
+          const name = escapeHtml(store.displayName(user)), own = user.session === self.session;
+          this.system(this.view, own ? t('system.youUnregistered') : t('system.unregistered', { name }));
+          // Removed from any client: the published roles and admins may still list the old id
+          this.refreshAdmins();
         } else if (changed.includes('channelId')) {
           if (user.session === self.session) {
             // Follow our own channel moves in the chat view (also from a DM when we asked to join)
             if (this.view.startsWith('ch:') || this.pendingJoin === user.channelId) this.selectView(`ch:${user.channelId}`, false);
             this.pendingJoin = null;
-            this.system(`ch:${user.channelId}`, `You joined ${escapeHtml(this.channel(user.channelId)?.name || 'Root')}`);
+            this.system(`ch:${user.channelId}`, t('system.youJoined', { channel: escapeHtml(this.channel(user.channelId)?.name || t('userBar.root')) }));
           } else if (user.channelId === self.channelId) {
-            this.system(`ch:${self.channelId}`, `${escapeHtml(store.displayName(user))} joined the channel`);
+            this.system(`ch:${self.channelId}`, t('system.joined', { name: escapeHtml(store.displayName(user)) }));
           }
         }
       }
@@ -805,7 +826,7 @@ export class Session {
     client.on('userRemove', (user, actor, reason, ban) => {
       if (!live()) return;
       if (this.movingUsers && this.userMove) {
-        failUserMove(this.userMove, 'Disconnected before the move was confirmed.', user.session);
+        failUserMove(this.userMove, t('move.disconnected'), user.session);
         this.updateUserMove();
       }
       this.updateJoin(user);
@@ -832,8 +853,11 @@ export class Session {
       if (self && user.channelId === self.channelId) {
         const kicker = actor != null && actor !== user.session ? client.users.get(actor) : undefined;
         const by = kicker ? store.displayName(kicker) : null;
-        const what = by ? `${ban ? 'was banned' : 'was kicked'} by ${escapeHtml(by)}` : 'disconnected';
-        this.system(`ch:${self.channelId}`, `${escapeHtml(store.displayName(user))} ${what}${reason ? `: ${escapeHtml(reason)}` : ''}`);
+        const params = { name: escapeHtml(store.displayName(user)), by: escapeHtml(by ?? '') };
+        const what = !by ? t('system.left', params)
+          : ban ? t('system.banned', params)
+          : t('system.kicked', params);
+        this.system(`ch:${self.channelId}`, `${what}${reason ? `: ${escapeHtml(reason)}` : ''}`);
       }
       if (this.panel.kind === 'user' && this.panel.session === user.session) this.panel = { kind: 'members' };
       const pic = this.pictures.get(user.session);
@@ -866,22 +890,30 @@ export class Session {
         && !(d.session === client.session && d.permission === PERM.Enter && d.channelId === this.pendingJoin)
         && (d.permission === PERM.Move || d.permission === PERM.Enter || d.type === 2 || d.type === 9)
         && (d.channelId === this.userMove.channelId || this.userMove.people.some(p => p.id === d.session && p.channelId === d.channelId))) {
-        failUserMove(this.userMove, describeDenial(d, this.channel(d.channelId!)?.name), d.session);
+        failUserMove(this.userMove, denialText(d, this.channel(d.channelId!)?.name), d.session);
         this.updateUserMove();
+      }
+      const bannerWrite = this.bannerWrite;
+      if (d.type === 4 && bannerWrite && Date.now() - bannerWrite.at < 5000) {
+        this.bannerWrite = null;
+        this.bannerColorOnly = true;
+        this.system(this.view, t('system.bannerRefused'));
+        this.writeComment(client, bannerWrite.base, bannerWrite.name);
+        return;
       }
       const nameWrite = this.nameWrite;
       if (d.type === 4 && nameWrite && Date.now() - nameWrite.at < 5000) {
         this.nameWrite = null;
         store.setDisplayName(nameWrite.key, nameWrite.before);
         sounds.play('denied');
-        this.system(this.view, 'Your description is too long for this server to also hold a display name. Shorten it and try again.');
+        this.system(this.view, t('system.nameTooLong'));
         return;
       }
       // A preview picture can exceed what the server accepts; the file alone still gets through
       const img = this.lastImageSend;
       if (d.type === 4 && img && Date.now() - img.at < 5000) {
         this.lastImageSend = null;
-        this.system(img.key, 'The server refused the preview picture, sent the file without it');
+        this.system(img.key, t('system.previewRefused'));
         client.sendText(this.target(img.key), img.fallback);
         return;
       }
@@ -901,7 +933,7 @@ export class Session {
       }
       sounds.play('denied');
       const ch = d.channelId != null ? client.channels.get(d.channelId)?.name : undefined;
-      this.system(this.view, escapeHtml(describeDenial(d, ch)));
+      this.system(this.view, escapeHtml(denialText(d, ch)));
     });
 
     client.on('reject', (type, reason) => {
@@ -1078,6 +1110,14 @@ export class Session {
     this.client?.register(session);
   }
 
+  // The server confirms nothing, so ask for the list again
+  removeRegistration(id: number): void {
+    this.client?.removeRegistration(id);
+    this.client?.queryUserList();
+    // Takes the id out of the published roles and admins before someone else is given it
+    this.refreshAdmins();
+  }
+
   // Servers without HTML remove the marker the chosen name travels in
   get canChooseName(): boolean {
     void this.tick;
@@ -1116,26 +1156,60 @@ export class Session {
       this.loadComment(self.session);
       return;
     }
+    // The banner is read from this device's storage, normally long before connecting
+    if (!ownBanner.ready) {
+      void ownBanner.loaded.then(() => { if (this.client === client) this.runNameTask(client); });
+      return;
+    }
     this.nameTask = null;
+    const outdated = (name: string) => this.composeComment(self.comment, name) !== self.comment;
     if (task === 'persist') {
-      if (self.comment) client.setComment(self.comment);
+      if (self.comment || this.bannerMark()) this.writeComment(client, self.comment, self.chosenName);
+      return;
+    }
+    if (task === 'banner') {
+      if (outdated(self.chosenName)) this.writeComment(client, self.comment, self.chosenName);
       return;
     }
     const key = this.nameKey(self);
     // The server keeps a registered user's comment, so it is newer than this computer's copy,
-    // also when the name was removed on another device
+    // also when the name was removed on another device. The banner is this device's.
     if (task === 'restore' && self.userId != null) {
       store.setDisplayName(key, self.chosenName);
+      if (outdated(self.chosenName)) this.writeComment(client, self.comment, self.chosenName);
       return;
     }
     const saved = store.displayNames[key] ?? '';
     const name = task === 'restore' ? saved : task.set;
     store.setDisplayName(key, name);
     // Saved differs while an earlier change is still on its way back from the server
-    if (name !== self.chosenName || name !== saved) {
+    if (name !== self.chosenName || name !== saved || outdated(name)) {
       if (name !== saved) this.nameWrite = { key, before: saved, at: Date.now() };
-      client.setComment(withDisplayName(self.comment, name));
+      this.writeComment(client, self.comment, name);
     }
+  }
+
+  private bannerMark(): string {
+    return this.bannerColorOnly ? bannerMark({ color: ownBanner.color, image: null }) : ownBanner.mark;
+  }
+
+  private composeComment(base: string, name: string): string {
+    return withBanner(withDisplayName(base, name), this.bannerMark());
+  }
+
+  // Every write of your own comment carries your chosen name and banner
+  private writeComment(client: MumbleClient, base: string, name: string): void {
+    this.bannerWrite = ownBanner.image && !this.bannerColorOnly ? { base, name, at: Date.now() } : null;
+    client.setComment(this.composeComment(base, name));
+  }
+
+  // After the banner changed in the profile editor
+  publishBanner(): void {
+    const client = this.client;
+    if (!client || this.status !== 'connected' || !this.namesStarted || client.config.allowHtml === false) return;
+    this.bannerColorOnly = false;
+    this.nameTask ??= 'banner';
+    this.runNameTask(client);
   }
 
   private wantComment(client: MumbleClient, session: number): void {
@@ -1161,6 +1235,7 @@ export class Session {
     const self = client?.self;
     if (!client || !self) return;
     const task = typeof this.nameTask === 'object' ? this.nameTask : null;
+    if (this.nameTask === 'banner') this.nameTask = null;
     if (task) {
       const key = this.nameKey(self);
       const before = store.displayNames[key] ?? '';
@@ -1168,7 +1243,7 @@ export class Session {
       store.setDisplayName(key, task.set);
       this.nameTask = null;
     }
-    client.setComment(withDisplayName(html, task ? task.set : self.chosenName));
+    this.writeComment(client, html, task ? task.set : self.chosenName);
   }
 
   // Largest description or image message the server accepts (0: no limit)
@@ -1235,7 +1310,7 @@ export class Session {
   }
 
   private joinText(user: User): string {
-    return `${escapeHtml(store.displayName(user))} connected`;
+    return t('system.connected', { name: escapeHtml(store.displayName(user)) });
   }
 
   // Rewrites the person's "connected" line once their chosen name is known
@@ -1277,18 +1352,18 @@ export class Session {
     client.sendText({ users: [target] }, encodePoke(text));
     sounds.play('messageSent');
     const note = text.trim();
-    this.system(`dm:${target}`, `You poked ${escapeHtml(store.displayName(user))}${note ? ': ' + escapeHtml(note) : ''}`);
+    this.system(`dm:${target}`, `${t('system.youPoked', { name: escapeHtml(store.displayName(user)) })}${note ? ': ' + escapeHtml(note) : ''}`);
   }
 
   private poked(from: number, note: string): void {
     const user = this.client?.users.get(from);
     const name = user ? store.displayName(user) : `#${from}`;
-    this.system(`dm:${from}`, `${escapeHtml(name)} poked you${note ? ': ' + escapeHtml(note) : ''}`);
+    this.system(`dm:${from}`, `${t('poke.one', { name: escapeHtml(name) })}${note ? ': ' + escapeHtml(note) : ''}`);
     // Newest last; a flood keeps only the most recent ones
     ui.pokes = [...ui.pokes, { id: nextId++, server: this.server?.id ?? '', serverName: this.server?.label || this.server?.host || '', from, name, note, time: Date.now() }].slice(-20);
     sounds.play('poke');
     desktop?.attention();
-    notifyPoke(`${name} poked you`, note);
+    notifyPoke(t('poke.one', { name }), note);
   }
 
   // Opening a server marks what is on screen as read
@@ -1346,7 +1421,7 @@ export class Session {
         if (moved()) return;
         this.pendingJoin = null;
         this.dropPasswordTry(client);
-        this.system(this.view, `The server did not move you to ${escapeHtml(client.channels.get(id)?.name || 'Root')}. Try again in a moment.`);
+        this.system(this.view, t('system.notMoved', { channel: escapeHtml(client.channels.get(id)?.name || t('userBar.root')) }));
       }, 1500);
     }, 1200);
   }
@@ -1366,14 +1441,14 @@ export class Session {
   // A client cannot tell a password from a channel that is simply closed to it
   private askPassword(id: number, wrong = false): void {
     const client = this.client;
-    const name = this.client?.channels.get(id)?.name || 'Root';
+    const name = this.client?.channels.get(id)?.name || t('userBar.root');
     const batch = this.userMove?.channelId === id ? this.userMove : null;
     const person = batch?.people.find(p => p.id === this.self?.session && (p.status === 'pending' || p.status === 'password'));
     if (person) person.status = 'password';
     let submitted = false;
     ui.prompt = {
-      title: `Join ${name}`, label: 'Channel password', confirm: 'Join', input: 'password',
-      text: wrong ? 'Wrong password, or this channel is closed to you.' : 'This channel is locked.',
+      title: t('password.join', { name }), label: t('password.label'), confirm: t('perm.enter'), input: 'password',
+      text: wrong ? t('password.wrong') : t('password.locked'),
       onsubmit: password => {
         if (!password || this.client !== client || (person && this.userMove !== batch)) return;
         submitted = true;
@@ -1382,7 +1457,7 @@ export class Session {
       },
       oncancel: () => {
         if (!submitted && person && this.userMove === batch) {
-          failUserMove(batch!, 'You cancelled joining the channel.', person.id);
+          failUserMove(batch!, t('move.cancelled'), person.id);
           this.updateUserMove();
         }
       }
@@ -1423,7 +1498,7 @@ export class Session {
     const timer = setTimeout(() => {
       done();
       // A channel that looks protected but is not must not go unnoticed
-      if (id != null && this.client === client) this.system(this.view, `The password for ${escapeHtml(name)} was not set.`);
+      if (id != null && this.client === client) this.system(this.view, t('system.passwordNotSet', { name: escapeHtml(name) }));
     }, 8000);
     offs.push(client.on('channel', ch => {
       if (id != null || known.has(ch.id) || ch.parent !== parent || ch.name !== name) return;
@@ -1472,19 +1547,19 @@ export class Session {
   saveRoles(acl: ChannelAcl, doc: RoleDoc): string | null {
     const client = this.client;
     const root = client?.channels.get(0);
-    if (!client || !root) return 'Not connected.';
+    if (!client || !root) return t('stats.notConnected');
     if (root.descriptionHash && !root.description) {
       this.loadDescription(0);
-      return 'The server description is still loading. Try again in a moment.';
+      return t('roles.stillLoading');
     }
     if (client.config.allowHtml === false) {
       client.saveAcl(acl);
-      this.system(this.view, 'Roles saved. This server does not allow HTML, so their names and icons are not kept.');
+      this.system(this.view, t('roles.savedNoHtml'));
       return null;
     }
     const next = withRoles(withAdmins(root.description, parseAdmins(root.description)), doc);
     const limit = client.config.imageMessageLength;
-    if (limit && next.length > limit) return `Too much role data for this server (${next.length} / ${limit} characters). Remove some uploaded icons.`;
+    if (limit && next.length > limit) return t('roles.tooMuch', { n: next.length, limit });
     this.adminList = null;
     this.rootAcl = null;
     client.saveAcl(acl);
@@ -1529,14 +1604,14 @@ export class Session {
   async changeMembers(changes: { group: string; userId: number; on: boolean }[]): Promise<ChannelAcl | null> {
     const fresh = await this.readRootAcl();
     if (!fresh || !(await this.whenRootLoaded())) {
-      this.system(this.view, 'Could not read the roles. Nothing was changed.');
+      this.system(this.view, t('roles.readFailed'));
       return null;
     }
     const next = changes.reduce((acl, c) => setMember(acl, c.group, c.userId, c.on), fresh);
     const roles = rolesFromAcl(next, this.roleDoc);
     const ready = prepareRoles(next, roles);
     if (this.keepsRootWrite(fresh) && !this.keepsRootWrite(ready)) {
-      this.system(this.view, 'That would remove your own admin access. Nothing was changed.');
+      this.system(this.view, t('roles.wouldLose'));
       return null;
     }
     const problem = this.saveRoles(ready, docFromRoles(roles.map(r => ({ ...r, m: isBuiltinRole(r.g) ? [] : roleMembers(ready, r.g) }))));
@@ -1559,7 +1634,7 @@ export class Session {
     if (key.startsWith('dm:') && !this.user(Number(key.slice(3)))) return false;
     if (key.startsWith('ch:') && this.isText(Number(key.slice(3)))) {
       if (html.length > MAX_HTML) {
-        this.system(key, `Message too long for a text channel (${html.length} / ${MAX_HTML} characters)`);
+        this.system(key, t('system.tooLongText', { n: html.length, limit: MAX_HTML }));
         return false;
       }
       // Shown in the log by the text channel code once it is on its way
@@ -1569,7 +1644,7 @@ export class Session {
     }
     const limit = /<img/i.test(html) ? client.config.imageMessageLength : client.config.messageLength;
     if (limit && html.length > limit) {
-      this.system(key, `Message too long for this server (${html.length} / ${limit} characters)`);
+      this.system(key, t('system.tooLongServer', { n: html.length, limit }));
       return false;
     }
     const entryId = nextId;
@@ -1623,7 +1698,7 @@ export class Session {
     for (const file of list) {
       const alt = escapeHtml(file.name);
       if (!textKey && cfg.allowHtml === false) {
-        this.system(key, 'This server does not allow pictures or files in messages. Text channels can still carry files.');
+        this.system(key, t('system.noFiles'));
         return;
       }
       if (file.type.startsWith('image/')) {
@@ -1634,7 +1709,7 @@ export class Session {
         // Old servers: no requests between clients, so pictures go scaled and other files not at all
         const uri = file.type.startsWith('image/') ? await makeInlineImage(file, limit - 64 - alt.length) : null;
         if (uri) this.sendHtml(`<img src="${uri}" alt="${alt}"/>`, key);
-        else this.system(key, `${escapeHtml(file.name)}: sending files needs a server running Mumble 1.4 or newer`);
+        else this.system(key, t('system.oldServer', { name: escapeHtml(file.name) }));
         continue;
       }
       const job: FileJob = { id: nextId++, key, name: file.name, progress: 0 };
@@ -1733,6 +1808,12 @@ class Sessions {
   async setAvatar(bytes: Uint8Array | null): Promise<void> {
     await ownAvatar.save(bytes);
     for (const s of this.list) if (s.status === 'connected') s.sendPicture(bytes ?? new Uint8Array(0));
+  }
+
+  // Your banner for every server, published in your comment on the ones you are on
+  async setBanner(banner: Banner, source?: BannerSource | null): Promise<void> {
+    await ownBanner.save(banner, source);
+    for (const s of this.list) s.publishBanner();
   }
 
   // Show a server, connecting if needed

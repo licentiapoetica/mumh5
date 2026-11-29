@@ -4,6 +4,7 @@
   import Message from './Message.svelte';
   import EmojiPicker from './EmojiPicker.svelte';
   import { session } from '../lib/session.svelte.ts';
+  import { t } from '../lib/i18n.svelte.ts';
 
   // Message list for one chat (channel or DM), with drag and drop of files into that chat
   let { key, empty }: { key: string; empty: Snippet } = $props();
@@ -85,7 +86,7 @@
     <EmojiPicker anchor={reacting.anchor} onpick={pick} onclose={refocus => { if (refocus) reacting?.anchor.focus(); reacting = null; }} />
   {/if}
   {#if dragging}
-    <div class="drop"><div><Icon name="download" size={40} /><p>Drop to send to {key.startsWith('dm:') ? '@' : '#'}{title}</p></div></div>
+    <div class="drop"><div><Icon name="download" size={40} /><p>{t('chat.drop', { target: `${key.startsWith('dm:') ? '@' : '#'}${title}` })}</p></div></div>
   {/if}
 </div>
 

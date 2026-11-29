@@ -2,6 +2,7 @@
   import { tick } from 'svelte';
   import type { PDFDocumentLoadingTask, RenderTask } from 'pdfjs-dist';
   import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
+  import { t } from '../lib/i18n.svelte.ts';
 
   let { url, name }: { url: string; name: string } = $props();
   let canvas = $state<HTMLCanvasElement>();
@@ -65,8 +66,8 @@
 </script>
 
 <div class="pdf-preview" aria-busy={loading}>
-  <canvas bind:this={canvas} hidden={loading || failed} aria-label="First page of {name}"></canvas>
-  <p role="status">{loading ? 'Loading PDF preview...' : failed ? 'Preview unavailable. Download to open this PDF.' : `Page 1 of ${pages}`}</p>
+  <canvas bind:this={canvas} hidden={loading || failed} aria-label={t('pdf.first', { name })}></canvas>
+  <p role="status">{loading ? t('pdf.loading') : failed ? t('pdf.unavailable') : t('pdf.page', { n: pages })}</p>
 </div>
 
 <style>

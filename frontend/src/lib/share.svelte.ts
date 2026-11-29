@@ -11,22 +11,34 @@ import type { RelayLease } from './mumpeer.svelte.ts';
 import type { User } from '../core/client.ts';
 import type { Session } from './session.svelte.ts';
 import { desktop, isWeb, mumpeerSupported } from './native.ts';
-import { proxyIce, relayIce } from './web.svelte.ts';
+import { gathered, iceServers } from './ice.ts';
 import { store, type ScreenShareRoute } from './settings.svelte.ts';
 import { ui } from './ui.svelte.ts';
 import { sounds } from './audio/sounds.svelte.ts';
 import { cameraBitrate, cameraError, cameraWishes, openCamera } from './camera.ts';
-import { createSharePeer, sharePeerAvailable, type SharePeer } from './share-peer.ts';
+import { createSharePeer, sharePeerAvailable, type SendTuning, type SharePeer } from './share-peer.ts';
+import { historyOf, recordHistory, type Sample } from './share-history.ts';
+import { t } from './i18n.svelte.ts';
 
 // Every viewer is a separate upload from the sharer
 const MAX_VIEWERS = 8;
 // Cameras watched at once; each is a download and a decoder
 const MAX_CAMERAS = 12;
 export const QUALITY = {
-  low: { label: 'Low (1 Mbit/s, 30 fps)', bitrate: 1_000_000, fps: 30 },
-  medium: { label: 'Medium (4 Mbit/s, 30 fps)', bitrate: 4_000_000, fps: 30 },
-  high: { label: 'High (8 Mbit/s, 60 fps)', bitrate: 8_000_000, fps: 60 }
+  low: { get label() { return t('share.quality.low'); }, bitrate: 1_000_000, fps: 30 },
+  medium: { get label() { return t('share.quality.medium'); }, bitrate: 4_000_000, fps: 30 },
+  high: { get label() { return t('share.quality.high'); }, bitrate: 8_000_000, fps: 60 }
 } as const;
+// The fastest preset; capture asks for this, since a running capture can be slowed down but may not speed up
+export const CAPTURE_FPS = QUALITY.high.fps;
+export const RESOLUTIONS = { get full() { return t('share.fullResolution'); }, 1440: '1440p', 1080: '1080p', 720: '720p' } as const;
+
+// How much the encoder shrinks a screen of this height to fit the chosen resolution; never enlarges
+function screenScale(track: MediaStreamTrack): number {
+  const limit = Number(store.settings.shareResolution);
+  const height = track.getSettings().height;
+  return limit && height ? Math.max(1, height / limit) : 1;
+}
 
 // What a stream shows. Sent along with the announcement, so others see the right icon.
 export type ShareKind = 'screen' | 'camera';
@@ -36,6 +48,8 @@ export interface Watching {
   session: number;
   kind: ShareKind;
   stream: MediaStream | null;
+  // Sound has arrived; a screen share keeps a silent place for it, so the track alone says nothing
+  sound?: boolean;
   state: 'connecting' | 'live' | 'failed';
   route?: ShareRoute;
   error?: string;
@@ -62,6 +76,15 @@ interface WatchAttempt {
 }
 
 const screenRoute = (): ScreenShareRoute => mumpeerSupported() ? store.settings.screenShareRoute : 'standard';
+// Cameras have no mumpeer route but keep the privacy part of the choice: under Mumpeer only they
+// use nothing but the configured relay, so neither side learns the other's address, and under
+// Direct only no relay of ours (a camera cannot ask the other side for the same). Off is about screens.
+type CameraRoute = 'standard' | 'direct' | 'relay';
+const cameraRoute = (): CameraRoute => {
+  const route = screenRoute();
+  return route === 'relay-only' ? 'relay' : route === 'direct-only' ? 'direct' : 'standard';
+};
+const noCameraRelay = () => t('share.noCameraRelay');
 const DIRECT_TIMEOUT = 20000;
 const RELAY_TIMEOUT = 25000;
 
@@ -85,9 +108,12 @@ class ScreenShare {
   error = $state('');
   // The large picture is in a window of its own; the main window keeps only a bar for it
   poppedOut = $state(false);
-  // The server the start dialog is open for
+  // The program whose sound goes with our screen, as chosen in the dialog; empty is none
+  soundChoice = '';
+  // The server the share dialog is open for, to start a share or to change the running one
   dialog = $state.raw<Session | null>(null);
-  private usesVirtualMic = false;
+  // The sound of the running share comes from the virtual microphone
+  usesVirtualMic = false;
 
   private peers = new Map<number, SharePeer>();
   private watchPcs = new Map<number, SharePeer>();
@@ -99,6 +125,8 @@ class ScreenShare {
   private live = new Set<number>();
   // When we entered the channel: streams already running there are not announced with a sound
   private enteredAt = new WeakMap<Session, number>();
+  // The route each camera connection was made on
+  private camRoutes = new WeakMap<SharePeer, CameraRoute>();
 
   get cameraOn(): boolean { return !!this.stream && this.kind === 'camera'; }
   get screenOn(): boolean { return !!this.stream && this.kind === 'screen'; }
@@ -112,26 +140,28 @@ class ScreenShare {
     return !!s.client && s.client.serverVersionNum >= 0x010400 && sharePeerAvailable();
   }
 
-  private async iceServers(direct = false): Promise<RTCIceServer[]> {
-    const stun = store.settings.stunServer.trim();
-    const chosen: RTCIceServer[] = stun ? [{ urls: /^stuns?:/.test(stun) ? stun : `stun:${stun}` }] : [];
-    if (direct) return chosen;
-    // A mumh5 proxy adds its STUN and its relay, which takes over by itself when no direct
-    // connection comes up (mobile and company networks, browsers that forbid direct UDP). The
-    // browser build has the proxy it is served from; the desktop app the one set in Settings.
-    const relay = store.settings.relayServer.trim();
-    return [...chosen, ...(relay ? await relayIce(relay) : isWeb ? await proxyIce() : [])];
+  private iceServers(direct = false): Promise<RTCIceServer[]> {
+    return iceServers(direct);
   }
 
   // For testing the relay: localStorage mumh5.iceDebug = "relay" uses only relayed routes,
   // "relay-tcp" only the relay reached over TCP (what a browser without direct UDP is left with)
-  private async rtcConfig(route: ShareRoute): Promise<RTCConfiguration> {
+  // relayOnly: a camera under Mumpeer only, which fails rather than use anything but a relay
+  private async rtcConfig(route: ShareRoute, relayOnly = false): Promise<RTCConfiguration> {
     const iceServers = await this.iceServers(route === 'direct');
     let debug = '';
     try { debug = localStorage.getItem('mumh5.iceDebug') ?? ''; } catch { /* storage unavailable */ }
-    if (route === 'direct' || !debug.startsWith('relay')) return { iceServers };
+    if (route === 'direct' || (!relayOnly && !debug.startsWith('relay'))) return { iceServers };
     const tcpOnly = (urls: string | string[]) => [urls].flat().filter(u => !u.startsWith('turn') || u.includes('transport=tcp'));
-    return { iceTransportPolicy: 'relay', iceServers: debug === 'relay-tcp' ? iceServers.map(s => ({ ...s, urls: tcpOnly(s.urls) })) : iceServers };
+    // Only the relay itself: no STUN server learns the address either
+    const relays = relayOnly ? iceServers.filter(s => [s.urls].flat().some(u => /^turns?:/.test(u))) : iceServers;
+    if (relayOnly && !relays.length) throw new Error(noCameraRelay());
+    return { iceTransportPolicy: 'relay', iceServers: debug === 'relay-tcp' ? relays.map(s => ({ ...s, urls: tcpOnly(s.urls) })) : relays };
+  }
+
+  // Known without asking the relay: the desktop app has none unless one is set
+  private cameraRelayMissing(): boolean {
+    return cameraRoute() === 'relay' && !isWeb && !store.settings.relayServer.trim();
   }
 
   private others(s: Session): number[] {
@@ -150,7 +180,8 @@ class ScreenShare {
     if (!client || !to.length) return;
     const packets = await encodeShare(type, text);
     if (s.client !== client) return;
-    for (const packet of packets) client.sendPluginData(to, SHARE_DATA_ID, packet);
+    // Someone is waiting for these to connect
+    for (const packet of packets) client.sendPluginData(to, SHARE_DATA_ID, packet, true);
   }
 
   private flow(s: Session, peer: number, msg: ShareFlow): Promise<void> {
@@ -163,8 +194,8 @@ class ScreenShare {
     return new Promise(resolve => {
       let answered = false;
       ui.prompt = {
-        title: 'Screen sharing', label: '', confirm: 'Continue', input: 'none',
-        text: 'Screen sharing can use a direct connection. You see each other\'s IP address on that route. Only mumh5 users in your channel can watch.',
+        title: t('settings.tab.sharing'), label: '', confirm: t('common.continue'), input: 'none',
+        text: t('share.directWarning'),
         onsubmit: () => { answered = true; store.settings.shareNoticeSeen = true; store.saveSettings(); resolve(true); },
         oncancel: () => { if (!answered) resolve(false); }
       };
@@ -180,20 +211,41 @@ class ScreenShare {
     this.dialog = s;
   }
 
+  // The connection setting changed: screens end, and cameras connected on another route
   screenPolicyChanged(): void {
     this.dialog = null;
     if (this.screenOn) this.stop();
-    for (const watch of this.watches) if (watch.kind === 'screen') this.unwatch(watch.session);
+    const route = cameraRoute();
+    const stale = (pc: SharePeer | undefined) => !!pc && (this.camRoutes.get(pc) ?? route) !== route;
+    if (this.cameraOn && [...this.peers.values()].some(stale)) this.stop();
+    const again = new Set<Session>();
+    for (const watch of this.watches) {
+      // A camera that failed (no relay, say) gets another try on the new route
+      if (watch.kind === 'camera' && watch.state !== 'failed' && !stale(this.watchPcs.get(watch.session))) continue;
+      if (watch.kind === 'camera') again.add(watch.host);
+      this.unwatch(watch.session);
+    }
+    // Cameras come back by themselves on the new route
+    for (const s of again) for (const id of Object.keys(s.sharing)) if (Number(id) !== s.client?.session) this.autoWatch(s, Number(id));
   }
 
   // The camera button: on with the choices from Settings, Video, without a dialog
   async toggleCamera(s: Session): Promise<void> {
     if (this.cameraOn) return this.stop();
-    if (this.stream || this.dialog || this.opening || !this.supported(s) || !(await this.confirmDirectShare())) return;
+    const route = cameraRoute();
+    if (this.stream || this.dialog || this.opening || !this.supported(s) || (route !== 'relay' && !(await this.confirmDirectShare()))) return;
     // Something else may have started while the note was open
-    if (this.stream || this.dialog || this.opening) return;
+    if (this.stream || this.dialog || this.opening || cameraRoute() !== route) return;
     this.opening = true;
     this.error = '';
+    try {
+      // Without a relay nobody could watch; say so before the camera turns on
+      if (route === 'relay') await this.rtcConfig('standard', true);
+    } catch (e) {
+      this.error = (e as Error).message;
+      this.opening = false;
+      return;
+    }
     try {
       this.go(s, await openCamera(), false, 'camera');
     } catch (e) {
@@ -203,8 +255,69 @@ class ScreenShare {
     }
   }
 
+  // The same dialog for a running screen share
+  changeScreen(): void {
+    if (this.screenOn && !this.dialog) { this.error = ''; this.dialog = this.host; }
+  }
+
+  // A screen track as the chosen quality and purpose want it
+  private async prepare(track: MediaStreamTrack): Promise<void> {
+    // Text on a screen must stay sharp; a game may blur a little but should move smoothly
+    track.contentHint = store.settings.shareContent;
+    // The quality may have been chosen after the capture started. Constraints replace each other,
+    // so what the capture was asked for stays, or its size could change here.
+    await track.applyConstraints({ ...track.getConstraints(), frameRate: { max: QUALITY[store.settings.shareQuality].fps } }).catch(() => {});
+  }
+
+  // How a video track is sent to one viewer (SharePeer.tune applies it)
+  private tuning(track: MediaStreamTrack): SendTuning {
+    if (this.kind === 'camera') return { bitrate: cameraBitrate(), motion: true };
+    const quality = QUALITY[store.settings.shareQuality];
+    return { bitrate: quality.bitrate, motion: store.settings.shareContent === 'motion', fps: quality.fps, scale: screenScale(track) };
+  }
+
+  // The system's "stop sharing" control, or the shared window closing. A track we replaced says nothing
+  private stopWhenEnded(track: MediaStreamTrack): void {
+    track.addEventListener('ended', () => { if (this.stream?.getVideoTracks()[0] === track) this.stop(); });
+  }
+
+  // Another source, sound or quality for the running screen share; viewers keep their connection.
+  // video null keeps the picture; sound undefined keeps the sound, null ends it
+  async change(s: Session, video: MediaStream | null, sound: MediaStreamTrack | null | undefined, usesVirtualMic: boolean, soundChoice: string): Promise<void> {
+    const old = this.stream;
+    if (this.dialog !== s || this.host !== s || !old || !this.screenOn) {
+      video?.getTracks().forEach(t => t.stop());
+      sound?.stop();
+      // Only a virtual microphone made for this change; a running share keeps its own
+      if (usesVirtualMic && !this.usesVirtualMic) desktop?.shareAudioStop();
+      return;
+    }
+    this.dialog = null;
+    const picture = video?.getVideoTracks()[0] ?? old.getVideoTracks()[0];
+    const audio = sound === undefined ? old.getAudioTracks()[0] : sound;
+    const next = new MediaStream(audio ? [picture, audio] : [picture]);
+    if (video) this.stopWhenEnded(picture);
+    // Viewers who join from here on get the new tracks
+    this.stream = next;
+    const hadVirtualMic = this.usesVirtualMic;
+    this.usesVirtualMic = usesVirtualMic;
+    this.soundChoice = soundChoice;
+    // What the change replaced, also if the share is stopped while it is still being applied
+    const letGo = () => {
+      for (const track of old.getTracks()) if (!next.getTracks().includes(track)) track.stop();
+      if (hadVirtualMic && !this.usesVirtualMic) desktop?.shareAudioStop();
+    };
+    await this.prepare(picture);
+    if (this.stream !== next) return letGo();
+    await Promise.all([...this.peers.values()].map(async pc => {
+      await pc.replaceTracks(picture, audio ?? null).catch(e => { this.error = t('share.viewerNoChange', { error: (e as Error).message }); });
+      await pc.tune(this.tuning(picture));
+    }));
+    letGo();
+  }
+
   // The dialog hands over what it captured
-  go(s: Session, stream: MediaStream, usesVirtualMic: boolean, kind: ShareKind = 'screen'): void {
+  go(s: Session, stream: MediaStream, usesVirtualMic: boolean, kind: ShareKind = 'screen', soundChoice = ''): void {
     const dialog = this.dialog;
     this.dialog = null;
     if (!s.client || this.stream || (kind === 'screen' && (dialog !== s || screenRoute() === 'off'))) {
@@ -213,12 +326,13 @@ class ScreenShare {
       return;
     }
     for (const t of stream.getVideoTracks()) {
-      // Text on a screen must stay sharp; a face may blur a little but should move smoothly
-      t.contentHint = kind === 'camera' ? 'motion' : 'detail';
-      // The system's "stop sharing" control
-      t.addEventListener('ended', () => this.stop());
+      // A face may blur a little but should move smoothly
+      if (kind === 'camera') t.contentHint = 'motion';
+      else void this.prepare(t);
+      this.stopWhenEnded(t);
     }
     this.usesVirtualMic = usesVirtualMic;
+    this.soundChoice = soundChoice;
     this.kind = kind;
     this.facingAway = stream.getVideoTracks()[0]?.getSettings().facingMode === 'environment';
     this.cameras = 0;
@@ -244,7 +358,7 @@ class ScreenShare {
   async applyCamera(deviceChanged: boolean): Promise<void> {
     if (!this.cameraOn) return;
     if (deviceChanged) await this.useCamera(store.settings.cameraDevice);
-    else await this.stream?.getVideoTracks()[0]?.applyConstraints(cameraWishes()).catch(e => { this.error = `The camera did not take the new settings: ${(e as Error).message}`; });
+    else await this.stream?.getVideoTracks()[0]?.applyConstraints(cameraWishes()).catch(e => { this.error = t('share.cameraSettingsFailed', { error: (e as Error).message }); });
     for (const pc of this.peers.values()) await pc.setBitrate(cameraBitrate()).catch(() => {});
   }
 
@@ -268,7 +382,7 @@ class ScreenShare {
         } catch (e) {
           // Could not get the other one: back to the camera we had
           fresh = await openCamera(current).catch(() => { throw e; });
-          this.error = `Could not switch the camera: ${cameraError(e)}`;
+          this.error = t('share.cameraSwitchFailed', { error: cameraError(e) });
         }
       }
       // Stopped sharing in the meantime
@@ -278,13 +392,13 @@ class ScreenShare {
       track.addEventListener('ended', () => { if (this.stream?.getVideoTracks()[0] === track) this.stop(); });
       // Viewers keep their connection; only the picture changes
       for (const pc of this.peers.values()) {
-        await pc.replaceVideo(track).catch(e => { this.error = `A viewer did not get the new camera: ${(e as Error).message}`; });
+        await pc.replaceVideo(track).catch(e => { this.error = t('share.viewerNoCamera', { error: (e as Error).message }); });
       }
       old.stop();
       this.stream = new MediaStream([track, ...stream.getAudioTracks()]);
       this.facingAway = track.getSettings().facingMode === 'environment';
     } catch (e) {
-      this.error = `The camera stopped: ${(e as Error).message}`;
+      this.error = t('share.cameraStopped', { error: (e as Error).message });
       this.stop();
     } finally {
       this.switching = false;
@@ -292,6 +406,8 @@ class ScreenShare {
   }
 
   private release(): void {
+    // A dialog changing this share has nothing left to change
+    if (this.dialog && this.dialog === this.host) this.dialog = null;
     this.dropPeers();
     this.stream?.getTracks().forEach(t => t.stop());
     this.stream = null;
@@ -361,14 +477,16 @@ class ScreenShare {
     else { delete this.hidden[key]; this.watch(s, session); }
   }
   private autoWatch(s: Session, session: number): void {
-    if (this.cams && store.settings.shareNoticeSeen && s.sharing[session] === 'camera' && !this.isHidden(s, session)) this.watch(s, session);
+    // Under Mumpeer only there is no note about addresses, but there has to be a relay
+    const ready = cameraRoute() === 'relay' ? !this.cameraRelayMissing() : store.settings.shareNoticeSeen;
+    if (this.cams && ready && s.sharing[session] === 'camera' && !this.isHidden(s, session)) this.watch(s, session);
   }
 
   async watch(s: Session, session: number): Promise<void> {
     const kind = s.sharing[session];
-    const policy = kind === 'screen' ? screenRoute() : 'standard';
-    if (policy === 'off' || !this.supported(s) || !kind || this.watchOf(session) || (policy !== 'relay-only' && !(await this.confirmDirectShare()))) return;
-    if (kind === 'screen' && screenRoute() !== policy) return;
+    const policy = screenRoute();
+    if ((kind === 'screen' && policy === 'off') || !this.supported(s) || !kind || this.watchOf(session) || (policy !== 'relay-only' && !(await this.confirmDirectShare()))) return;
+    if (screenRoute() !== policy) return;
     // Streams from another server, and another screen, make way
     for (const w of this.watches) if (w.host !== s || (kind === 'screen' && w.kind === 'screen')) this.unwatch(w.session);
     if (kind === 'camera' && this.watches.filter(w => w.kind === 'camera').length >= MAX_CAMERAS) return;
@@ -388,6 +506,16 @@ class ScreenShare {
       this.watchAttempts.set(session, { session: s, sharer: session, request });
       this.send(s, [session], SHARE.watch, JSON.stringify({ v: 1, ...request }));
     } else {
+      if (cameraRoute() === 'relay') {
+        try {
+          await this.rtcConfig('standard', true);
+        } catch (e) {
+          this.setWatchState(session, 'failed', undefined, { error: (e as Error).message });
+          return;
+        }
+        // Closed or replaced while the relay was asked
+        if (this.watchOf(session)?.host !== s || this.watchOf(session)?.state !== 'connecting') return;
+      }
       this.send(s, [session], SHARE.watch);
     }
     this.timeWatch(session);
@@ -421,6 +549,8 @@ class ScreenShare {
     const pc = this.watchPcs.get(session);
     this.watchPcs.delete(session);
     pc?.close();
+    // The next connection says again whether there is sound
+    if (this.watchOf(session)?.sound) this.watches = this.watches.map(w => w.session === session ? { ...w, sound: false } : w);
   }
 
   private setWatchState(session: number, state: Watching['state'], stream?: MediaStream, detail?: Pick<Watching, 'route' | 'error'>): void {
@@ -467,7 +597,7 @@ class ScreenShare {
   // All cameras on or off, remembered
   async setCams(s: Session, on: boolean): Promise<void> {
     // Also a setting while not connected, where there is nobody to connect to yet
-    if (on && !store.settings.autoCameras && this.supported(s) && !(await this.confirmDirectShare())) return;
+    if (on && !store.settings.autoCameras && this.supported(s) && screenRoute() !== 'relay-only' && !(await this.confirmDirectShare())) return;
     store.settings.autoCameras = on;
     store.saveSettings();
     if (!on) {
@@ -476,6 +606,7 @@ class ScreenShare {
     }
     for (const session of Object.keys(s.sharing)) if (Number(session) !== s.client?.session) this.autoWatch(s, Number(session));
   }
+
 
   private offerCurrent(a: OfferAttempt): boolean {
     return this.offers.get(a.viewer) === a && this.host === a.session && !!this.stream && this.inMyChannel(a.session, a.viewer);
@@ -505,7 +636,7 @@ class ScreenShare {
     if (this.offers.size >= MAX_VIEWERS) return;
     const matchingRelay = !!request?.relay && request.relay === s.mumpeer.capability(viewer);
     const only = policy === 'relay-only' || request?.only;
-    const direct = policy === 'direct-only' || request?.direct;
+    const direct = policy === 'direct-only' || request?.direct || (this.kind === 'camera' && cameraRoute() === 'direct');
     const prefer = policy === 'automatic' && request?.preferRelay && matchingRelay && !direct && !only;
     const attempt: OfferAttempt = { session: s, viewer, request, route: direct ? 'direct' : 'standard' };
     this.offers.set(viewer, attempt);
@@ -536,15 +667,19 @@ class ScreenShare {
 
   private async offerTo(a: OfferAttempt): Promise<void> {
     const { session: s, viewer, request, route } = a;
-    const stream = this.stream;
-    if (!stream || !this.offerCurrent(a)) return;
+    if (!this.offerCurrent(a)) return;
     try {
-      const config = await (a.lease?.config ?? this.rtcConfig(route));
-      if (!this.offerCurrent(a) || a.route !== route) return;
-      const motion = this.kind === 'camera';
-      const bitrate = motion ? cameraBitrate() : QUALITY[store.settings.shareQuality].bitrate;
-      const pc = createSharePeer(config, { stream, bitrate, motion });
+      const camRoute = cameraRoute();
+      const config = await (a.lease?.config ?? this.rtcConfig(route, this.kind === 'camera' && camRoute === 'relay'));
+      // Read after waiting: the source may have changed meanwhile
+      const stream = this.stream;
+      if (!stream || !this.offerCurrent(a) || a.route !== route) return;
+      const video = stream.getVideoTracks()[0];
+      const tuning = video ? this.tuning(video) : { bitrate: cameraBitrate(), motion: true };
+      const pc = createSharePeer(config, { stream, bitrate: tuning.bitrate, motion: tuning.motion, soundSlot: this.kind === 'screen' });
       this.peers.set(viewer, pc);
+      if (this.kind === 'camera') this.camRoutes.set(pc, camRoute);
+      recordHistory(pc, true);
       this.viewers = this.peers.size;
       const current = () => this.offerCurrent(a) && this.peers.get(viewer) === pc;
       pc.onState = state => {
@@ -557,6 +692,8 @@ class ScreenShare {
           else this.failOffer(a, 'Could not connect to the viewer.');
         } else if (state === 'closed') this.dropPeer(viewer);
       };
+      await pc.tune(tuning);
+      if (!current()) return;
       const sdp = await pc.offer();
       if (!current()) return;
       if (request) await this.flow(s, viewer, { t: 'offer', id: request.id, route, sdp, fallback: a.fallback === 'mumpeer' });
@@ -573,16 +710,28 @@ class ScreenShare {
     };
     if (!mine()) return;
     try {
-      const config = await (attempt?.lease?.config ?? this.rtcConfig(route));
+      const camRoute = cameraRoute();
+      const config = await (attempt?.lease?.config ?? this.rtcConfig(route, this.watchOf(sharer)?.kind === 'camera' && camRoute === 'relay'));
       if (!mine()) return;
-      if (route === 'direct' && / typ relay(?: |\r|$)/m.test(sdp)) throw new Error('The other client offered a relay in direct-only mode.');
+      // A camera cannot ask the other side for direct only, so only our own side keeps to it
+      if (route === 'direct' && this.watchOf(sharer)?.kind !== 'camera' && / typ relay(?: |\r|$)/m.test(sdp)) throw new Error('The other client offered a relay in direct-only mode.');
       this.closeWatchConnection(sharer);
       const pc = createSharePeer(config);
       this.watchPcs.set(sharer, pc);
+      if (this.watchOf(sharer)?.kind === 'camera') this.camRoutes.set(pc, camRoute);
+      recordHistory(pc, false);
       const current = () => mine() && this.watchPcs.get(sharer) === pc;
       let connected = false;
-      pc.onStream = stream => {
-        if (current()) this.setWatchState(sharer, connected ? 'live' : 'connecting', stream, { route });
+      pc.onStream = (stream, track) => {
+        if (!current()) return;
+        this.setWatchState(sharer, connected ? 'live' : 'connecting', stream, { route });
+        // The desktop app's native connection names no track; its stream says whether there is sound
+        const audio = track ? (track.kind === 'audio' ? track : undefined) : stream.getAudioTracks()[0];
+        if (!audio) return;
+        const heard = () => { if (current()) this.watches = this.watches.map(w => w.session === sharer ? { ...w, sound: true } : w); };
+        // A received track stays muted until its first packet
+        if (audio.muted) audio.addEventListener('unmute', heard, { once: true });
+        else heard();
       };
       pc.onState = state => {
         if (!current()) return;
@@ -670,16 +819,18 @@ class ScreenShare {
     }
     if (attempt?.route) return;
     if (attempt) this.watchAttempts.delete(sender);
-    void this.answerTo(s, sender, sdp, attempt?.request.direct ? 'direct' : 'standard');
+    const direct = attempt?.request.direct || (this.watchOf(sender)?.kind === 'camera' && cameraRoute() === 'direct');
+    void this.answerTo(s, sender, sdp, direct ? 'direct' : 'standard');
   }
 
   // Raw WebRTC statistics for the overlay: of a stream we watch, or one per viewer of ours
-  async reports(own: boolean, session?: number): Promise<{ viewer: number | null; report: RTCStatsReport }[]> {
+  async reports(own: boolean, session?: number): Promise<{ viewer: number | null; report: RTCStatsReport; history: Sample[] }[]> {
+    const read = async (viewer: number | null, pc: SharePeer) => ({ viewer, report: await pc.stats(), history: historyOf(pc) });
     if (!own) {
       const pc = session != null ? this.watchPcs.get(session) : undefined;
-      return pc ? [{ viewer: null, report: await pc.stats() }] : [];
+      return pc ? [await read(null, pc)] : [];
     }
-    return Promise.all([...this.peers].map(async ([viewer, pc]) => ({ viewer, report: await pc.stats() })));
+    return Promise.all([...this.peers].map(([viewer, pc]) => read(viewer, pc)));
   }
 
   // ─── Called by the session ────────────────────────────────────────────────
@@ -710,7 +861,7 @@ class ScreenShare {
         const offer = this.offers.get(sender);
         const pc = this.peers.get(sender);
         if (offer?.session === s && !offer.request && msg.text && pc?.waitingForAnswer) {
-          if (offer.route === 'direct' && / typ relay(?: |\r|$)/m.test(msg.text)) return this.failOffer(offer, 'The viewer offered a relay in direct-only mode.');
+          if (offer.route === 'direct' && this.kind !== 'camera' && / typ relay(?: |\r|$)/m.test(msg.text)) return this.failOffer(offer, 'The viewer offered a relay in direct-only mode.');
           void pc.accept(msg.text).catch(() => {
             if (this.peers.get(sender) === pc) this.dropPeer(sender);
           });
@@ -743,10 +894,8 @@ class ScreenShare {
   // Someone else connected, moved or left
   userMoved(s: Session, user: User, gone = false): void {
     if (!s.client?.self || user.session === s.client.session) return;
-    if (!gone && this.inMyChannel(s, user.session)) {
-      if (this.host === s) this.send(s, [user.session], SHARE.on, this.kind);
-      return;
-    }
+    // Someone who came in asks who is sharing (entered), and the answer tells them about ours
+    if (!gone && this.inMyChannel(s, user.session)) return;
     // A sharer who left or disconnected: their stream is over for us
     if (s.sharing[user.session]) sounds.play('shareStopped');
     s.setSharing(user.session, false);

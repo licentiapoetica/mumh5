@@ -1,7 +1,9 @@
 <script lang="ts">
+  import { cornerName, cornerNote, cornerPresetName } from '../lib/corner-labels.ts';
   import SectionHead from './SectionHead.svelte';
   import { store } from '../lib/settings.svelte.ts';
   import { CORNER_PARTS, CORNER_PRESETS, cornerPreset, cornerValue, withCorner, type CornerPart } from '../lib/corners.ts';
+  import { t } from '../lib/i18n.svelte.ts';
 
   function set(id: CornerPart, value: number) {
     store.settings.corners = withCorner($state.snapshot(store.settings.corners), id, value);
@@ -19,23 +21,23 @@
   };
 </script>
 
-<SectionHead title="Rounded corners" part="appearance.corners" />
-<span class="pick-label" id="corners-all">All elements</span>
+<SectionHead title={t('corners.title')} part="appearance.corners" />
+<span class="pick-label" id="corners-all">{t('corners.all')}</span>
 <div class="shades" role="group" aria-labelledby="corners-all">
   {#each CORNER_PRESETS as p (p.name)}
-    <button class:on={isPreset(p.px)} aria-pressed={isPreset(p.px)} onclick={() => preset(p.px)}>{p.name}</button>
+    <button class:on={isPreset(p.px)} aria-pressed={isPreset(p.px)} onclick={() => preset(p.px)}>{cornerPresetName(p.name)}</button>
   {/each}
 </div>
 <div class="parts">
   {#each CORNER_PARTS as p (p.id)}
     {@const value = cornerValue(store.settings.corners, p)}
     <div class="part">
-      <label for="corner-{p.id}">{p.name}</label>
-      <output for="corner-{p.id}">{value ? `${value}${p.unit}` : 'Off'}</output>
+      <label for="corner-{p.id}">{cornerName(p.id)}</label>
+      <output for="corner-{p.id}">{value ? `${value}${p.unit}` : t('common.off')}</output>
       <input id="corner-{p.id}" type="range" min="0" max={p.max} step="1" {value}
-        aria-valuetext={value ? `${value}${p.unit}` : 'Off'}
+        aria-valuetext={value ? `${value}${p.unit}` : t('common.off')}
         oninput={e => set(p.id, e.currentTarget.valueAsNumber)} />
-      <span class="note">{p.note}</span>
+      <span class="note">{cornerNote(p.id)}</span>
     </div>
   {/each}
 </div>

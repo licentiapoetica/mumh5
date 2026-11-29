@@ -1,5 +1,5 @@
 // WebKitGTK 2.54 exposes capture and codecs. Rust owns ICE, DTLS, SRTP and RTP for its shares.
-import type { OutgoingShare, SharePeer } from './share-peer.ts';
+import type { OutgoingShare, SendTuning, SharePeer } from './share-peer.ts';
 import { registerPainter, type Painter } from './stream-picture.ts';
 import { MumbleClient } from '../core/client.ts';
 
@@ -328,7 +328,7 @@ export class NativeSharePeer implements SharePeer {
   private ready: Promise<void>;
   private source?: Capture;
   private player?: Playback;
-  private closed = false;
+  closed = false;
   waitingForAnswer = false;
   onState?: (state: RTCPeerConnectionState) => void;
   onStream?: (stream: MediaStream) => void;
@@ -384,6 +384,10 @@ export class NativeSharePeer implements SharePeer {
 
   failed(): void { if (!this.closed) this.onState?.('failed'); }
   async replaceVideo(track: MediaStreamTrack): Promise<void> { await this.source?.replace(track); }
+  // The sound of a native share is fixed when it opens; a change of source keeps it as it was
+  async replaceTracks(video: MediaStreamTrack): Promise<void> { await this.replaceVideo(video); }
+  // The encoder here takes a bitrate; frame rate and resolution follow the captured track
+  async tune(tuning: SendTuning): Promise<void> { this.source?.setBitrate(tuning.bitrate); }
   async setBitrate(bitrate: number): Promise<void> { this.source?.setBitrate(bitrate); }
   async stats(): Promise<RTCStatsReport> {
     await this.ready;

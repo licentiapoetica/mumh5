@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { reasonText } from '../lib/error-text.ts';
   import Background from './Background.svelte';
   import Icon from './Icon.svelte';
   import AppNavigation from './AppNavigation.svelte';
@@ -19,17 +20,17 @@
 
   function line(s: SavedServer): string {
     const state = stateOf(s.id);
-    if (state === 'connecting') return 'Connecting...';
-    if (sessions.byServer(s.id)?.reconnectDelay != null) return 'Waiting to reconnect...';
+    if (state === 'connecting') return t('userBar.connecting');
+    if (sessions.byServer(s.id)?.reconnectDelay != null) return t('home.waiting');
     const people = peopleOn(s.id);
     if (people) {
-      const count = `${people.users}${people.maxUsers ? ` of ${people.maxUsers}` : ''} online`;
+      const count = people.maxUsers ? t('home.onlineOf', { n: people.users, total: people.maxUsers }) : t('home.online', { n: people.users });
       const ms = serverStatus.counts[s.id]?.ping;
-      const ping = state === 'connected' ? 'connected' : ms != null ? (ms < 1 ? 'under 1 ms' : `${ms} ms`) : '';
+      const ping = state === 'connected' ? t('home.connected') : ms != null ? (ms < 1 ? t('home.underMs') : `${ms} ms`) : '';
       return ping ? `${count}, ${ping}` : count;
     }
-    if (!(s.id in serverStatus.counts)) return 'Checking...';
-    return isWeb ? 'No count from this site' : 'No answer';
+    if (!(s.id in serverStatus.counts)) return t('about.checking');
+    return isWeb ? t('home.noCount') : t('home.noAnswer');
   }
 
   const d = $derived(session.disconnectInfo);
@@ -63,14 +64,14 @@
           {:else if d.kind === 'rejected'}{t('home.refused')}
           {:else}{t('home.lost')}{/if}
         </h2>
-        {#if d.reason}<p class="reason">{d.reason}</p>{/if}
+        {#if d.reason}<p class="reason">{reasonText(d.reason)}</p>{/if}
         <p class="where">{session.server?.label}</p>
         <div class="row"><button class="btn primary" onclick={() => session.reconnect()}>{t('home.reconnect')}</button></div>
       </div>
     {:else if session.error}
       <div class="ended bad">
         <h2>{t('home.couldNotConnect')}</h2>
-        <p class="reason">{session.error}</p>
+        <p class="reason">{reasonText(session.error)}</p>
         {#if session.server}<p class="where">{session.server.label}</p>{/if}
       </div>
     {/if}

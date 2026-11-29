@@ -5,6 +5,7 @@
   import { sessions } from '../lib/session.svelte.ts';
   import { CAMERA_RATES, CAMERA_SIZES, cameraBitrate, cameraError, openCamera } from '../lib/camera.ts';
   import { showStream } from '../lib/stream-picture.ts';
+  import { t } from '../lib/i18n.svelte.ts';
 
   const s = store.settings;
   const available = !!navigator.mediaDevices?.getUserMedia;
@@ -70,7 +71,7 @@
   let actual = $state('');
   function measure() {
     const rate = shown?.getVideoTracks()[0]?.getSettings().frameRate;
-    actual = video?.videoWidth ? `${video.videoWidth} x ${video.videoHeight}${rate ? ` at ${Math.round(rate)} fps` : ''}` : '';
+    actual = video?.videoWidth ? `${video.videoWidth} x ${video.videoHeight}${rate ? ` ${t('video.atFps', { n: Math.round(rate) })}` : ''}` : '';
   }
   $effect(() => {
     if (!video) return;
@@ -92,60 +93,60 @@
 </script>
 
 <div class="video">
-  <h3>Camera</h3>
+  <h3>{t('common.camera')}</h3>
   {#if !available}
-    <p class="error">This page cannot use a camera. Browsers only allow it on https.</p>
+    <p class="error">{t('video.unavailable')}</p>
   {:else if found === false}
-    <p class="error">No camera was found.</p>
+    <p class="error">{t('video.notFound')}</p>
   {/if}
   {#if error}<p class="error" role="alert">{error}</p>{/if}
 
-  <label for="c-device">Device</label>
+  <label for="c-device">{t('video.device')}</label>
   <select id="c-device" bind:value={s.cameraDevice} onchange={save} disabled={!available}>
-    <option value="">System default</option>
-    {#each devices as d, i (d.deviceId)}<option value={d.deviceId}>{d.label || `Camera ${i + 1}`}</option>{/each}
-    {#if missing}<option value={s.cameraDevice}>{devices.length ? 'Saved camera (not connected)' : 'Saved camera'}</option>{/if}
+    <option value="">{t('common.systemDefault')}</option>
+    {#each devices as d, i (d.deviceId)}<option value={d.deviceId}>{d.label || t('video.cameraN', { n: i + 1 })}</option>{/each}
+    {#if missing}<option value={s.cameraDevice}>{devices.length ? t('video.savedMissing') : t('video.saved')}</option>{/if}
   </select>
 
   <div class="preview">
     <!-- svelte-ignore a11y_media_has_caption -->
-    <video bind:this={video} class:mirror={mirrored} autoplay playsinline muted aria-label="Camera preview" onresize={measure} onloadedmetadata={measure}></video>
-    {#if !shown}<p>{opening ? 'Opening the camera...' : 'Camera is off'}</p>{/if}
+    <video bind:this={video} class:mirror={mirrored} autoplay playsinline muted aria-label={t('video.preview')} onresize={measure} onloadedmetadata={measure}></video>
+    {#if !shown}<p>{opening ? t('video.opening') : t('video.off')}</p>{/if}
   </div>
   <div class="row">
     {#if share.cameraOn}
-      <span class="note">Your channel can see this. Changes apply right away.</span>
+      <span class="note">{t('video.live')}</span>
     {:else if own || opening}
-      <button class="btn" onclick={stopPreview}>Stop preview</button>
+      <button class="btn" onclick={stopPreview}>{t('video.stopPreview')}</button>
     {:else}
-      <button class="btn" disabled={!available || found === false} onclick={startPreview}>Preview camera</button>
+      <button class="btn" disabled={!available || found === false} onclick={startPreview}>{t('video.startPreview')}</button>
     {/if}
     {#if actual}<span class="note actual" role="status">{actual}</span>{/if}
   </div>
 
   <div class="grid">
     <div>
-      <label for="c-size">Resolution</label>
+      <label for="c-size">{t('common.resolution')}</label>
       <select id="c-size" bind:value={s.cameraSize} onchange={save}>
         {#each Object.entries(CAMERA_SIZES) as [id, c] (id)}<option value={id}>{c.label}</option>{/each}
       </select>
     </div>
     <div>
-      <label for="c-fps">Frame rate</label>
+      <label for="c-fps">{t('common.frameRate')}</label>
       <select id="c-fps" value={String(s.cameraFps)} onchange={e => { s.cameraFps = Number(e.currentTarget.value); save(); }}>
         {#each CAMERA_RATES as r (r)}<option value={String(r)}>{r} fps</option>{/each}
       </select>
     </div>
   </div>
-  <p class="help">Sends up to {mbit(cameraBitrate())} to each person watching. A camera that cannot do this uses the nearest it has.</p>
+  <p class="help">{t('video.bandwidth', { rate: mbit(cameraBitrate()) })}</p>
 
-  <label class="check"><input type="checkbox" bind:checked={s.cameraMirror} onchange={save} /> Mirror my own picture</label>
-  <p class="help">Only for you. Others always see it the right way around.</p>
+  <label class="check"><input type="checkbox" bind:checked={s.cameraMirror} onchange={save} /> {t('video.mirror')}</label>
+  <p class="help">{t('video.mirrorHelp')}</p>
 
-  <h3>Other people</h3>
+  <h3>{t('video.others')}</h3>
   <label class="check"><input type="checkbox" checked={s.autoCameras}
-    onchange={async e => { const box = e.currentTarget; await share.setCams(sessions.active, box.checked); box.checked = s.autoCameras; }} /> Show cameras when people turn them on</label>
-  <p class="help">Cameras connect you directly to the people in your channel, so you see each other's IP address. The routes are set in Screen sharing.</p>
+    onchange={async e => { const box = e.currentTarget; await share.setCams(sessions.active, box.checked); box.checked = s.autoCameras; }} /> {t('video.autoCameras')}</label>
+  <p class="help">{t('video.autoCamerasHelp')}</p>
 </div>
 
 <style>

@@ -1,6 +1,7 @@
 <script lang="ts">
   import Icon from './Icon.svelte';
   import { store } from '../lib/settings.svelte.ts';
+  import { t } from '../lib/i18n.svelte.ts';
 
   let { videoId, start = 0, url }: { videoId: string; start?: number; url: string } = $props();
 
@@ -12,19 +13,19 @@
 
 <div class="yt">
   {#if playing}
-    <iframe {src} title="YouTube video" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen
+    <iframe {src} title={t('youtube.video')} allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen
       referrerpolicy="strict-origin-when-cross-origin" sandbox="allow-scripts allow-same-origin allow-presentation allow-popups"></iframe>
   {:else}
     <button class="facade" style:background-image={thumb ? `url(${thumb})` : undefined} onclick={() => (playing = true)}
-      title="Play here (loads from YouTube)">
+      title={t('youtube.play')}>
       <span class="play"><svg width="28" height="28" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4l14 8-14 8z" fill="currentColor" /></svg></span>
       <span class="label">
         <strong>YouTube</strong>
-        <span>{start ? `from ${Math.floor(start / 60)}:${String(start % 60).padStart(2, '0')}, ` : ''}click to play</span>
+        <span>{start ? t('youtube.clickFrom', { time: `${Math.floor(start / 60)}:${String(start % 60).padStart(2, '0')}` }) : t('youtube.click')}</span>
       </span>
     </button>
   {/if}
-  <a class="open" href={url} target="_blank" rel="noopener noreferrer" title="Open on YouTube"><Icon name="link" size={14} /></a>
+  <a class="open" href={url} target="_blank" rel="noopener noreferrer" title={t('youtube.open')}><Icon name="link" size={14} /></a>
 </div>
 
 <style>

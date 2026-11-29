@@ -75,11 +75,22 @@ export class LinkMeter {
   }
 }
 
+// The words of the tooltip; the UI passes them in its own language
+export interface LinkText {
+  stalled(seconds: number): string;
+  measuring(): string;
+  summary(slow: boolean, ms: number, jitter: number): string;
+}
+const english: LinkText = {
+  stalled: s => `No answer from the server for ${s} s`,
+  measuring: () => 'Measuring the connection',
+  summary: (slow, ms, jitter) => `${slow ? 'Slow or uneven' : 'Stable'}: ${ms} ms, varies by ${jitter} ms`
+};
+
 // The tooltip on the connection status
-export function describeLink(r: LinkReading | undefined): string {
+export function describeLink(r: LinkReading | undefined, text: LinkText = english): string {
   if (!r) return '';
-  if (r.tone === 'stalled') return `No answer from the server for ${Math.round(r.waited / 1000)} s`;
-  if (!r.answers) return 'Measuring the connection';
-  const numbers = `${Math.round(r.rtt)} ms, varies by ${Math.round(r.jitter)} ms`;
-  return `${r.tone === 'slow' ? 'Slow or uneven' : 'Stable'}: ${numbers}`;
+  if (r.tone === 'stalled') return text.stalled(Math.round(r.waited / 1000));
+  if (!r.answers) return text.measuring();
+  return text.summary(r.tone === 'slow', Math.round(r.rtt), Math.round(r.jitter));
 }

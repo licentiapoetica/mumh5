@@ -14,4 +14,12 @@ export function androidVoiceListen(fn: (action: string) => void): boolean {
  if (!inAndroidShell()) return false;
  void addPluginListener<{ action: string }>('voice', 'action', e => fn(e.action)); return true;
 }
-export function androidVoiceUpdate(state: { text: string; muted: boolean; deafened: boolean }): void { if (inAndroidShell()) void invoke('plugin:voice|update', state).catch(() => {}); }
+// The button labels (mute ... leave) are in the page's language; the plugin does not show them yet,
+// so only what it reads goes over
+export function androidVoiceUpdate(state: {
+ text: string; muted: boolean; deafened: boolean;
+ mute: string; unmute: string; deafen: string; undeafen: string; leave: string;
+}): void {
+ const { text, muted, deafened } = state;
+ if (inAndroidShell()) void invoke('plugin:voice|update', { text, muted, deafened }).catch(() => {});
+}

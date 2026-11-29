@@ -124,6 +124,9 @@ export async function initializePlatform(): Promise<void> {
   updateTray: state => report(call('updateTray', state)),
   onTrayAction(fn) { void listen<string>('tray-action', e => fn(e.payload)); },
   attention: () => report(call('attention')), showWindow: () => report(call('showWindow')),
+  // The page's own focus() (popup-look.ts calls it first) is all a pop-up gets here so far; main's
+  // Electron shell raises it from the main process, which KDE Wayland needs
+  raiseWindow: () => {},
   onWindowShown(fn) {
    if (/Android/i.test(navigator.userAgent)) { const update = () => fn(!document.hidden); update(); document.addEventListener('visibilitychange', update); return () => document.removeEventListener('visibilitychange', update); }
    const w = getCurrentWindow(); let stopped = false;
