@@ -25,22 +25,22 @@
   async function toggle() {
     if (!media) return;
     if (!media.paused) { media.pause(); return; }
-    try { await media.play(); error = ''; } catch { error = 'Could not play this file.'; }
+    try { await media.play(); error = ''; } catch { error = t('media.cannotPlay'); }
   }
   function setVolume(v: number) { store.settings.mediaVolume = v; muted = false; }
   // Its own menu replaces the one the message would have, so the message's items come along
   function contextMenu(e: MouseEvent) {
     const items: MenuItem[] = [{ label: t('player.loop'), checked: loop, action: () => (loop = !loop) }];
     const video = kind === 'video' ? media as HTMLVideoElement | undefined : undefined;
-    if (video && document.pictureInPictureEnabled) items.push({ label: 'Picture in picture', action: () => { video.requestPictureInPicture().catch(() => {}); } });
-    if (/^https?:/i.test(url)) items.push({ separator: true, label: '' }, { label: 'Copy link address', action: () => navigator.clipboard.writeText(url) });
+    if (video && document.pictureInPictureEnabled) items.push({ label: t('media.pip'), action: () => { video.requestPictureInPicture().catch(() => {}); } });
+    if (/^https?:/i.test(url)) items.push({ separator: true, label: '' }, { label: t('menu.copyLink'), action: () => navigator.clipboard.writeText(url) });
     const message = messageItems(e.currentTarget as Element);
     if (message.length) items.push({ separator: true, label: '' }, ...message);
     menu.show(e, items);
   }
   // A double click goes full screen; its second click must not toggle playback back
   function surfaceClick(e: MouseEvent) { if (e.detail <= 1) toggle(); }
-  function failed() { error = 'Could not play this file.'; onerror?.(); }
+  function failed() { error = t('media.cannotPlay'); onerror?.(); }
   async function fullscreen() {
     try {
       if (document.fullscreenElement === player) await document.exitFullscreen();
@@ -63,21 +63,21 @@
     <audio src={url} aria-label={name} bind:this={media} bind:paused bind:currentTime bind:duration bind:muted
       {autoplay} {loop} preload="metadata" onerror={failed}></audio>
   {/if}
-  <div class="player-controls" role="group" aria-label="Player for {name}">
+  <div class="player-controls" role="group" aria-label={t('media.playerFor', { name })}>
     <input class="seek" type="range" min="0" max={length || 1} step="0.01" value={Math.min(currentTime, length)} disabled={!length}
-      aria-label="Seek in {name}" aria-valuetext="{time(currentTime)} of {time(length)}"
+      aria-label={t('media.seek', { name })} aria-valuetext={t('stats.of', { n: time(currentTime), total: time(length) })}
       oninput={e => { if (media) media.currentTime = Number(e.currentTarget.value); }} />
     <div class="buttons">
-      <button class="control" onclick={toggle} aria-label="{paused ? 'Play' : 'Pause'} {name}" title={paused ? 'Play' : 'Pause'}>
+      <button class="control" onclick={toggle} aria-label={paused ? t('sounds.playNamed', { name }) : t('media.pauseNamed', { name })} title={paused ? t('common.play') : t('media.pause')}>
         <Icon name={paused ? 'play' : 'pause'} size={18} />
       </button>
       <span class="time">{time(currentTime)} <span>/ {time(length)}</span></span>
-      <button class="control" onclick={() => (muted = !muted)} aria-label="{muted ? 'Unmute' : 'Mute'} {name}" title={muted ? 'Unmute' : 'Mute'}>
+      <button class="control" onclick={() => (muted = !muted)} aria-label={muted ? t('media.unmuteNamed', { name }) : t('media.muteNamed', { name })} title={muted ? t('userBar.unmute') : t('userBar.mute')}>
         <Icon name={muted || !volume ? 'volume-off' : 'volume'} size={16} />
       </button>
-      <input class="volume" type="range" min="0" max="1" step="0.01" value={volume} aria-label="Volume for {name}"
+      <input class="volume" type="range" min="0" max="1" step="0.01" value={volume} aria-label={t('media.volumeFor', { name })}
         oninput={e => setVolume(Number(e.currentTarget.value))} onchange={() => store.saveSettings()} />
-      {#if kind === 'video'}<button class="control" onclick={fullscreen} aria-label="Fullscreen {name}" title="Fullscreen"><Icon name="expand" size={16} /></button>{/if}
+      {#if kind === 'video'}<button class="control" onclick={fullscreen} aria-label={t('media.fullscreenNamed', { name })} title={t('common.fullScreen')}><Icon name="expand" size={16} /></button>{/if}
     </div>
     {#if error}<p role="status">{error}</p>{/if}
   </div>

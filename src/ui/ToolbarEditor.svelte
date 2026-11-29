@@ -6,6 +6,7 @@
     DEFAULT_TOOLBAR, TOOLS, addToolbarSpacer, moveToolbarItem, normalizeToolbar, removeToolbarSpacer,
     setToolHidden, type ToolbarItem, type ToolbarLayout, type ToolId
   } from '../core/toolbar.ts';
+  import { t } from '../lib/i18n.svelte.ts';
 
   const q = $derived(ui.toolbarEdit!);
   const layout = $derived(normalizeToolbar(store.settings.toolbar));
@@ -29,7 +30,12 @@
 
   const close = () => (ui.toolbarEdit = null);
   const tool = (item: ToolbarItem) => TOOLS.find(t => t.id === item);
-  const label = (item: ToolbarItem) => tool(item)?.label ?? 'Spacer';
+  const TOOL_NAMES: Record<ToolId, () => string> = {
+    info: () => t('userBar.serverInfo'), mic: () => t('userBar.mute'), deafen: () => t('userBar.deafen'), camera: () => t('common.camera'),
+    screen: () => t('toolbar.screen'), profile: () => t('userBar.editProfile'), settings: () => t('userBar.configure'),
+    tree: () => t('toolbar.tree'), you: () => t('toolbar.you')
+  };
+  const label = (item: ToolbarItem) => item === 'sep' ? t('toolbar.spacer') : TOOL_NAMES[item]();
 
   function commit(next: ToolbarLayout) {
     store.settings.toolbar = next;
@@ -78,37 +84,37 @@
 <svelte:window onkeydown={e => { if (e.key === 'Escape') close(); }} onresize={close} />
 
 <div class="catcher" role="presentation" onmousedown={close} oncontextmenu={e => { e.preventDefault(); close(); }}></div>
-<div class="pop" role="dialog" aria-label="Customize toolbar" bind:this={el} style:left="{pos.x}px" style:top="{pos.y}px">
-  <h2>Customize toolbar</h2>
+<div class="pop" role="dialog" aria-label={t('toolbar.title')} bind:this={el} style:left="{pos.x}px" style:top="{pos.y}px">
+  <h2>{t('toolbar.title')}</h2>
   <ol bind:this={list}>
     {#each layout.items as item, i (i)}
-      {@const t = tool(item)}
-      <li class:selected={selected === i} class:dragging={dragging === i} class:off={t && layout.hidden.includes(t.id)}>
-        <span class="grip" role="presentation" title="Drag to move" onpointerdown={e => dragStart(e, i)} onpointermove={dragMove}
+      {@const info = tool(item)}
+      <li class:selected={selected === i} class:dragging={dragging === i} class:off={info && layout.hidden.includes(info.id)}>
+        <span class="grip" role="presentation" title={t('toolbar.drag')} onpointerdown={e => dragStart(e, i)} onpointermove={dragMove}
           onpointerup={() => (dragging = null)} onpointercancel={() => (dragging = null)}>
           <Icon name="menu" size={14} />
         </span>
-        {#if t}
+        {#if info}
           <label class="name">
-            <input type="checkbox" checked={!layout.hidden.includes(t.id)} aria-label="Show {t.label}"
-              onchange={e => { commit(setToolHidden(layout, t.id as ToolId, !e.currentTarget.checked)); selected = i; }} />
-            <Icon name={t.icon} size={15} />
-            <span>{t.label}</span>
+            <input type="checkbox" checked={!layout.hidden.includes(info.id)} aria-label={t('toolbar.show', { name: label(info.id) })}
+              onchange={e => { commit(setToolHidden(layout, info.id as ToolId, !e.currentTarget.checked)); selected = i; }} />
+            <Icon name={info.icon} size={15} />
+            <span>{label(info.id)}</span>
           </label>
         {:else}
-          <span class="name spacer"><span class="line"></span><span>Spacer</span></span>
-          <button class="icon-btn" title="Remove spacer" aria-label="Remove spacer {i + 1}" onclick={() => removeSpacer(i)}><Icon name="x" size={14} /></button>
+          <span class="name spacer"><span class="line"></span><span>{t('toolbar.spacer')}</span></span>
+          <button class="icon-btn" title={t('toolbar.removeSpacer')} aria-label={t('toolbar.removeSpacerN', { n: i + 1 })} onclick={() => removeSpacer(i)}><Icon name="x" size={14} /></button>
         {/if}
-        <button class="icon-btn" title="Move up" aria-label="Move {label(item)} {i + 1} up" disabled={i === 0} onclick={() => move(i, i - 1)}><Icon name="arrow-up" size={14} /></button>
-        <button class="icon-btn" title="Move down" aria-label="Move {label(item)} {i + 1} down" disabled={i === layout.items.length - 1} onclick={() => move(i, i + 1)}><Icon name="arrow-down" size={14} /></button>
+        <button class="icon-btn" title={t('common.moveUp')} aria-label={t('toolbar.moveUp', { name: label(item), n: i + 1 })} disabled={i === 0} onclick={() => move(i, i - 1)}><Icon name="arrow-up" size={14} /></button>
+        <button class="icon-btn" title={t('common.moveDown')} aria-label={t('toolbar.moveDown', { name: label(item), n: i + 1 })} disabled={i === layout.items.length - 1} onclick={() => move(i, i + 1)}><Icon name="arrow-down" size={14} /></button>
       </li>
     {/each}
   </ol>
-  {#if !q.spacers}<p>Spacers and your name show only in the top toolbar.</p>
-  {:else if !q.you}<p>Your name shows only in the top toolbar while connected.</p>{/if}
+  {#if !q.spacers}<p>{t('toolbar.topOnly')}</p>
+  {:else if !q.you}<p>{t('toolbar.nameOnly')}</p>{/if}
   <footer>
-    <button onclick={addSpacer}>Add spacer</button>
-    <button disabled={atDefault} onclick={reset}>Reset</button>
+    <button onclick={addSpacer}>{t('toolbar.addSpacer')}</button>
+    <button disabled={atDefault} onclick={reset}>{t('common.reset')}</button>
   </footer>
 </div>
 

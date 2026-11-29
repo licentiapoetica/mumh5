@@ -2,6 +2,7 @@
   import MediaCard from './MediaCard.svelte';
   import MediaPlayer from './MediaPlayer.svelte';
   import { store } from '../lib/settings.svelte.ts';
+  import { t } from '../lib/i18n.svelte.ts';
 
   let { kind, url, name }: { kind: 'image' | 'video' | 'audio'; url: string; name: string } = $props();
 
@@ -12,17 +13,17 @@
   let clicked = $state(false);
   let failed = $state(false);
   const shown = $derived(trusted || clicked);
-  const noun = $derived(kind === 'image' ? 'Picture' : kind === 'video' ? 'Video' : 'Sound');
+  const noun = $derived(kind === 'image' ? t('media.picture') : kind === 'video' ? t('media.video') : t('share.sound'));
   const icon = $derived(kind === 'image' ? 'image' : kind === 'video' ? 'screen' : 'headphones');
 </script>
 
-<MediaCard name={name || host} detail={failed ? 'Could not load preview' : local ? noun : `${noun} from ${host}`} {icon} href={shown ? url : undefined} {failed} fit={kind === 'image' && shown && !failed}>
+<MediaCard name={name || host} detail={failed ? t('media.failed') : local ? noun : t('media.from', { kind: noun, host })} {icon} href={shown ? url : undefined} {failed} fit={kind === 'image' && shown && !failed}>
   {#if !shown}
     <div class="ask">
-      <button class="load" onclick={() => (clicked = true)} title="Loads from {host}, which sees your IP address">
-        {noun} from {host}, click to {kind === 'image' ? 'show' : 'play'}
+      <button class="load" onclick={() => (clicked = true)} title={t('media.loadsFrom', { host })}>
+        {kind === 'image' ? t('media.clickShow', { kind: noun, host }) : t('media.clickPlay', { kind: noun, host })}
       </button>
-      <button class="always" onclick={() => store.trustHost(host)} title="Adds {host} to the hosts in Settings, Chat and files">Always from this host</button>
+      <button class="always" onclick={() => store.trustHost(host)} title={t('media.alwaysHint', { host })}>{t('media.always')}</button>
     </div>
   {:else if !failed && kind === 'image'}
     <img src={url} alt={name} referrerpolicy="no-referrer" onerror={() => (failed = true)} />
