@@ -4,6 +4,7 @@ import { startHints } from './hints.ts';
 import { followLook, raiseWindow } from './popup-look.ts';
 import { desktop } from './native.ts';
 import { studio } from './theme-studio.svelte.ts';
+import { t } from './i18n.svelte.ts';
 
 // The creator in a window of its own, an empty page that runs on this page's state, so the app
 // behind it keeps its layout and shows every change at once.
@@ -28,7 +29,7 @@ class ThemeWindow {
     }
     const doc = w.document;
     doc.head.replaceChildren();
-    doc.title = 'Theme creator';
+    doc.title = t('creator.title');
     this.unfollow = followLook(doc);
 
     const box = doc.createElement('div');
