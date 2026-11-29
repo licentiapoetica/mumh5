@@ -61,7 +61,7 @@
 - A screen opens large, with the people as a strip of tiles below, and can move to its own window
 - Sound: on Linux one program or everything except mumh5 (through PipeWire); on Windows the whole system; in a browser what the browser offers
 - The stream goes directly between the two clients (WebRTC), up to 8 viewers per stream. Only the setup messages pass through the Mumble server
-- Sharer and viewer see each other's IP address; mumh5 says so before the first use
+- Sharer and viewer see each other's IP address; mumh5 says so before the first use. Under Mumpeer only, screens go through the server's mumpeer relay and cameras through the configured relay, so neither side sees the other's address
 - Direct connections across routers may need STUN; restrictive networks may need a TURN relay. The browser build uses its proxy's STUN and TURN service. Desktop clients can configure a STUN server or relay in Settings > Screen sharing
 - The screenshot runner exercises sharing between clients on one machine with a simulated canvas stream. This does not verify real display or system-audio capture, Windows, or connections across the internet
 

@@ -77,6 +77,12 @@ export interface RelayAnnouncement extends RelayEndpoint {
 // What a pair is for, in the bot's words: screen sharing or files
 export type PairUse = 'scr' | 'file';
 
+/** Which uses may ask for a mumpeer pair: screen sharing only on a route that names mumpeer,
+ * files whenever direct files are on (the other side may ask for the relay). */
+export function pairUses(screenRoute: string, fileLink: string): Record<PairUse, boolean> {
+  return { scr: screenRoute === 'automatic' || screenRoute === 'fallback' || screenRoute === 'relay-only', file: fileLink !== 'off' };
+}
+
 export type BotMessage = RelayAnnouncement
   | { t: 'token'; rid: string; a: number; b: number; tok: string; ttl: number }
   | { t: 'token-err'; rid: string; reason: string };
