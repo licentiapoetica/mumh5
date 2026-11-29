@@ -1,9 +1,11 @@
 <script lang="ts">
+  import { soundGroup, soundName } from '../lib/sound-labels.ts';
   import { onDestroy, onMount } from 'svelte';
   import Icon from './Icon.svelte';
   import { sounds, SOUND_EVENTS, type PackReport, type SoundEvent } from '../lib/audio/sounds.svelte.ts';
   import { store } from '../lib/settings.svelte.ts';
   import { notifyPermission, askNotifyPermission } from '../lib/notify.ts';
+  import { t, tn } from '../lib/i18n.svelte.ts';
 
   const s = sounds.settings;
   let picker: HTMLInputElement;
@@ -65,48 +67,48 @@
   }
 </script>
 
-<h3>System notifications</h3>
-<label class="check" title="Only while the window is in the background; in front of you the popup shows it"><input type="checkbox" checked={store.settings.pokeNotify} onchange={e => pokeNotify(e.currentTarget.checked)} /> When someone pokes you</label>
-{#if store.settings.pokeNotify && permission === 'denied'}<p class="help">Blocked in the browser's site settings.</p>
-{:else if store.settings.pokeNotify && permission === 'unsupported'}<p class="help">Not available here.</p>{/if}
+<h3>{t('sounds.system')}</h3>
+<label class="check" title={t('sounds.pokeHint')}><input type="checkbox" checked={store.settings.pokeNotify} onchange={e => pokeNotify(e.currentTarget.checked)} /> {t('sounds.poke')}</label>
+{#if store.settings.pokeNotify && permission === 'denied'}<p class="help">{t('sounds.blocked')}</p>
+{:else if store.settings.pokeNotify && permission === 'unsupported'}<p class="help">{t('common.notAvailable')}</p>{/if}
 
-<h3 class="gap">Notification sounds</h3>
+<h3 class="gap">{t('sounds.title')}</h3>
 <fieldset disabled={!sounds.loaded || !sounds.clipsReady || sounds.busy}>
-<label class="check"><input type="checkbox" checked={s.enabled} onchange={e => sounds.update({ enabled: e.currentTarget.checked })} /> Play sounds for events</label>
-<label for="snd-vol">Volume: {Math.round(s.volume * 100)}%</label>
+<label class="check"><input type="checkbox" checked={s.enabled} onchange={e => sounds.update({ enabled: e.currentTarget.checked })} /> {t('sounds.enable')}</label>
+<label for="snd-vol">{t('sounds.volume', { percent: Math.round(s.volume * 100) })}</label>
 <input id="snd-vol" type="range" min="0" max="1" step="0.05" value={s.volume} oninput={e => sounds.update({ volume: Number(e.currentTarget.value) })} />
 
-<label for="snd-pack">Audio pack</label>
+<label for="snd-pack">{t('sounds.pack')}</label>
 <div class="packselect">
   <select id="snd-pack" value={s.pack?.id ?? ''} onchange={e => working(async () => { await sounds.selectPack(e.currentTarget.value); report = null; })}>
-    <option value="">Chatterbox female (standard)</option>
+    <option value="">{t('sounds.standardPack')}</option>
     {#each s.packs as pack (pack.id)}<option value={pack.id}>{pack.name}</option>{/each}
   </select>
-  {#if s.pack?.id}<button class="btn" onclick={() => working(async () => { await sounds.removePack(s.pack!.id!); report = null; })}>Remove pack</button>{/if}
+  {#if s.pack?.id}<button class="btn" onclick={() => working(async () => { await sounds.removePack(s.pack!.id!); report = null; })}>{t('sounds.removePack')}</button>{/if}
 </div>
 <div class="packrow">
-  <button class="btn" onclick={() => zipPicker.click()}>Import ZIP audio pack...</button>
-  <button class="btn" onclick={() => folderPicker.click()}>Load sound pack folder...</button>
-  <button class="btn" onclick={() => packPicker.click()}>Load sound pack...</button>
-  <button class="btn" onclick={() => working(async () => { await sounds.resetAll(); report = null; })}>Reset all to built-in</button>
-  <button class="btn" onclick={() => sounds.quietDefaults()}>Use quiet defaults</button>
-  {#if parked}<button class="btn" title="Your files override the pack again" onclick={() => sounds.useCustom()}>Use my files ({parked})</button>{/if}
-  <button class="btn" onclick={() => sounds.stop()}>Stop preview</button>
+  <button class="btn" onclick={() => zipPicker.click()}>{t('sounds.importZip')}</button>
+  <button class="btn" onclick={() => folderPicker.click()}>{t('sounds.loadFolder')}</button>
+  <button class="btn" onclick={() => packPicker.click()}>{t('sounds.loadPack')}</button>
+  <button class="btn" onclick={() => working(async () => { await sounds.resetAll(); report = null; })}>{t('sounds.resetAll')}</button>
+  <button class="btn" onclick={() => sounds.quietDefaults()}>{t('sounds.quiet')}</button>
+  {#if parked}<button class="btn" title={t('sounds.useFilesHint')} onclick={() => sounds.useCustom()}>{t('sounds.useFiles', { n: parked })}</button>{/if}
+  <button class="btn" onclick={() => sounds.stop()}>{t('video.stopPreview')}</button>
   <input bind:this={zipPicker} type="file" accept=".zip,application/zip" multiple hidden onchange={zip} />
   <input bind:this={folderPicker} type="file" webkitdirectory multiple hidden onchange={() => pack(folderPicker)} />
   <input bind:this={packPicker} type="file" accept="audio/*,.wav,.mp3,.ogg,.opus,.flac,.m4a,.ini" multiple hidden onchange={() => pack(packPicker)} />
 </div>
-<p class="help">Audio pack: <strong>{s.pack?.name ?? 'Chatterbox female (standard)'}</strong>. {sounds.packClips.length} clips available.</p>
-<p class="help">Each ZIP or notification folder adds a pack to your library. Select a saved pack above, or switch back to the standard pack at any time. Importing the same pack again keeps one copy.</p>
-<p class="help">ZIP packs use notification folders at the root, for example <code>AudioNotification/SelfMute.wav</code>. Missing clips use the standard pack. Selecting a pack sets your individual files aside without deleting them, and keeps your event choices and clip selections. TeamSpeak 3 folders with <code>settings.ini</code> are also supported.</p>
-<p class="help">Quiet defaults play only connection loss, direct messages and pokes. Enable other events below. Importing a pack keeps your event choices. Sounds play one at a time without a queue. Each new enabled notification stops the previous clip and starts from the beginning.</p>
-{#if !sounds.loaded || !sounds.clipsReady}<p class="help" role="status">Loading audio pack...</p>{/if}
-{#if sounds.busy}<p class="help" role="status">Saving sounds...</p>{/if}
+<p class="help">{t('sounds.pack')}: <strong>{s.pack?.name ?? t('sounds.standardPack')}</strong>. {tn('sounds.clips', sounds.packClips.length)}</p>
+<p class="help">{t('sounds.libraryHelp')}</p>
+<p class="help">{t('sounds.zipHelp')} <code>AudioNotification/SelfMute.wav</code>. {t('sounds.zipHelpMore')} {t('sounds.tsHelp')} <code>settings.ini</code></p>
+<p class="help">{t('sounds.quietHelp')}</p>
+{#if !sounds.loaded || !sounds.clipsReady}<p class="help" role="status">{t('sounds.loading')}</p>{/if}
+{#if sounds.busy}<p class="help" role="status">{t('sounds.saving')}</p>{/if}
 {#if report}
   <div class="report">
-    {#if report.assigned.length}<p>Assigned: {report.assigned.join('; ')}</p>{/if}
-    {#if report.unmatched.length}<p class="warn">Not matched (set these by hand): {report.unmatched.join(', ')}</p>{/if}
-    {#if report.failed.length}<p class="warn">Skipped: {report.failed.join('; ')}</p>{/if}
+    {#if report.assigned.length}<p>{t('sounds.assigned', { list: report.assigned.join('; ') })}</p>{/if}
+    {#if report.unmatched.length}<p class="warn">{t('sounds.unmatched', { list: report.unmatched.join(', ') })}</p>{/if}
+    {#if report.failed.length}<p class="warn">{t('sounds.skipped', { list: report.failed.join('; ') })}</p>{/if}
   </div>
 {/if}
 {#if error}<p class="error">{error}</p>{/if}
@@ -114,25 +116,25 @@
 
 <input bind:this={picker} type="file" accept="audio/*,.wav,.mp3,.ogg,.opus,.flac,.m4a" hidden onchange={picked} />
 {#each groups as g (g)}
-<h4>{g}</h4>
+<h4>{soundGroup(g)}</h4>
 <ul class="events" class:disabled={!s.enabled}>
   {#each SOUND_EVENTS.filter(e => e.group === g) as e (e.id)}
     {@const custom = s.custom[e.id]}
     <li>
-      <label class="check ev"><input type="checkbox" checked={sounds.isOn(e.id)} onchange={x => sounds.setOn(e.id, x.currentTarget.checked)} /> {e.name}</label>
+      <label class="check ev"><input type="checkbox" checked={sounds.isOn(e.id)} onchange={x => sounds.setOn(e.id, x.currentTarget.checked)} /> {soundName(e.id)}</label>
       {#if custom && !custom.parked}
         <span class="file" title={custom.name}>{custom.name}</span>
       {:else}
-        <select class="clip" aria-label="Clip for {e.name}" title={sounds.clipFor(e.id) ?? 'Short tone'} value={sounds.selectedClip(e.id)}
+        <select class="clip" aria-label={t('sounds.clipFor', { name: soundName(e.id) })} title={sounds.clipFor(e.id) ?? t('sounds.shortTone')} value={sounds.selectedClip(e.id)}
           onchange={x => sounds.selectClip(e.id, x.currentTarget.value)}>
-          <option value="">Automatic: {sounds.automaticClip(e.id)?.split('/').at(-1) ?? 'short tone'}</option>
+          <option value="">{t('sounds.automaticClip', { clip: sounds.automaticClip(e.id)?.split('/').at(-1) ?? t('sounds.shortToneLower') })}</option>
           {#each sounds.packClips as clip (clip)}<option value={clip}>{clip}</option>{/each}
         </select>
       {/if}
-      <button class="icon-btn" title="Play" aria-label="Play {e.name}" onclick={() => sounds.play(e.id, true)}><Icon name="channel" size={16} /></button>
-      {#if custom?.parked}<button class="link" title="Use {custom.name} again" onclick={() => sounds.useCustom(e.id)}>Use my file</button>{/if}
-      <button class="link" onclick={() => choose(e.id)}>Choose file</button>
-      {#if custom || s.clips?.[e.id]}<button class="link" onclick={() => working(() => sounds.reset(e.id))}>Reset</button>{/if}
+      <button class="icon-btn" title={t('common.play')} aria-label={t('sounds.playNamed', { name: soundName(e.id) })} onclick={() => sounds.play(e.id, true)}><Icon name="channel" size={16} /></button>
+      {#if custom?.parked}<button class="link" title={t('sounds.useAgain', { name: custom.name })} onclick={() => sounds.useCustom(e.id)}>{t('sounds.useFile')}</button>{/if}
+      <button class="link" onclick={() => choose(e.id)}>{t('common.chooseFile')}</button>
+      {#if custom || s.clips?.[e.id]}<button class="link" onclick={() => working(() => sounds.reset(e.id))}>{t('common.reset')}</button>{/if}
     </li>
   {/each}
 </ul>
