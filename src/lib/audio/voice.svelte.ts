@@ -277,7 +277,7 @@ class VoiceEngine {
       ctx.resume().catch(() => {});
       this.levelTimer = setInterval(() => { this.level = this.levelRaw; this.watchdog(); }, 50);
       this.running = true;
-      androidVoiceStart();
+      androidVoiceStart(t('android.inVoice'));
       this.syncAwake();
       // Not awaited: voice works with the browser's filter until the model is ready
       this.syncDenoise();

@@ -2096,7 +2096,9 @@ export const en = {
   'updateError.github': 'GitHub answered {status}',
   'updateError.site': 'The site answered {status}',
   'identity.saveDialog': 'Save identity backup',
-  'identity.fileType': 'PKCS#12 certificate'
+  'identity.fileType': 'PKCS#12 certificate',
+  // android
+  'android.leave': 'Leave'
 };
 
 export type Key = keyof typeof en;

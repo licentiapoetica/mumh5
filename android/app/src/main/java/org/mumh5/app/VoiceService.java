@@ -25,6 +25,8 @@ public class VoiceService extends Service {
     private String text = "In voice";
     private boolean muted = false;
     private boolean deafened = false;
+    // The buttons in the page's language, sent with each update; English until the first one
+    private String muteLabel = "Mute", unmuteLabel = "Unmute", deafenLabel = "Deafen", undeafenLabel = "Undeafen", leaveLabel = "Leave";
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
@@ -50,6 +52,14 @@ public class VoiceService extends Service {
         return START_NOT_STICKY;
     }
 
+    void labels(String mute, String unmute, String deafen, String undeafen, String leave) {
+        if (mute != null) muteLabel = mute;
+        if (unmute != null) unmuteLabel = unmute;
+        if (deafen != null) deafenLabel = deafen;
+        if (undeafen != null) undeafenLabel = undeafen;
+        if (leave != null) leaveLabel = leave;
+    }
+
     void update(String newText, boolean newMuted, boolean newDeafened) {
         text = newText;
         muted = newMuted;
@@ -72,9 +82,9 @@ public class VoiceService extends Service {
             .setContentText(text)
             .setContentIntent(tap)
             .setOngoing(true)
-            .addAction(button(muted ? "Unmute" : "Mute", ACTION_MUTE, 1))
-            .addAction(button(deafened ? "Undeafen" : "Deafen", ACTION_DEAFEN, 2))
-            .addAction(button("Leave", ACTION_LEAVE, 3))
+            .addAction(button(muted ? unmuteLabel : muteLabel, ACTION_MUTE, 1))
+            .addAction(button(deafened ? undeafenLabel : deafenLabel, ACTION_DEAFEN, 2))
+            .addAction(button(leaveLabel, ACTION_LEAVE, 3))
             .build();
     }
 

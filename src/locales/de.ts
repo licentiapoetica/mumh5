@@ -2098,5 +2098,7 @@ export const de: Partial<Record<Key, string>> = {
   'updateError.github': 'GitHub antwortete mit {status}',
   'updateError.site': 'Die Seite antwortete mit {status}',
   'identity.saveDialog': 'Identitätssicherung speichern',
-  'identity.fileType': 'PKCS#12-Zertifikat'
+  'identity.fileType': 'PKCS#12-Zertifikat',
+  // android
+  'android.leave': 'Verlassen'
 };

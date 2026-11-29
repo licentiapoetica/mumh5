@@ -21,7 +21,9 @@ export function startAndroidControls(): void {
     androidVoiceUpdate({
       text: self ? `${s.channel(self.channelId)?.name ?? t('android.inVoice')} - ${s.server?.label ?? ''}` : t('android.inVoice'),
       muted: self ? self.selfMute : sessions.mute,
-      deafened: self ? self.selfDeaf : sessions.deaf
+      deafened: self ? self.selfDeaf : sessions.deaf,
+      mute: t('userBar.mute'), unmute: t('userBar.unmute'), deafen: t('userBar.deafen'), undeafen: t('userBar.undeafen'),
+      leave: t('android.leave')
     });
   };
   androidVoiceOnStarted(push);
