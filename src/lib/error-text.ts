@@ -39,12 +39,26 @@ const reasons: Record<string, () => string> = {
   'Rejected': () => t('reason.rejected'),
   'The connection is closed': () => t('reason.closed'),
   'Could not reach the proxy.': () => t('reason.noProxy'),
-  // The TLS connection (electron/tls-transport.ts) and the web proxy (server/proxy.ts)
+  // The TLS connection (electron/tls-transport.ts)
   'Connection closed': () => t('reason.connectionClosed'),
-  'Connection too slow': () => t('reason.slow'),
-  'Expected a connection request': () => t('reason.expected'),
-  'Invalid connection request': () => t('reason.invalidRequest'),
+  // The web gateway (crates/web, crates/core/src/transport.rs)
+  'Mumble server closed the TLS connection': () => t('reason.connectionClosed'),
+  'Expected connection handshake': () => t('reason.expected'),
+  'Invalid host': () => t('reason.invalidRequest'),
+  'Invalid port': () => t('reason.invalidRequest'),
+  'Invalid server address': () => t('reason.invalidRequest'),
+  'Handshake too large': () => t('reason.tooLarge'),
+  'Frame too large': () => t('reason.tooLarge'),
+  'Request too large': () => t('reason.tooLarge'),
+  'Server is not permitted by this gateway': () => t('reason.notPermitted'),
+  'Server has no addresses': () => t('reason.noAddress'),
+  'Private server address is not permitted': () => t('reason.private'),
   'This proxy does not connect to private addresses': () => t('reason.private'),
+  'Identity service busy; try again': () => t('web.busy'),
+  'Cannot open PKCS#12 backup: check the password': () => t('reason.badP12'),
+  'Backup contains no certificate': () => t('reason.noKey'),
+  'Backup contains no private key': () => t('reason.noKey'),
+  'Certificate and key do not match': () => t('reason.keyMismatch'),
   // Identities
   'Could not open the file. Wrong password, or not a PKCS#12 certificate.': () => t('reason.badP12'),
   'The file does not contain both a certificate and its private key.': () => t('reason.noKey'),
@@ -63,6 +77,7 @@ const reasons: Record<string, () => string> = {
   'The mumpeer allocation is unavailable': () => t('peer.allocation'),
   'The mumpeer link is unavailable': () => t('peer.link'),
   'Mumpeer is unavailable on this proxy': () => t('peer.proxy'),
+  'Too many mumpeer requests at once': () => t('peer.busy'),
   'Invalid mumpeer connection': () => t('peer.invalid'),
   'That mumpeer connection is already open': () => t('peer.open'),
   'Too many mumpeer connections': () => t('peer.many'),
@@ -79,7 +94,7 @@ const reasons: Record<string, () => string> = {
 
 // Reasons with a value in them
 const patterns: [RegExp, (a: string, b: string) => string][] = [
-  [/^This proxy does not allow connecting to (.*)$/, target => t('reason.notAllowed', { target })],
+  [/^(?:Reading|Writing) Mumble TLS stream: (.*)$/, error => t('reason.serverLost', { error })],
   [/^Connection closed \(code (\d+), unclean\)$/, code => t('reason.closedUnclean', { code })],
   [/^Connection closed \(code (\d+)\)$/, code => t('reason.closedCode', { code })],
   [/^Could not reach the proxy \(code (\d+)\)$/, code => t('reason.noProxyCode', { code })],
