@@ -2029,8 +2029,25 @@ try {
     const rolesGone = await aclSaved(0, a => !a.groups.some(g => g.name === roleGroup.name), 'role deleted');
     assert.ok(!rolesGone.acls.some(r => r.group === `#${roleKey}`));
     await page.locator('.sidebar .user', { hasText: 'carol' }).getByLabel('Moderator').waitFor({ state: 'detached' });
-    carol.disconnect();
     console.log('ok: roles with a permission, icon, member and access key');
+    // Removing a registration takes a second click and applies without Save
+    const leaving = await openRoles();
+    // The Roles tab has a section tab of the same name
+    await leaving.locator('.top').getByRole('tab', { name: 'Members' }).click();
+    const memberRow = leaving.getByRole('list', { name: 'Members' }).getByRole('button', { name: /^carol/ });
+    await memberRow.click();
+    await leaving.getByRole('button', { name: 'Remove registration...' }).click();
+    await leaving.getByRole('button', { name: 'Keep', exact: true }).click();
+    assert.equal(carol.self?.userId, carolId, 'nothing removed yet');
+    await leaving.getByRole('button', { name: 'Remove registration...' }).click();
+    await leaving.getByRole('button', { name: 'Remove', exact: true }).click();
+    await memberRow.waitFor({ state: 'detached' });
+    await within((async () => { while (carol.self?.userId != null) await page.waitForTimeout(50); })(), 'carol unregistered');
+    await leaving.getByRole('list', { name: 'Online guests' }).getByText('carol').waitFor();
+    await leaving.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await page.getByText('carol is no longer registered on this server').waitFor();
+    carol.disconnect();
+    console.log('ok: registration removed from roles and members');
 
     // Drag the channel into Games, and bob into Lobby
     await page.locator('.channel .name', { hasText: 'Team Room' }).dragTo(page.locator('.channel .name', { hasText: 'Games' }));

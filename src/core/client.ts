@@ -106,6 +106,8 @@ export interface Denial {
   name: string;
 }
 
+const NO_USER_ID = 0xffffffff;
+
 // ACL permission bits, as used in PermissionDenied.permission
 export const PERMISSIONS: Record<number, string> = {
   0x1: 'Write ACL', 0x2: 'Traverse', 0x4: 'Enter', 0x8: 'Speak', 0x10: 'Mute/Deafen', 0x20: 'Move',
@@ -547,6 +549,13 @@ export class MumbleClient extends Emitter<ClientEvents> {
     this.send('UserList', {});
   }
 
+  // Deletes a registration: a UserList entry without a name (needs Register on root). Murmur also
+  // drops the id from every group and rule, and hands it to the next person who registers.
+  removeRegistration(id: number): void {
+    this.registeredNames.delete(id);
+    this.send('UserList', { users: [{ user_id: id }] });
+  }
+
   // Connection details of a user; the server decides how much we may see
   requestUserStats(session: number, statsOnly = false): void {
     this.send('UserStats', { session, stats_only: statsOnly });
@@ -861,12 +870,18 @@ export class MumbleClient extends Emitter<ClientEvents> {
     // A new hash without text means the text changed and must be fetched (RequestBlob)
     if (msg.comment_hash != null && msg.comment == null) user.comment = '';
     if (msg.texture_hash != null && msg.texture == null) user.texture = null;
+    const registeredAs = user.userId;
     const changed: string[] = [];
     for (const [src, dst] of fields) {
       if (msg[src] != null) {
         (user as any)[dst] = msg[src];
         changed.push(dst);
       }
+    }
+    // Someone connected whose registration was removed arrives as -1 in an unsigned field
+    if (msg.user_id === NO_USER_ID) {
+      if (registeredAs != null) this.registeredNames.delete(registeredAs);
+      user.userId = null;
     }
     // An emptied comment comes without a hash; the old one would mean text is still to fetch
     if (msg.comment === '' && msg.comment_hash == null) user.commentHash = null;

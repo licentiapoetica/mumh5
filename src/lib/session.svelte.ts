@@ -790,6 +790,13 @@ export class Session {
         } else if (changed.includes('userId') && user.userId != null) {
           const who = user.session === self.session ? 'You are' : `${escapeHtml(store.displayName(user))} is`;
           this.system(this.view, `${who} now registered on this server`);
+          // The id may have belonged to someone removed elsewhere
+          this.refreshAdmins();
+        } else if (changed.includes('userId')) {
+          const who = user.session === self.session ? 'You are' : `${escapeHtml(store.displayName(user))} is`;
+          this.system(this.view, `${who} no longer registered on this server`);
+          // Removed from any client: the published roles and admins may still list the old id
+          this.refreshAdmins();
         } else if (changed.includes('channelId')) {
           if (user.session === self.session) {
             // Follow our own channel moves in the chat view (also from a DM when we asked to join)
@@ -1085,6 +1092,14 @@ export class Session {
 
   register(session: number): void {
     this.client?.register(session);
+  }
+
+  // The server confirms nothing, so ask for the list again
+  removeRegistration(id: number): void {
+    this.client?.removeRegistration(id);
+    this.client?.queryUserList();
+    // Takes the id out of the published roles and admins before someone else is given it
+    this.refreshAdmins();
   }
 
   // Servers without HTML remove the marker the chosen name travels in
