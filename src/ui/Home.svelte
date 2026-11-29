@@ -18,17 +18,17 @@
 
   function line(s: SavedServer): string {
     const state = stateOf(s.id);
-    if (state === 'connecting') return 'Connecting...';
-    if (sessions.byServer(s.id)?.reconnectDelay != null) return 'Waiting to reconnect...';
+    if (state === 'connecting') return t('userBar.connecting');
+    if (sessions.byServer(s.id)?.reconnectDelay != null) return t('home.waiting');
     const people = peopleOn(s.id);
     if (people) {
-      const count = `${people.users}${people.maxUsers ? ` of ${people.maxUsers}` : ''} online`;
+      const count = people.maxUsers ? t('home.onlineOf', { n: people.users, total: people.maxUsers }) : t('home.online', { n: people.users });
       const ms = serverStatus.counts[s.id]?.ping;
-      const ping = state === 'connected' ? 'connected' : ms != null ? (ms < 1 ? 'under 1 ms' : `${ms} ms`) : '';
+      const ping = state === 'connected' ? t('home.connected') : ms != null ? (ms < 1 ? t('home.underMs') : `${ms} ms`) : '';
       return ping ? `${count}, ${ping}` : count;
     }
-    if (!(s.id in serverStatus.counts)) return 'Checking...';
-    return isWeb ? 'No count from this site' : 'No answer';
+    if (!(s.id in serverStatus.counts)) return t('about.checking');
+    return isWeb ? t('home.noCount') : t('home.noAnswer');
   }
 
   const d = $derived(session.disconnectInfo);

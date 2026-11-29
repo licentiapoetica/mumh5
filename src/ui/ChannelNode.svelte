@@ -12,7 +12,7 @@
   import { store } from '../lib/settings.svelte.ts';
   import { studio } from '../lib/theme-studio.svelte.ts';
   import { drag } from '../lib/drag.svelte.ts';
-  import { selectUser, SELECT_HINT } from '../lib/user-selection.svelte.ts';
+  import { selectUser, selectHint } from '../lib/user-selection.svelte.ts';
   import { sounds } from '../lib/audio/sounds.svelte.ts';
   import { renderIncoming } from '../lib/html.ts';
   import { share } from '../lib/share.svelte.ts';
@@ -21,6 +21,7 @@
   import { stripMark } from '../core/text-signal.ts';
   import { stripProfileMarks } from '../core/banner.ts';
   import { planMove } from '../core/channel-order.ts';
+  import { t, tn } from '../lib/i18n.svelte.ts';
 
   let { channel, depth = 0, last = true, onnavigate }: { channel: Channel; depth?: number; last?: boolean; onnavigate: () => void } = $props();
 
@@ -243,7 +244,7 @@
     <!-- Root is always open, so it has a node like a root commit instead of a caret -->
     {#if channel.id !== 0 && (children.length || users.length)}
       <button class="caret" class:collapsed={!expanded} onclick={() => session.toggleExpanded(channel.id)}
-        aria-label={expanded ? 'Collapse' : 'Expand'} aria-expanded={expanded}>
+        aria-label={expanded ? t('tree.collapse') : t('tree.expand')} aria-expanded={expanded}>
         <svg width="10" height="10" viewBox="0 0 10 10"><path d="M2 3l3 4 3-4" fill="none" stroke="currentColor" stroke-width="1.6" /></svg>
       </button>
     {:else if channel.id !== 0}
@@ -252,25 +253,25 @@
       <span class="root-mark"><Icon name="root" size={15} /></span>
     {/if}
     <!-- The name is what people grab; a drag cannot start from a button inside a draggable element -->
-    <button class="name" class:text={isText} title={isText ? 'Text channel: click to open' : channel.canEnter ? 'Double-click to join' : 'Locked. Double-click to enter the password'} {...channelClicks}
+    <button class="name" class:text={isText} title={isText ? t('tree.textHint') : channel.canEnter ? t('tree.joinHint') : t('tree.lockedHint')} {...channelClicks}
       draggable={channel.id !== 0}
       ondragstart={e => { clearTimeout(hoverTimer); preview = null; drag.item = { kind: 'channel', id: channel.id }; e.dataTransfer?.setData('text/plain', channel.name); }}
       ondragend={() => { drag.item = null; setZone(null); }}>
       {#if isText}<Icon name="hash" size={14} />{:else if !channel.canEnter}<Icon name="lock" size={14} />{/if}
-      <span class="label">{channel.name || 'Root'}</span>
-      {#if !expanded && total > 0}<span class="count" title="{total} {total === 1 ? 'person' : 'people'} inside">{total}</span>{/if}
+      <span class="label">{channel.name || t('userBar.root')}</span>
+      {#if !expanded && total > 0}<span class="count" title={tn('tree.inside', total)}>{total}</span>{/if}
       {#if unread}<span class="badge">{unread}</span>{/if}
     </button>
     {#if hasDescription}
-      <button class="desc" title="Show description" aria-label="Show description of {channel.name || 'Root'}"
+      <button class="desc" title={t('tree.showDescription')} aria-label={t('tree.showDescriptionOf', { name: channel.name || t('userBar.root') })}
         onclick={e => showDescriptionAt(e.clientX, e.clientY)}><span></span></button>
     {/if}
   </div>
   {#if preview}
     <div class="desc-pop" role="tooltip" use:portal bind:this={popEl} style:left="{preview.x}px" style:top="{preview.y}px"
       onmouseenter={() => clearTimeout(hoverTimer)} onmouseleave={leaveRow}>
-      <strong>{channel.name || 'Root'}</strong>
-      {#if descriptionHtml}<div class="html">{@html descriptionHtml}</div>{:else}<p>Loading description...</p>{/if}
+      <strong>{channel.name || t('userBar.root')}</strong>
+      {#if descriptionHtml}<div class="html">{@html descriptionHtml}</div>{:else}<p>{t('channel.loadingDescription')}</p>{/if}
     </div>
   {/if}
 
@@ -291,7 +292,7 @@
             draggable="true"
             use:selectUser={{ id: u.session, onselect: () => clearTimeout(timer) }}
             aria-pressed={session.selectedUsers.includes(u.session)}
-            title={isSelf ? `You. ${SELECT_HINT}` : `${store.displayName(u)}. Double-click to message, ${SELECT_HINT.toLowerCase()}`} {...clicks}
+            title={isSelf ? `${t('message.you')}. ${selectHint()}` : `${store.displayName(u)}. ${t('members.hint', { hint: selectHint() })}`} {...clicks}
             oncontextmenu={e => menu.show(e, userMenu(u))}>
             {#if lines}<span class="branch person" class:end={lastRow} class:marked={mark && store.settings.avatars !== 'spheres'}></span>{/if}
             <UserSelectMark id={u.session} />
@@ -303,24 +304,24 @@
               <Avatar name={store.displayName(u)} size={22} speaking={voice.talking[u.session] || (isSelf && voice.transmitting)} src={session.avatar(u.session)} />
             {/if}
             <span class="label" class:talking={studio.colorsTalkingName && (voice.talking[u.session] || (isSelf && voice.transmitting))} style:color={studio.colorsTalkingName && (voice.talking[u.session] || (isSelf && voice.transmitting)) ? undefined : session.roleColor(u)}>{store.displayName(u)}</span>
-            <RoleBadges user={u} />{#if !session.isAdmin(u) && u.userId != null && !session.rolesFor(u).length}<span class="reg" title="Registered">R</span>{/if}
+            <RoleBadges user={u} />{#if !session.isAdmin(u) && u.userId != null && !session.rolesFor(u).length}<span class="reg" title={t('audience.auth')}>R</span>{/if}
             {#if session.sharing[u.session]}
               {@const kind = session.sharing[u.session]}
               {#if isSelf}
-                <span class="state sharing" title="You are sharing your {kind}"><Icon name={kind} size={14} /></span>
+                <span class="state sharing" title={kind === 'camera' ? t('profile.yourCamera') : t('profile.yourScreen')}><Icon name={kind} size={14} /></span>
               {:else if kind === 'screen' && !share.screenSupported(sessions.active)}
-                <span class="state sharing" title="Screen sharing is off"><Icon name={kind} size={14} /></span>
+                <span class="state sharing" title={t('tree.sharingOff')}><Icon name={kind} size={14} /></span>
               {:else}
                 <!-- A button cannot sit inside the row's button -->
-                <span class="state sharing" role="button" tabindex="0" title="Sharing their {kind}. Click to watch" aria-label="Watch the {kind} of {store.displayName(u)}"
+                <span class="state sharing" role="button" tabindex="0" title={kind === 'camera' ? t('stage.sharingCamera') : t('stage.sharingScreen')} aria-label={kind === 'camera' ? t('stage.watchCameraOf', { name: store.displayName(u) }) : t('stage.watchScreenOf', { name: store.displayName(u) })}
                   onclick={e => { e.stopPropagation(); clearTimeout(timer); share.watch(sessions.active, u.session); }}
                   ondblclick={e => e.stopPropagation()}
                   onkeydown={e => { if (e.key === 'Enter') { e.stopPropagation(); share.watch(sessions.active, u.session); } }}><Icon name={kind} size={14} /></span>
               {/if}
             {/if}
-            {#if u.comment ? stripProfileMarks(u.comment) : u.commentHash}<span class="state slot" title="Has a description"><Icon name="message" size={12} /></span>{/if}
-            {#if u.prioritySpeaker}<span class="state" title="Priority speaker"><Icon name="channel" size={14} /></span>{/if}
-            {#if u.recording}<span class="rec" title="Recording">REC</span>{/if}
+            {#if u.comment ? stripProfileMarks(u.comment) : u.commentHash}<span class="state slot" title={t('tree.hasDescription')}><Icon name="message" size={12} /></span>{/if}
+            {#if u.prioritySpeaker}<span class="state" title={t('profile.priority')}><Icon name="channel" size={14} /></span>{/if}
+            {#if u.recording}<span class="rec" title={t('profile.recording')}>REC</span>{/if}
           </button>
           {#if lines && !lastRow}<span class="trunk person"></span>{/if}
         </li>
