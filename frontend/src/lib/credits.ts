@@ -1,0 +1,21 @@
+import { t } from './i18n.svelte.ts';
+// Things mumh5 ships or builds on, shown in Settings > About.
+// Keep in step with THIRD_PARTY_NOTICES.md, which holds the full license texts.
+export interface Credit { name: string; what: string; license: string; url: string }
+
+export const credits: Credit[] = [
+  { name: 'Mumble', get what() { return t('credits.mumble'); }, license: 'BSD-3-Clause', url: 'https://github.com/mumble-voip/mumble' },
+  { name: 'DeepFilterNet', get what() { return t('credits.deepfilter'); }, license: 'MIT or Apache-2.0', url: 'https://github.com/Rikorose/DeepFilterNet' },
+  { name: 'Opus and libopus', get what() { return t('credits.opus'); }, license: 'BSD-3-Clause, MIT', url: 'https://opus-codec.org' },
+  { name: 'Inter', get what() { return t('credits.inter'); }, license: 'SIL OFL 1.1', url: 'https://rsms.me/inter/' },
+  { name: 'Chatterbox Turbo', get what() { return t('credits.chatterbox'); }, get license() { return t('credits.seePack'); }, url: 'https://github.com/resemble-ai/chatterbox' },
+  { name: 'PDF.js', get what() { return t('credits.pdfjs'); }, license: 'Apache-2.0', url: 'https://github.com/mozilla/pdf.js' },
+  { name: 'highlight.js', get what() { return t('credits.highlight'); }, license: 'BSD-3-Clause', url: 'https://highlightjs.org' },
+  { name: 'DOMPurify', get what() { return t('credits.dompurify'); }, license: 'MPL-2.0 or Apache-2.0', url: 'https://github.com/cure53/DOMPurify' },
+  { name: 'protobufjs', get what() { return t('credits.protobuf'); }, license: 'BSD-3-Clause', url: 'https://github.com/protobufjs/protobuf.js' },
+  { name: 'fflate', get what() { return t('credits.fflate'); }, license: 'MIT', url: 'https://github.com/101arrowz/fflate' },
+  { name: 'unicode-emoji-json', get what() { return t('credits.emoji'); }, license: 'MIT', url: 'https://github.com/muan/unicode-emoji-json' },
+  // The catalogs are shared with main, where the desktop shell is Electron; the text is the same
+  { name: 'Tauri', get what() { return t('credits.electron'); }, license: 'MIT', url: 'https://tauri.app' },
+  { name: 'Svelte and Bun', get what() { return t('credits.svelte'); }, license: 'MIT', url: 'https://svelte.dev' }
+];
