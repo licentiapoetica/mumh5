@@ -19,7 +19,9 @@ const proxy = Bun.serve({
     const headers = new Headers(req.headers);
     headers.set('host', upstream.host);
     headers.delete('origin');
-    return fetch(target, { method: req.method, headers, body: req.body, redirect: 'manual' });
+    // decompress: false passes a precompressed (.br, .gz) answer on as it came, as nginx does; Bun's
+    // default unpacks it but keeps Content-Encoding, which the browser then cannot read
+    return fetch(target, { method: req.method, headers, body: req.body, redirect: 'manual', decompress: false });
   }
 });
 
