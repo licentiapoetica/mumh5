@@ -1,7 +1,7 @@
 import type { User } from '../core/client.ts';
 import {
   MUMCORD_HELLO, MUMCORD_PEER, PAIR_SIGNAL, PEER_HELLO,
-  decodeBot, decodePair, encodePair, requestId, requestPair, sameRelayHost,
+  decodeBot, decodePair, encodePair, pairUses, requestId, requestPair, sameRelayHost,
   type BotMessage, type PairMessage, type PairUse, type RelayAnnouncement
 } from '../core/mumpeer-signal.ts';
 import type { RelayTransport } from '../core/transport.ts';
@@ -57,9 +57,13 @@ export class MumpeerSession {
 
   constructor(session: Session) { this.session = session; }
 
+  private get uses(): Record<PairUse, boolean> {
+    return pairUses(store.settings.screenShareRoute, store.settings.fileLink);
+  }
+
   get enabled(): boolean {
-    const route = store.settings.screenShareRoute;
-    return !!this.transport && (route === 'automatic' || route === 'fallback' || route === 'relay-only' || store.settings.fileLink !== 'off');
+    const uses = this.uses;
+    return !!this.transport && (uses.scr || uses.file);
   }
 
   private get key(): string | null {
@@ -94,6 +98,7 @@ export class MumpeerSession {
   private statusFor(use: PairUse): string {
     if (!this.transport) return 'Not available on this connection';
     if (!this.enabled) return 'Discovery is off';
+    if (!this.uses[use]) return use === 'scr' ? 'Not used for screen sharing' : 'Not used for files';
     const eligible = this.eligible;
     if (eligible.filter(bot => !bot.departed).length > 1) return 'Multiple relay bots announced';
     if (this.changed) return 'The relay identity changed';
@@ -114,7 +119,8 @@ export class MumpeerSession {
   private availableFor(use: PairUse): Announcer | null {
     const bot = this.candidate;
     const key = this.key;
-    if (!this.enabled || !key || !bot || store.mumpeerPins[key] !== pin(bot) || bot.message.state !== 'up') return null;
+    // Discovery may be on for the other use only
+    if (!this.enabled || !this.uses[use] || !key || !bot || store.mumpeerPins[key] !== pin(bot) || bot.message.state !== 'up') return null;
     return (use === 'scr' ? bot.message.screen : bot.message.files) ? bot : null;
   }
 
@@ -328,7 +334,7 @@ export class MumpeerSession {
   }
 
   private send(peer: number, msg: PairMessage): void {
-    this.session.client?.sendPluginData([peer], PAIR_SIGNAL, encodePair(msg));
+    this.session.client?.sendPluginData([peer], PAIR_SIGNAL, encodePair(msg), true);
   }
 
   private prepare(pair: Pair): void {
@@ -362,7 +368,7 @@ export class MumpeerSession {
     const pending = pair.request;
     if (msg.t === 'ack' && pair.low && pending?.phase === 'prepared' && pending.share === msg.share && pending.rid === msg.rid) {
       pending.phase = 'requested';
-      this.session.client?.sendPluginData([pair.bot.sender], MUMCORD_PEER, requestPair(peer, pending.rid, pair.use));
+      this.session.client?.sendPluginData([pair.bot.sender], MUMCORD_PEER, requestPair(peer, pending.rid, pair.use), true);
     }
   }
 
