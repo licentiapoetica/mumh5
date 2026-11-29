@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
   import Icon from './Icon.svelte';
+  import { t } from '../lib/i18n.svelte.ts';
 
   // height: a fixed size for dialogs whose content changes (sections, tabs), so it does not jump
   // body: the scrolling element, for dialogs that move between sections
@@ -43,7 +44,7 @@
       <h2>{title}</h2>
       <span class="head-tools">
         {@render actions?.()}
-        <button class="icon-btn" onclick={onclose} aria-label="Close"><Icon name="x" /></button>
+        <button class="icon-btn" onclick={onclose} aria-label={t('common.close')}><Icon name="x" /></button>
       </span>
     </header>
     <div class="body" bind:this={body}>{@render children()}</div>
