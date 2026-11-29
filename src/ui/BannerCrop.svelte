@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
   import { MAX_BANNER_ZOOM, bannerSourceRect, type BannerCrop } from '../lib/images.ts';
+  import { t } from '../lib/i18n.svelte.ts';
 
   // Drag the picture into the 5:1 frame and zoom it; what the frame shows is what gets sent
   let { blob, crop: initial, busy = false, onsave, oncancel, onerror }:
@@ -73,9 +74,9 @@
 </script>
 
 <div class="frame" class:moving={!!drag} bind:this={frame} bind:clientWidth={frameW} role="slider" tabindex="0"
-  aria-label="Banner picture position. Drag or use the arrow keys to move it, the wheel or plus and minus to zoom."
+  aria-label={t('banner.position')}
   aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(crop.x * 100)}
-  aria-valuetext="{Math.round(crop.x * 100)}% across, {Math.round(crop.y * 100)}% down, zoom {crop.zoom.toFixed(1)}"
+  aria-valuetext={t('banner.value', { x: Math.round(crop.x * 100), y: Math.round(crop.y * 100), zoom: crop.zoom.toFixed(1) })}
   onpointerdown={down} onpointermove={move} onpointerup={up} onpointercancel={up} onkeydown={key}>
   <img src={url} alt="" draggable="false"
     onload={e => { const img = e.currentTarget as HTMLImageElement; natural = { w: img.naturalWidth, h: img.naturalHeight }; }} {onerror}
@@ -84,11 +85,11 @@
 </div>
 <div class="row">
   <label class="zoom">
-    <span>Zoom</span>
+    <span>{t('zoom.zoom')}</span>
     <input type="range" min="1" max={MAX_BANNER_ZOOM} step="0.01" value={crop.zoom} disabled={!natural} oninput={e => setZoom(+e.currentTarget.value)} />
   </label>
-  <button class="btn" disabled={busy} onclick={oncancel}>Cancel</button>
-  <button class="btn primary" disabled={busy || !natural} onclick={() => onsave({ ...crop })}>{busy ? 'Preparing...' : 'Use this part'}</button>
+  <button class="btn" disabled={busy} onclick={oncancel}>{t('common.cancel')}</button>
+  <button class="btn primary" disabled={busy || !natural} onclick={() => onsave({ ...crop })}>{busy ? t('common.preparing') : t('banner.use')}</button>
 </div>
 
 <style>

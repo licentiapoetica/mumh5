@@ -6,6 +6,7 @@ import {
   sanitizeTheme, themeFile, themeFileName, uniqueThemeName, type ColorKey, type CustomTheme, type CustomThemeId, type OrbLook,
   type OrbState, type ThemeColors, type ThemeIndicator
 } from './custom-themes.ts';
+import { t } from './i18n.svelte.ts';
 
 const KEY = 'mumh5.customThemes';
 // Changes to the built-in schemes, one per scheme; the scheme keeps its name and place
@@ -161,7 +162,7 @@ class ThemeStudio {
     const colors = this.colorsOf(store.settings.theme);
     this.open({
       id: newId(),
-      name: uniqueThemeName('My theme', this.names()),
+      name: uniqueThemeName(t('creator.myTheme'), this.names()),
       colors,
       font: active?.font ?? 'inter',
       chatSize: active?.chatSize ?? CHAT_SIZE.normal,
@@ -307,8 +308,8 @@ class ThemeStudio {
   discard() {
     if (!this.dirty) { this.close(); return; }
     this.question = {
-      title: 'Discard changes?', label: '', confirm: 'Discard', danger: true, input: 'none',
-      text: 'Your changes to this theme are not saved.',
+      title: t('creator.discardTitle'), label: '', confirm: t('common.discard'), danger: true, input: 'none',
+      text: t('creator.discardText'),
       onsubmit: () => this.close()
     };
   }
@@ -325,7 +326,7 @@ class ThemeStudio {
   /** Adds a shared theme and shows it; false when the file is not a theme. */
   async importFile(file: File): Promise<boolean> {
     if (file.size > THEME_FILE_MAX) return false;
-    const theme = parseThemeFile(await file.text(), newId());
+    const theme = parseThemeFile(await file.text(), newId(), t('creator.importedName'));
     if (!theme) return false;
     theme.name = uniqueThemeName(theme.name, this.names());
     this.list = [...this.list, theme];

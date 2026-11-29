@@ -8,8 +8,9 @@
   import { userMenu, openProfile, voiceMark } from '../lib/actions.ts';
   import { voice } from '../lib/audio/voice.svelte.ts';
   import { store } from '../lib/settings.svelte.ts';
-  import { selectUser, SELECT_HINT } from '../lib/user-selection.svelte.ts';
+  import { selectUser, selectHint, selectHintMid } from '../lib/user-selection.svelte.ts';
   import UserSelection from './UserSelection.svelte';
+  import { t } from '../lib/i18n.svelte.ts';
 
   let { onnavigate }: { onnavigate: () => void } = $props();
 
@@ -17,8 +18,8 @@
   const elsewhere = $derived(session.allUsers().filter(u => u.channelId !== session.self?.channelId));
 </script>
 
-<aside class="members" aria-label="Members" data-user-list="members">
-  {#snippet group(title: string, users: typeof here)}
+<aside class="members" aria-label={t('roles.members')} data-user-list="members">
+  {#snippet group(title: string, users: typeof here, elsewhereGroup: boolean)}
     {#if users.length}
       <h3>{title} ({users.length})</h3>
       <ul>
@@ -27,14 +28,14 @@
           {@const mark = voiceMark(u)}
           <li>
             <button data-menu-row use:selectUser={{ id: u.session }} draggable="true" aria-pressed={session.selectedUsers.includes(u.session)}
-              onclick={e => openProfile(u.session, e.currentTarget)} title={isSelf ? `You. ${SELECT_HINT}` : `${store.displayName(u)}. Double-click to message, ${SELECT_HINT.toLowerCase()}`}
+              onclick={e => openProfile(u.session, e.currentTarget)} title={isSelf ? `${t('message.you')}. ${selectHint()}` : `${store.displayName(u)}. ${t('members.hint', { hint: selectHintMid() })}`}
               ondblclick={() => { if (!isSelf) { session.selectView(`dm:${u.session}`); onnavigate(); } }}
               oncontextmenu={e => menu.show(e, userMenu(u))}>
               <UserSelectMark id={u.session} />
               <Avatar name={store.displayName(u)} size={32} speaking={voice.talking[u.session] || (isSelf && voice.transmitting)} src={session.avatar(u.session)} keep />
               <span class="who">
                 <span class="name" style:color={session.roleColor(u)}>{store.displayName(u)}</span>
-                <span class="sub">{session.roleLabel(u)}{title !== 'In channel' ? ` in ${session.channel(u.channelId)?.name || 'Root'}` : ''}</span>
+                <span class="sub">{elsewhereGroup ? t('members.roleIn', { role: session.roleLabel(u), channel: session.channel(u.channelId)?.name || t('userBar.root') }) : session.roleLabel(u)}</span>
               </span>
               <RoleBadges user={u} />
               {#if mark}<span class="state" title={mark.title}><Icon name={mark.icon} size={14} /></span>{/if}
@@ -44,8 +45,8 @@
       </ul>
     {/if}
   {/snippet}
-  {@render group('In channel', here)}
-  {@render group('Elsewhere', elsewhere)}
+  {@render group(t('profile.inChannel'), here, false)}
+  {@render group(t('members.elsewhere'), elsewhere, true)}
   <UserSelection list="members" />
 </aside>
 

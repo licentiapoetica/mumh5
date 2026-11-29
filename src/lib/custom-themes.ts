@@ -219,7 +219,7 @@ function sanitizeOrb(raw: unknown, fallback: OrbLook, canHide: boolean): OrbLook
 }
 
 /** A theme from storage or a file, or null. Missing shades are filled in from its main colors. */
-export function sanitizeTheme(raw: unknown, id: CustomThemeId): CustomTheme | null {
+export function sanitizeTheme(raw: unknown, id: CustomThemeId, fallbackName = 'Imported theme'): CustomTheme | null {
   if (!raw || typeof raw !== 'object') return null;
   const r = raw as Record<string, unknown>;
   const given = (r.colors && typeof r.colors === 'object' ? r.colors : {}) as Record<string, unknown>;
@@ -238,7 +238,7 @@ export function sanitizeTheme(raw: unknown, id: CustomThemeId): CustomTheme | nu
   const plain = defaultIndicator(colors.accent);
   return {
     id,
-    name: cleanName(r.name) || 'Imported theme',
+    name: cleanName(r.name) || fallbackName,
     colors,
     font: THEME_FONTS.find(f => f.id === r.font)?.id ?? 'inter',
     chatSize: Number.isFinite(size) ? Math.min(CHAT_SIZE.max, Math.max(CHAT_SIZE.min, Math.round(size))) : CHAT_SIZE.normal,
@@ -255,11 +255,11 @@ export function themeFile(t: CustomTheme): string {
   return JSON.stringify({ mumh5Theme: 1, name: t.name, font: t.font, chatSize: t.chatSize, waveStrength: t.waveStrength, colors: t.colors, indicator: t.indicator }, null, 2) + '\n';
 }
 
-export function parseThemeFile(text: string, id: CustomThemeId): CustomTheme | null {
+export function parseThemeFile(text: string, id: CustomThemeId, fallbackName?: string): CustomTheme | null {
   if (text.length > THEME_FILE_MAX) return null;
   try {
     const raw = JSON.parse(text);
-    return raw?.mumh5Theme === 1 ? sanitizeTheme(raw, id) : null;
+    return raw?.mumh5Theme === 1 ? sanitizeTheme(raw, id, fallbackName) : null;
   } catch {
     return null;
   }

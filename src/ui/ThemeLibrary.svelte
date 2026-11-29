@@ -5,21 +5,22 @@
   import { themeWindow } from '../lib/theme-window.svelte.ts';
   import { themeVars, type CustomTheme } from '../lib/custom-themes.ts';
   import { ui } from '../lib/ui.svelte.ts';
+  import { t } from '../lib/i18n.svelte.ts';
 
   let picker = $state<HTMLInputElement>();
 
   const openCreator = (e: MouseEvent, start: () => void) => themeWindow.openFrom(e.currentTarget as HTMLElement, start);
 
-  function use(t: CustomTheme) {
-    store.settings.theme = t.id;
+  function use(theme: CustomTheme) {
+    store.settings.theme = theme.id;
     store.saveSettings();
   }
 
-  function askRemove(t: CustomTheme) {
+  function askRemove(theme: CustomTheme) {
     ui.prompt = {
-      title: `Delete ${t.name}?`, label: '', confirm: 'Delete', danger: true, input: 'none',
-      text: 'This removes the theme from this device.',
-      onsubmit: () => studio.remove(t.id)
+      title: t('common.deleteQuestion', { name: theme.name }), label: '', confirm: t('common.delete'), danger: true, input: 'none',
+      text: t('library.removeText'),
+      onsubmit: () => studio.remove(theme.id)
     };
   }
 
@@ -28,8 +29,8 @@
     if (picker) picker.value = '';
     if (!file || await studio.importFile(file)) return;
     ui.prompt = {
-      title: 'Could not import', label: '', confirm: 'OK', input: 'none',
-      text: 'This file is not a mumh5 theme.',
+      title: t('library.importFailed'), label: '', confirm: t('common.ok'), input: 'none',
+      text: t('library.notATheme'),
       onsubmit: () => {}
     };
   }
@@ -37,37 +38,37 @@
 
 <div class="bar">
   {#if studio.waiting}
-    <span class="open">{studio.draft?.name} has unsaved changes.</span>
-    <button class="btn primary" onclick={e => openCreator(e, () => studio.stepAside())}>Continue editing</button>
-    <button class="btn" onclick={() => studio.dropWaiting()}>Discard</button>
+    <span class="open">{t('library.unsaved', { name: studio.draft?.name ?? '' })}</span>
+    <button class="btn primary" onclick={e => openCreator(e, () => studio.stepAside())}>{t('library.continue')}</button>
+    <button class="btn" onclick={() => studio.dropWaiting()}>{t('common.discard')}</button>
   {:else if studio.draft}
-    <span class="open">A theme is open in the creator.</span>
-    <button class="btn primary" onclick={e => openCreator(e, () => studio.stepAside())}>Back to the creator</button>
+    <span class="open">{t('library.open')}</span>
+    <button class="btn primary" onclick={e => openCreator(e, () => studio.stepAside())}>{t('library.back')}</button>
   {:else}
-    <button class="btn primary" onclick={e => openCreator(e, () => studio.create())}>Create theme</button>
-    <button class="btn" title="Add a theme from a .json file" onclick={() => picker?.click()}>Import</button>
+    <button class="btn primary" onclick={e => openCreator(e, () => studio.create())}>{t('library.create')}</button>
+    <button class="btn" title={t('library.importHint')} onclick={() => picker?.click()}>{t('common.import')}</button>
   {/if}
-  <input bind:this={picker} type="file" accept=".json,application/json" aria-label="Import theme file" hidden onchange={imported} />
+  <input bind:this={picker} type="file" accept=".json,application/json" aria-label={t('library.importLabel')} hidden onchange={imported} />
 </div>
 
 {#if studio.list.length}
-  <span class="own-label" id="own-themes">Your themes</span>
+  <span class="own-label" id="own-themes">{t('creator.yourThemes')}</span>
   <div class="cards" role="radiogroup" aria-labelledby="own-themes">
-    {#each studio.list as t (t.id)}
-      {@const on = store.settings.theme === t.id}
+    {#each studio.list as theme (theme.id)}
+      {@const on = store.settings.theme === theme.id}
       <div class="own" class:active={on}>
-        <button class="pick" role="radio" aria-checked={on} aria-label={t.name} onclick={() => use(t)}>
-          <span class="mini" style={themeVars(t.colors)} aria-hidden="true">
+        <button class="pick" role="radio" aria-checked={on} aria-label={theme.name} onclick={() => use(theme)}>
+          <span class="mini" style={themeVars(theme.colors)} aria-hidden="true">
             <span class="m-rail"><span></span><span></span></span>
             <span class="m-side"><i></i><i class="sel"></i><i></i></span>
             <span class="m-chat"><span class="m-head"></span><i class="a"></i><i></i><i class="short"></i><span class="m-box"></span></span>
           </span>
-          <span class="name">{t.name}</span>
+          <span class="name">{theme.name}</span>
         </button>
         <div class="tools">
-          <button class="edit" disabled={!!studio.draft} aria-label="Edit {t.name}" onclick={e => openCreator(e, () => studio.edit(t.id))}>Edit</button>
-          <button class="icon-btn" aria-label="Export {t.name}" title="Save as a file to share" onclick={e => studio.exportFile(t.id, e.currentTarget.ownerDocument)}><Icon name="download" size={15} /></button>
-          <button class="icon-btn" disabled={!!studio.draft} aria-label="Delete {t.name}" title="Delete" onclick={() => askRemove(t)}><Icon name="trash" size={15} /></button>
+          <button class="edit" disabled={!!studio.draft} aria-label={t('common.editNamed', { name: theme.name })} onclick={e => openCreator(e, () => studio.edit(theme.id))}>{t('common.edit')}</button>
+          <button class="icon-btn" aria-label={t('library.export', { name: theme.name })} title={t('library.exportHint')} onclick={e => studio.exportFile(theme.id, e.currentTarget.ownerDocument)}><Icon name="download" size={15} /></button>
+          <button class="icon-btn" disabled={!!studio.draft} aria-label={t('common.deleteNamed', { name: theme.name })} title={t('common.delete')} onclick={() => askRemove(theme)}><Icon name="trash" size={15} /></button>
         </div>
       </div>
     {/each}

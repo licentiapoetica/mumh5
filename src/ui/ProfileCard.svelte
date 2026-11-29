@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { shownRoleName } from '../lib/role-labels.ts';
   import Icon from './Icon.svelte';
   import Avatar from './Avatar.svelte';
   import AdminBadge from './AdminBadge.svelte';
@@ -21,7 +22,7 @@
   const isSelf = $derived(!!user && user.session === session.self?.session);
   const name = $derived(user ? store.displayName(user) : '');
   const talking = $derived(!!user && (voice.talking[user.session] || (isSelf && voice.transmitting)));
-  const channelName = $derived(user ? session.channel(user.channelId)?.name || 'Root' : '');
+  const channelName = $derived(user ? session.channel(user.channelId)?.name || t('userBar.root') : '');
   const sharing = $derived(user ? session.sharing[user.session] : undefined);
   const hue = $derived([...(user?.name ?? '')].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7) % 360);
   // Chosen by its owner (see banner.ts); without one, a color made from the account name
@@ -126,8 +127,8 @@
 <svelte:window onmousedowncapture={outside} onkeydown={e => { if (open && !menu.open && e.key === 'Escape') close(); }} />
 
 {#if open && user}
-  {#if sheet}<button class="scrim" aria-label="Close" onclick={close}></button>{/if}
-  <div class="card {side}" class:sheet role="dialog" tabindex="-1" aria-label="Profile of {name}" bind:this={el}
+  {#if sheet}<button class="scrim" aria-label={t('common.close')} onclick={close}></button>{/if}
+  <div class="card {side}" class:sheet role="dialog" tabindex="-1" aria-label={t('profile.of', { name })} bind:this={el}
     style:left={sheet ? undefined : `${pos.x}px`} style:top={sheet ? undefined : `${pos.y}px`}
     oncontextmenu={e => menu.show(e, userMenu(user))}>
     <div class="banner" style:background={banner?.color || `hsl(${hue} 38% 30%)`}>{#if bannerImage}<img src={bannerImage} alt="" />{/if}</div>
@@ -138,51 +139,51 @@
       <h3 style:color={session.roleColor(user)}>{name}</h3>
       <p class="sub">
         {#if name !== user.name}<span>{user.name}</span>{/if}
-        <span>{#if session.isAdmin(user)}<AdminBadge size={13} /> {session.roleName('admin') ?? 'Admin'}{:else}{user.userId != null ? 'Registered' : 'Guest'}{/if}</span>
-        {#if isSelf}<span>You</span>{/if}
+        <span>{#if session.isAdmin(user)}<AdminBadge size={13} /> {shownRoleName('admin', session.roleName('admin') ?? 'Admin')}{:else}{user.userId != null ? t('audience.auth') : t('profile.guest')}{/if}</span>
+        {#if isSelf}<span>{t('message.you')}</span>{/if}
       </p>
       <!-- Admin is already named on the line above -->
       {#if session.rolesFor(user).some(r => r.g !== 'admin')}
-        <ul class="roles" aria-label="Roles">
+        <ul class="roles" aria-label={t('roles.roles')}>
           {#each session.rolesFor(user).filter(r => r.g !== 'admin') as r (r.g)}
-            <li style:color={roleTint(r.c)}><RoleIcon role={r} size={13} /> {r.n}</li>
+            <li style:color={roleTint(r.c)}><RoleIcon role={r} size={13} /> {shownRoleName(r.g, r.n)}</li>
           {/each}
         </ul>
       {/if}
       {#if user.selfMute || user.mute || user.selfDeaf || user.deaf || user.prioritySpeaker || user.recording || mutedForMe(user)}
         <p class="flags">
           {#if mutedForMe(user)}<span>{t('user.mutedForMe')}</span>{/if}
-          {#if user.selfDeaf || user.deaf}<span>{user.deaf ? 'Server deafened' : 'Deafened'}</span>
-          {:else if user.selfMute || user.mute}<span>{user.mute ? 'Server muted' : 'Muted'}</span>{/if}
-          {#if user.prioritySpeaker}<span>Priority speaker</span>{/if}
-          {#if user.recording}<span class="bad">Recording</span>{/if}
+          {#if user.selfDeaf || user.deaf}<span>{user.deaf ? t('profile.serverDeafened') : t('user.deafened')}</span>
+          {:else if user.selfMute || user.mute}<span>{user.mute ? t('profile.serverMuted') : t('user.muted')}</span>{/if}
+          {#if user.prioritySpeaker}<span>{t('profile.priority')}</span>{/if}
+          {#if user.recording}<span class="bad">{t('profile.recording')}</span>{/if}
         </p>
       {/if}
 
       <div class="box">
-        <h4>In channel</h4>
+        <h4>{t('profile.inChannel')}</h4>
         <p class="where"><Icon name="channel" size={14} /><span>{channelName}</span></p>
         {#if sharing}
-          <p class="where live"><Icon name={sharing} size={14} /><span>{isSelf ? `Sharing your ${sharing}` : `Sharing their ${sharing}`}</span></p>
+          <p class="where live"><Icon name={sharing} size={14} /><span>{isSelf ? (sharing === 'camera' ? t('profile.yourCamera') : t('profile.yourScreen')) : sharing === 'camera' ? t('profile.theirCamera') : t('profile.theirScreen')}</span></p>
         {/if}
-        <h4>Description</h4>
+        <h4>{t('common.description')}</h4>
         {#if comment}
           <div class="html">{@html comment}</div>
         {:else if pending}
-          <p class="dim">Loading...</p>
+          <p class="dim">{t('common.loading')}</p>
         {:else}
-          <p class="dim">{isSelf ? 'You have no description yet.' : 'No description.'}</p>
+          <p class="dim">{isSelf ? t('profile.noOwnDescription') : t('profile.noDescription')}</p>
         {/if}
       </div>
 
       {#if !isSelf}
         <div class="actions">
-          <button class="btn primary" onclick={message}>Send message</button>
+          <button class="btn primary" onclick={message}>{t('profile.message')}</button>
           {#if sharing}
-            {#if share.watchOf(user.session)}<button class="btn" onclick={() => share.unwatch(user.session)}>Stop watching</button>
-            {:else}<button class="btn" disabled={sharing === 'screen' && !share.screenSupported(sessions.active)} onclick={() => share.watch(sessions.active, user.session)}>Watch</button>{/if}
+            {#if share.watchOf(user.session)}<button class="btn" onclick={() => share.unwatch(user.session)}>{t('stage.stopWatching')}</button>
+            {:else}<button class="btn" disabled={sharing === 'screen' && !share.screenSupported(sessions.active)} onclick={() => share.watch(sessions.active, user.session)}>{t('profile.watch')}</button>{/if}
           {/if}
-          <button class="btn icon" title="More" aria-label="More" onclick={e => menu.show(e, userMenu(user))}><Icon name="more" size={16} /></button>
+          <button class="btn icon" title={t('common.more')} aria-label={t('common.more')} onclick={e => menu.show(e, userMenu(user))}><Icon name="more" size={16} /></button>
         </div>
       {/if}
     </div>

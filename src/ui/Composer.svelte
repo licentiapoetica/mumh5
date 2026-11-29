@@ -120,7 +120,7 @@
     const sel = window.getSelection();
     const range = sel && sel.rangeCount && input.contains(sel.anchorNode) ? sel.getRangeAt(0).cloneRange() : null;
     ui.prompt = {
-      title: 'Insert link', label: 'Address (https://...)', confirm: 'Insert link', initial: 'https://',
+      title: t('editor.insertLink'), label: t('editor.linkAddress'), confirm: t('editor.insertLink'), initial: 'https://',
       onsubmit: raw => {
         const url = raw.trim();
         if (!/^https?:\/\/\S+$/i.test(url)) return;
@@ -181,7 +181,7 @@
   {#if preparing.length}
     <ul class="preparing">
       {#each preparing as u (u.id)}
-        <li title="Reading the file before it is announced">
+        <li title={t('composer.preparing')}>
           <Icon name="file" size={16} />
           <span class="name">{u.name}</span>
           <span class="bar"><span style:width="{u.progress * 100}%"></span></span>

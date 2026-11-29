@@ -1,6 +1,7 @@
 import { sessions } from './session.svelte.ts';
 import { inAndroidShell } from './android-shell.ts';
 import { voice } from './audio/voice.svelte.ts';
+import { t } from './i18n.svelte.ts';
 
 // The media notification of phones (see VoiceEngine.startOutputElement): it names the channel and
 // toggles your microphone. Firefox offers only play and pause there, so both toggle it; the
@@ -29,8 +30,8 @@ export function startMediaControls(): void {
         for (const a of ['play', 'pause', 'togglemicrophone', 'hangup']) handle(a, null);
         return;
       }
-      const state = self.selfDeaf ? 'Deafened' : self.selfMute ? 'Muted' : 'Microphone on';
-      ms.metadata = new MediaMetadata({ title: s.channel(self.channelId)?.name ?? 'Voice', artist: `${state} - ${s.server?.label ?? ''}` });
+      const state = self.selfDeaf ? t('userBar.deafened') : self.selfMute ? t('userBar.muted') : t('userBar.micOn');
+      ms.metadata = new MediaMetadata({ title: s.channel(self.channelId)?.name ?? t('settings.tab.voice'), artist: `${state} - ${s.server?.label ?? ''}` });
       ms.playbackState = 'playing';
       (ms as MediaSession & { setMicrophoneActive?: (on: boolean) => void }).setMicrophoneActive?.(!self.selfMute);
       handle('play', toggleMute);

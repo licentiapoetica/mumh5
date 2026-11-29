@@ -1,6 +1,6 @@
 <script lang="ts">
   import { untrack } from 'svelte';
-  import { applyLanguage } from './lib/i18n.svelte.ts';
+  import { applyLanguage, t, tn } from './lib/i18n.svelte.ts';
   import ServerRail from './ui/ServerRail.svelte';
   import Sidebar from './ui/Sidebar.svelte';
   import Chat from './ui/Chat.svelte';
@@ -120,7 +120,7 @@
     const [, host, port] = m;
     const known = store.servers.find(s => s.host === host && s.port === Number(port));
     if (known?.autoConnect && known.username) return;
-    store.upsertServer({ id: crypto.randomUUID(), label: 'Local test', username: 'tester', password: '', ...known, host, port: Number(port), autoConnect: true });
+    store.upsertServer({ id: crypto.randomUUID(), label: t('app.localTest'), username: 'tester', password: '', ...known, host, port: Number(port), autoConnect: true });
   }
   let started = false;
   $effect(() => {
@@ -232,13 +232,13 @@
   <div class="update-bar" role="status">
     <Icon name="download" size={16} />
     {#if updates.web}
-      <span class="msg">This site has a newer version of mumh5.</span>
-      <button class="btn primary" title="Loads the new version. Disconnects from servers until it has loaded." onclick={() => updates.reload()}>Reload</button>
+      <span class="msg">{t('update.siteNewer')}</span>
+      <button class="btn primary" title={t('update.reloadHint')} onclick={() => updates.reload()}>{t('common.reload')}</button>
     {:else}
-      <span class="msg">A newer mumh5 is available ({updates.info.changes} {updates.info.changes === 1 ? 'change' : 'changes'}).</span>
-      <a class="btn primary" href={updates.info.url} target="_blank" rel="noreferrer">Download</a>
+      <span class="msg">{tn('update.newer', updates.info.changes)}</span>
+      <a class="btn primary" href={updates.info.url} target="_blank" rel="noreferrer">{t('common.download')}</a>
     {/if}
-    <button class="icon-btn" aria-label="Not now" title="Hide until there is another update" onclick={() => updates.dismiss()}><Icon name="x" size={16} /></button>
+    <button class="icon-btn" aria-label={t('update.notNow')} title={t('update.dismissHint')} onclick={() => updates.dismiss()}><Icon name="x" size={16} /></button>
   </div>
 {/if}
 <div class="app {layout} {arrangement}" class:home bind:this={appEl}>
@@ -256,7 +256,7 @@
       <div class="tree" style:height="{treeHeight}px">
         <Sidebar fill chats={false} onnavigate={() => {}} />
         <ResizeHandle bind:width={treeHeight} edge="bottom" min={120} max={treeMax} initial={280}
-          storageKey="mumh5.treeHeight" label="Resize channel list" />
+          storageKey="mumh5.treeHeight" label={t('sidebar.resize')} />
       </div>
       {@render chat()}
     </div>
@@ -266,7 +266,7 @@
         {#if !railHidden || layout === 'narrow'}{@render rail()}{/if}
         <Sidebar resizable={layout !== 'narrow'} chats={!chatTabs} serverButton={railHidden && layout !== 'narrow'} onnavigate={() => { if (layout === 'narrow') navOpen = false; }} />
       </div>
-      {#if layout === 'narrow'}<button class="scrim" aria-label="Close" onclick={() => (navOpen = false)}></button>{/if}
+      {#if layout === 'narrow'}<button class="scrim" aria-label={t('common.close')} onclick={() => (navOpen = false)}></button>{/if}
     {/if}
     {@render chat()}
   {/if}
@@ -281,7 +281,7 @@
     {#if panelInline}
       <RightPanel onnavigate={() => {}} onclose={() => (ui.panelOpen = false)} />
     {:else}
-      <button class="scrim" aria-label="Close" onclick={() => (ui.panelOpen = false)}></button>
+      <button class="scrim" aria-label={t('common.close')} onclick={() => (ui.panelOpen = false)}></button>
       <div class="panel-drawer"><RightPanel onnavigate={closeOverlays} onclose={() => (ui.panelOpen = false)} /></div>
     {/if}
   {/if}

@@ -106,10 +106,3 @@ export function readReactions(v: unknown): Reaction[] {
 
 // A plain copy, for storage (state proxies cannot be cloned into IndexedDB)
 export const copyReactions = (list: readonly Reaction[]): Reaction[] => list.map(r => ({ emoji: r.emoji, who: r.who.map(w => ({ k: w.k, name: w.name })) }));
-
-// "alice, bob and 3 others"
-export function reactorNames(names: string[], max = 3): string {
-  if (names.length <= max) return names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0] ?? '';
-  const more = names.length - max;
-  return `${names.slice(0, max).join(', ')} and ${more} other${more === 1 ? '' : 's'}`;
-}

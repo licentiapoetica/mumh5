@@ -7,6 +7,7 @@ import { settingsWindow } from './settings-window.svelte.ts';
 import { store } from './settings.svelte.ts';
 import { studio } from './theme-studio.svelte.ts';
 import { INK, LAMP, lampStops } from './lamp.ts';
+import { t } from './i18n.svelte.ts';
 
 type TrayLook = 'offline' | 'idle' | 'talking' | 'muted' | 'deafened';
 
@@ -121,11 +122,18 @@ export function startTray(): void {
       const server = voiceSession?.server?.label ?? session.server?.label ?? '';
       const orbs = studio.shown?.indicator;
       const accent = orbs ? orbs[look === 'talking' ? 'talking' : 'idle'].color : accentOf(store.settings.theme);
-      const state = { offline: 'not connected', idle: 'connected', talking: 'talking', muted: 'muted', deafened: 'deafened' }[look];
+      const state = { offline: t('tray.offline'), idle: t('home.connected'), talking: t('tray.talking'), muted: t('tray.muted'), deafened: t('tray.deafened') }[look];
       api.updateTray({
         icon: drawIcon(look, accent),
         alertIcon: drawIcon(look, accent, true),
-        tooltip: server ? `mumh5: ${state} on ${server}` : 'mumh5: not connected',
+        tooltip: server ? t('tray.tooltip', { state, server }) : t('tray.tooltipOffline'),
+        labels: {
+          show: t('tray.show'), hide: t('tray.hide'),
+          connected: t('tray.connectedTo', { server }), notConnected: t('userBar.notConnected'),
+          mute: t('userBar.mute'), deafen: t('userBar.deafen'), transmit: t('voice.transmit'), vad: t('voice.mode.vad'),
+          ptt: t('voice.mode.ptt'), continuous: t('voice.mode.continuous'), voiceSettings: t('quickAudio.voiceSettings'),
+          disconnect: t('menu.disconnect'), closeToTray: t('tray.close'), quit: t('tray.quit')
+        },
         connected: !!(voiceSession?.status === 'connected' || connected),
         server,
         muted,

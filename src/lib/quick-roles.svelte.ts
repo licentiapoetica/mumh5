@@ -1,8 +1,10 @@
 import { sessions, type Session } from './session.svelte.ts';
+import { shownRoleName } from './role-labels.ts';
 import { ui } from './ui.svelte.ts';
 import type { MenuItem } from './menu.svelte.ts';
 import type { ChannelAcl } from '../core/client.ts';
 import { isBuiltinRole, roleMembers, rolesFromAcl, setMember } from '../core/roles.ts';
+import { t } from './i18n.svelte.ts';
 
 // Several switches in a row become one save: ACL and description writes are rate limited
 const SAVE_DELAY = 350;
@@ -31,7 +33,7 @@ class QuickRoles {
     const got = await this.owner.readRootAcl();
     if (this.busy) return;
     this.acl = got;
-    this.problem = got ? '' : 'Could not load roles';
+    this.problem = got ? '' : t('quickRoles.loadFailed');
   }
 
   toggle(group: string, userId: number, on: boolean): void {
@@ -56,7 +58,7 @@ class QuickRoles {
       if (await this.owner.changeMembers(changes)) continue;
       this.pending.clear();
       this.acl = null;
-      this.problem = 'Could not change roles';
+      this.problem = t('quickRoles.changeFailed');
     }
   }
 }
@@ -69,7 +71,7 @@ export function roleSubmenu(userId: number): NonNullable<MenuItem['submenu']> {
   if (!quick) perSession.set(owner, quick = new QuickRoles(owner));
   const q = quick;
   const manage: MenuItem = {
-    label: 'Manage roles...',
+    label: t('quickRoles.manage'),
     action: () => { q.save().then(() => { ui.rolesDialog = { tab: 'members', userId }; }); }
   };
   const sep: MenuItem = { separator: true, label: '' };
@@ -78,18 +80,18 @@ export function roleSubmenu(userId: number): NonNullable<MenuItem['submenu']> {
     items: () => {
       if (q.problem) return [{ label: q.problem, disabled: true }, sep, manage];
       const acl = q.acl;
-      if (!acl) return [{ label: 'Loading roles...', disabled: true }];
+      if (!acl) return [{ label: t('roles.loading'), disabled: true }];
       const isSelf = owner.client?.self?.userId === userId;
       const rows = rolesFromAcl(acl, owner.roleDoc).filter(r => !isBuiltinRole(r.g)).map((r): MenuItem => {
         const on = roleMembers(acl, r.g).includes(userId);
         const locked = on && isSelf && owner.keepsRootWrite(acl) && !owner.keepsRootWrite(setMember(acl, r.g, userId, false));
         return {
-          label: r.n, role: r, checked: on, keepOpen: true, disabled: locked,
-          title: locked ? 'This would remove your own admin access' : undefined,
+          label: shownRoleName(r.g, r.n), role: r, checked: on, keepOpen: true, disabled: locked,
+          title: locked ? t('quickRoles.locked') : undefined,
           action: () => q.toggle(r.g, userId, !on)
         };
       });
-      return [...(rows.length ? rows : [{ label: 'No roles yet', disabled: true }]), sep, manage];
+      return [...(rows.length ? rows : [{ label: t('quickRoles.none'), disabled: true }]), sep, manage];
     }
   };
 }

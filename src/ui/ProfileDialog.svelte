@@ -14,6 +14,7 @@
   import { ownBanner } from '../lib/banner.svelte.ts';
   import { makeAnimatedBanner, type BannerCrop as Crop } from '../lib/images.ts';
   import BannerCrop from './BannerCrop.svelte';
+  import { t } from '../lib/i18n.svelte.ts';
 
   const self = $derived(session.self);
 
@@ -95,17 +96,17 @@
         liveColor = null;
         await sessions.setBanner({ color: ownBanner.color, image: made.bytes }, { blob, crop });
         placing = null;
-        if (made.still) bannerError = 'This animation does not get small enough for a banner, so it is still.';
-      } else bannerError = 'This picture does not get small enough for a banner.';
+        if (made.still) bannerError = t('banner.still');
+      } else bannerError = t('banner.tooBig');
     } catch {
-      bannerError = 'This file could not be read as a picture.';
+      bannerError = t('banner.unreadable');
     }
     bannerBusy = false;
   }
 
   function unreadable() {
     placing = null;
-    bannerError = 'This file could not be read as a picture.';
+    bannerError = t('banner.unreadable');
   }
 
   function changeName() {
@@ -116,24 +117,24 @@
   }
 </script>
 
-<Modal title="Edit profile" onclose={tryClose} width={620}>
+<Modal title={t('profile.edit')} onclose={tryClose} width={620}>
   {#if self}
     <div class="who">
       <Avatar name={store.displayName(self)} size={72} speaking={voice.transmitting} src={session.avatar(self.session)} keep />
       <div class="text">
         <strong>{store.displayName(self)}</strong>
-        <span>{store.displayName(self) !== self.name ? `${self.name}, ` : ''}{self.userId != null ? 'registered' : 'guest'} on {session.server?.label}</span>
+        <span>{store.displayName(self) !== self.name ? `${self.name}, ` : ''}{self.userId != null ? t('profile.registeredOn', { server: session.server?.label ?? '' }) : t('profile.guestOn', { server: session.server?.label ?? '' })}</span>
       </div>
     </div>
     <div class="actions">
-      <button class="btn" disabled={busy} onclick={() => picker?.click()}>{busy ? 'Preparing...' : ownAvatar.url ? 'Change picture' : 'Add picture'}</button>
-      {#if ownAvatar.url}<button class="btn" disabled={busy} onclick={() => sessions.setAvatar(null)}>Remove picture</button>{/if}
-      <button class="btn" disabled={dirty} title={dirty ? 'Save your description first.' : undefined} onclick={changeName}>Change name</button>
-      <input bind:this={picker} type="file" accept="image/*" hidden aria-label="Picture file" onchange={pickPicture} />
+      <button class="btn" disabled={busy} onclick={() => picker?.click()}>{busy ? t('common.preparing') : ownAvatar.url ? t('profile.changePicture') : t('profile.addPicture')}</button>
+      {#if ownAvatar.url}<button class="btn" disabled={busy} onclick={() => sessions.setAvatar(null)}>{t('profile.removePicture')}</button>{/if}
+      <button class="btn" disabled={dirty} title={dirty ? t('profile.saveFirst') : undefined} onclick={changeName}>{t('profile.changeName')}</button>
+      <input bind:this={picker} type="file" accept="image/*" hidden aria-label={t('profile.pictureFile')} onchange={pickPicture} />
     </div>
     {#if error}<p class="error">{error}</p>{/if}
 
-    <h3>Banner</h3>
+    <h3>{t('banner.title')}</h3>
     {#if placing}
       {#key placing}
         <BannerCrop blob={placing.blob} crop={placing.crop} busy={bannerBusy} onsave={placeBanner} oncancel={() => (placing = null)} onerror={unreadable} />
@@ -142,41 +143,41 @@
     <div class="banner" style:background={bannerColor || `hsl(${hue} 38% 30%)`}>
       {#if ownBanner.imageUrl}<img src={ownBanner.imageUrl} alt="" />{/if}
     </div>
-    <div class="actions" title={session.canChooseName ? undefined : 'This server does not allow the formatting the banner travels in.'}>
+    <div class="actions" title={session.canChooseName ? undefined : t('banner.notAllowed')}>
       <label class="color">
-        <input type="color" aria-label="Banner color" disabled={!session.canChooseName} value={bannerColor || '#3b4252'}
+        <input type="color" aria-label={t('banner.color')} disabled={!session.canChooseName} value={bannerColor || '#3b4252'}
           oninput={e => (liveColor = e.currentTarget.value)} onchange={e => setBanner(e.currentTarget.value, ownBanner.image)} />
-        <span>Color</span>
+        <span>{t('common.color')}</span>
       </label>
-      <PickColor label="Pick the banner color from the screen" size={16} disabled={!session.canChooseName} onpick={c => setBanner(c, ownBanner.image)} />
+      <PickColor label={t('banner.pick')} size={16} disabled={!session.canChooseName} onpick={c => setBanner(c, ownBanner.image)} />
       <button class="btn" disabled={bannerBusy || !session.canChooseName} onclick={() => bannerPicker?.click()}
-        title="Shown 5:1; you choose the part after picking it">{bannerBusy ? 'Preparing...' : ownBanner.image ? 'Change banner picture' : 'Add banner picture'}</button>
-      {#if ownBanner.source}<button class="btn" disabled={bannerBusy} onclick={() => (placing = { ...ownBanner.source! })}>Move banner picture</button>{/if}
-      {#if ownBanner.image}<button class="btn" disabled={bannerBusy} onclick={() => setBanner(ownBanner.color, null)}>Remove banner picture</button>{/if}
-      {#if ownBanner.color || ownBanner.image}<button class="btn" disabled={bannerBusy} onclick={() => setBanner('', null)}>Reset banner</button>{/if}
+        title={t('banner.ratio')}>{bannerBusy ? t('common.preparing') : ownBanner.image ? t('banner.change') : t('banner.add')}</button>
+      {#if ownBanner.source}<button class="btn" disabled={bannerBusy} onclick={() => (placing = { ...ownBanner.source! })}>{t('banner.move')}</button>{/if}
+      {#if ownBanner.image}<button class="btn" disabled={bannerBusy} onclick={() => setBanner(ownBanner.color, null)}>{t('banner.remove')}</button>{/if}
+      {#if ownBanner.color || ownBanner.image}<button class="btn" disabled={bannerBusy} onclick={() => setBanner('', null)}>{t('banner.reset')}</button>{/if}
     </div>
     {/if}
-    <input bind:this={bannerPicker} type="file" accept="image/*" hidden aria-label="Banner picture file" onchange={pickBanner} />
+    <input bind:this={bannerPicker} type="file" accept="image/*" hidden aria-label={t('banner.file')} onchange={pickBanner} />
     {#if bannerError}<p class="error">{bannerError}</p>{/if}
-    <p class="hint">Other mumh5 users see your banner on your profile. Other Mumble clients do not show it.</p>
+    <p class="hint">{t('banner.help')}</p>
 
-    <h3>Description</h3>
+    <h3>{t('common.description')}</h3>
     {#if ready}
-      <RichEditor value={stripProfileMarks(self.comment ?? '')} limit={session.htmlLimit > 0 ? Math.max(1, session.htmlLimit - ownBanner.mark.length) : 0} placeholder="Tell people about yourself"
+      <RichEditor value={stripProfileMarks(self.comment ?? '')} limit={session.htmlLimit > 0 ? Math.max(1, session.htmlLimit - ownBanner.mark.length) : 0} placeholder={t('profile.about')}
         onchange={h => { original ??= h; draft = h; discard = false; }} />
     {:else}
-      <p class="dim">Loading description...</p>
+      <p class="dim">{t('channel.loadingDescription')}</p>
     {/if}
   {/if}
 
   {#snippet footer()}
     {#if discard}
-      <span class="ask">Discard your changes?</span>
-      <button class="btn" onclick={() => (discard = false)}>Keep editing</button>
-      <button class="btn danger" onclick={close}>Discard</button>
+      <span class="ask">{t('profile.discard')}</span>
+      <button class="btn" onclick={() => (discard = false)}>{t('profile.keepEditing')}</button>
+      <button class="btn danger" onclick={close}>{t('common.discard')}</button>
     {:else}
-      <button class="btn" onclick={tryClose}>Cancel</button>
-      <button class="btn primary" disabled={!ready} onclick={save}>Save</button>
+      <button class="btn" onclick={tryClose}>{t('common.cancel')}</button>
+      <button class="btn primary" disabled={!ready} onclick={save}>{t('common.save')}</button>
     {/if}
   {/snippet}
 </Modal>

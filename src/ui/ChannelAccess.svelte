@@ -1,7 +1,9 @@
 <script lang="ts">
+  import { permissionGroupName, permissionHelp, permissionName, presetHelp, presetName } from '../lib/access-labels.ts';
   import Icon from './Icon.svelte';
   import { ACCESS_PRESETS, ADMIN_TARGET, PERMISSION_GROUPS, VOICE_BITS, accessTargets, adminsSilenced, applyPreset, broadDenies, cellValue, inheritedValue, isBroadTarget, keepAdminVoice, presetOf, replacedByPreset, setCell, type AccessTarget, type Cell, type PermissionInfo } from '../core/access.ts';
   import { PERM, type ChannelAcl } from '../core/client.ts';
+  import { t, tn } from '../lib/i18n.svelte.ts';
 
   let { acl, isRoot, label, resolve, onchange, onadvanced }: {
     acl: ChannelAcl;
@@ -26,7 +28,8 @@
   const active = $derived(presetOf(acl));
   // Quiet means nobody speaks, admins included
   const silenced = $derived(active === 'quiet' ? [] : adminsSilenced(acl));
-  const silencedText = $derived(silenced.length === 2 ? 'speak or whisper' : silenced[0] === PERM.Speak ? 'speak' : 'whisper');
+  const silencedText = $derived(silenced.length === 2 ? t('access.silencedBoth')
+    : silenced[0] === PERM.Speak ? t('access.silencedSpeak') : t('access.silencedWhisper'));
   // Allows the grid added for admins, removed again if the deny they offset goes away
   const addedForAdmins = new Set<number>();
 
@@ -36,13 +39,13 @@
     onchange(applyPreset(acl, id));
   }
 
-  function cycle(t: AccessTarget, p: PermissionInfo) {
-    const now = cellValue(acl, t, p.bit);
+  function cycle(target: AccessTarget, p: PermissionInfo) {
+    const now = cellValue(acl, target, p.bit);
     const next: Cell = now === null ? 'allow' : now === 'allow' ? 'deny' : null;
     undo = null;
-    let out = setCell(acl, t, p.bit, next);
-    if (t.key === ADMIN_TARGET.key) addedForAdmins.delete(p.bit);
-    else if (isBroadTarget(t) && VOICE_BITS.includes(p.bit)) {
+    let out = setCell(acl, target, p.bit, next);
+    if (target.key === ADMIN_TARGET.key) addedForAdmins.delete(p.bit);
+    else if (isBroadTarget(target) && VOICE_BITS.includes(p.bit)) {
       if (next === 'deny' && adminsSilenced(out).includes(p.bit)) {
         out = keepAdminVoice(out, [p.bit]);
         addedForAdmins.add(p.bit);
@@ -60,11 +63,13 @@
     onchange(keepAdminVoice(acl, silenced));
   }
 
-  function describe(t: AccessTarget, p: PermissionInfo): string {
-    const here = cellValue(acl, t, p.bit);
-    if (here) return `${label(t)}, ${p.name}: ${here === 'allow' ? 'allowed' : 'denied'} here`;
-    const up = inheritedValue(acl, t, p.bit);
-    return `${label(t)}, ${p.name}: not set${up ? `, inherited ${up === 'allow' ? 'allow' : 'deny'}` : ''}`;
+  function describe(target: AccessTarget, p: PermissionInfo): string {
+    const here = cellValue(acl, target, p.bit);
+    const params = { who: label(target), what: permissionName(p.bit) };
+    if (here) return here === 'allow' ? t('access.cellAllowed', params) : t('access.cellDenied', params);
+    const up = inheritedValue(acl, target, p.bit);
+    if (!up) return t('access.cellUnset', params);
+    return up === 'allow' ? t('access.cellInheritedAllow', params) : t('access.cellInheritedDeny', params);
   }
 
   async function addPerson() {
@@ -72,50 +77,50 @@
     const name = person.trim();
     if (!name) return;
     const userId = await resolve(name);
-    if (userId == null) { personError = `"${name}" is not a registered user on this server.`; return; }
+    if (userId == null) { personError = t('access.notRegistered', { name }); return; }
     extra = [...extra, { key: `u:${userId}`, group: null, userId }];
     person = '';
   }
 </script>
 
 {#if !isRoot}
-  <h4>Who is this channel for?</h4>
+  <h4>{t('access.who')}</h4>
   <div class="presets">
     {#each ACCESS_PRESETS as p (p.id)}
       <button type="button" class="preset" class:on={active === p.id} aria-pressed={active === p.id} onclick={() => pickPreset(p.id)}>
-        <b>{p.name}</b><span>{p.help}</span>
+        <b>{presetName(p.id)}</b><span>{presetHelp(p.id)}</span>
       </button>
     {/each}
   </div>
 {/if}
 {#if undo}
-  <p class="replaced">Replaced {undo.count} {undo.count === 1 ? 'rule' : 'rules'}. <button type="button" class="link" onclick={() => { onchange(undo!.acl); undo = null; }}>Undo</button></p>
+  <p class="replaced">{tn('access.replaced', undo.count)} <button type="button" class="link" onclick={() => { onchange(undo!.acl); undo = null; }}>{t('common.undo')}</button></p>
 {/if}
 
 <div class="bar">
-  <h4 title="Applies here and in subchannels. Lower rows overrule higher ones.">By group or person</h4>
-  <button type="button" class="link" onclick={onadvanced}>Advanced rules</button>
+  <h4 title={t('access.byHint')}>{t('access.by')}</h4>
+  <button type="button" class="link" onclick={onadvanced}>{t('access.advanced')}</button>
 </div>
-<div class="cats" role="group" aria-label="Permission category">
+<div class="cats" role="group" aria-label={t('access.category')}>
   {#each PERMISSION_GROUPS as g (g.name)}
-    <button type="button" class:on={category === g.name} aria-pressed={category === g.name} onclick={() => (category = g.name)}>{g.name}</button>
+    <button type="button" class:on={category === g.name} aria-pressed={category === g.name} onclick={() => (category = g.name)}>{permissionGroupName(g.name)}</button>
   {/each}
 </div>
 <div class="wrap">
   <table>
     <thead>
-      <tr><th scope="col">Who</th>{#each columns as p (p.bit)}<th scope="col" title={p.help}>{p.name}</th>{/each}</tr>
+      <tr><th scope="col">{t('access.whoColumn')}</th>{#each columns as p (p.bit)}<th scope="col" title={permissionHelp(p.bit)}>{permissionName(p.bit)}</th>{/each}</tr>
     </thead>
     <tbody>
-      {#each targets as t (t.key)}
+      {#each targets as target (target.key)}
         <tr>
-          <th scope="row" title={t.group ? `@${t.group}` : undefined}>{label(t)}</th>
+          <th scope="row" title={target.group ? `@${target.group}` : undefined}>{label(target)}</th>
           {#each columns as p (p.bit)}
-            {@const here = cellValue(acl, t, p.bit)}
-            {@const up = inheritedValue(acl, t, p.bit)}
-            {@const text = describe(t, p)}
+            {@const here = cellValue(acl, target, p.bit)}
+            {@const up = inheritedValue(acl, target, p.bit)}
+            {@const text = describe(target, p)}
             <td>
-              <button type="button" class="cell {here ?? ''}" aria-label={text} title={text} onclick={() => cycle(t, p)}>
+              <button type="button" class="cell {here ?? ''}" aria-label={text} title={text} onclick={() => cycle(target, p)}>
                 {#if here === 'allow'}<Icon name="check" size={15} />
                 {:else if here === 'deny'}<Icon name="x" size={15} />
                 {:else if up === 'allow'}<span class="up allow"><Icon name="check" size={13} /></span>
@@ -130,13 +135,13 @@
   </table>
 </div>
 {#if silenced.length}
-  <p class="voice" title="The Administrator permission does not include Speak or Whisper.">
-    Admins cannot {silencedText} here. <button type="button" class="link" onclick={allowAdmins}>Allow admins</button>
+  <p class="voice" title={t('access.adminVoiceHint')}>
+    {silencedText} <button type="button" class="link" onclick={allowAdmins}>{t('access.allowAdmins')}</button>
   </p>
 {/if}
 <div class="add">
-  <input bind:value={person} placeholder="Add a registered user" aria-label="Add a registered user" onkeydown={e => { if (e.key === 'Enter') addPerson(); }} />
-  <button type="button" class="btn" disabled={!person.trim()} onclick={addPerson}>Add</button>
+  <input bind:value={person} placeholder={t('access.addUser')} aria-label={t('access.addUser')} onkeydown={e => { if (e.key === 'Enter') addPerson(); }} />
+  <button type="button" class="btn" disabled={!person.trim()} onclick={addPerson}>{t('common.add')}</button>
 </div>
 {#if personError}<p class="problem">{personError}</p>{/if}
 

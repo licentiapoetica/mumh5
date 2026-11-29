@@ -4,6 +4,7 @@
   import { sessions } from '../lib/session.svelte.ts';
   import { menu } from '../lib/menu.svelte.ts';
   import { currentServerMenu, serverUnread } from '../lib/server-menu.ts';
+  import { t } from '../lib/i18n.svelte.ts';
 
   // The current server while the server list is hidden; a click brings the list back
   const server = $derived(store.servers.find(s => s.id === sessions.activeId));
@@ -12,7 +13,7 @@
 </script>
 
 <button class="server-btn"
-  title={server ? `${server.label}. Show servers` : 'Show servers'} aria-label="Show servers"
+  title={server ? `${server.label}. ${t('rail.show')}` : t('rail.show')} aria-label={t('rail.show')}
   onclick={() => { store.settings.railHidden = false; store.saveSettings(); }}
   oncontextmenu={e => menu.show(e, currentServerMenu(server))}>
   {#if server?.icon}<img src={server.icon} alt="" draggable="false" />

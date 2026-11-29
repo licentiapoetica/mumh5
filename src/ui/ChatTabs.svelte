@@ -13,6 +13,7 @@ const openText = $state<Record<string, number[]>>({});
   import Avatar from './Avatar.svelte';
   import { session } from '../lib/session.svelte.ts';
   import { menu } from '../lib/menu.svelte.ts';
+  import { t } from '../lib/i18n.svelte.ts';
 
   let { always = false }: { always?: boolean } = $props();
   let strip = $state<HTMLElement>();
@@ -105,8 +106,8 @@ const openText = $state<Record<string, number[]>>({});
   });
 
   const dmMenu = (e: MouseEvent, key: `dm:${number}`) => menu.show(e, [
-    { label: 'Close conversation', action: () => session.closeDm(key) },
-    { label: 'Delete history', action: () => session.deleteDm(key) }
+    { label: t('chat.closeDm'), action: () => session.closeDm(key) },
+    { label: t('chat.deleteHistory'), action: () => session.deleteDm(key) }
   ]);
 </script>
 
@@ -114,7 +115,7 @@ const openText = $state<Record<string, number[]>>({});
 {#if session.status === 'connected' && (always || dms.length || texts.length)}
   <div class="tabs-wrap" class:clear={mode === 'chat'} class:own={mode === 'tree'} class:seam data-background bind:this={bar}>
   {#if mode === 'tree'}<Background area="tree" reach={seam ? undefined : listH || undefined} />{/if}
-  <div class="chat-tabs" role="tablist" aria-label="Open chats" bind:this={strip}>
+  <div class="chat-tabs" role="tablist" aria-label={t('chat.openChats')} bind:this={strip}>
     <div class="chat-tab" class:active={session.view === channelKey}>
       <button role="tab" aria-selected={session.view === channelKey} onclick={() => session.selectView(channelKey)}>
         <Icon name="volume" size={16} />
@@ -122,15 +123,15 @@ const openText = $state<Record<string, number[]>>({});
         {#if session.unread[channelKey]}<span class="badge">{session.unread[channelKey]}</span>{/if}
       </button>
     </div>
-    {#each texts as t (t.key)}
-      <div class="chat-tab" class:active={session.view === t.key} role="presentation"
-        onauxclick={e => { if (e.button === 1) closeText(t.id); }}>
-        <button role="tab" aria-selected={session.view === t.key} title="Text channel: {t.name}" onclick={() => session.selectView(t.key)}>
+    {#each texts as tab (tab.key)}
+      <div class="chat-tab" class:active={session.view === tab.key} role="presentation"
+        onauxclick={e => { if (e.button === 1) closeText(tab.id); }}>
+        <button role="tab" aria-selected={session.view === tab.key} title={t('chat.textChannel', { name: tab.name })} onclick={() => session.selectView(tab.key)}>
           <Icon name="hash" size={16} />
-          <span class="name">{t.name}</span>
-          {#if session.unread[t.key]}<span class="badge">{session.unread[t.key]}</span>{/if}
+          <span class="name">{tab.name}</span>
+          {#if session.unread[tab.key]}<span class="badge">{session.unread[tab.key]}</span>{/if}
         </button>
-        <button class="close" title="Close tab" aria-label="Close tab for {t.name}" onclick={() => closeText(t.id)}><Icon name="x" size={14} /></button>
+        <button class="close" title={t('chat.closeTab')} aria-label={t('chat.closeTabFor', { name: tab.name })} onclick={() => closeText(tab.id)}><Icon name="x" size={14} /></button>
       </div>
     {/each}
     {#each dms as dm (dm.key)}
@@ -142,7 +143,7 @@ const openText = $state<Record<string, number[]>>({});
           <span class="name" class:offline={!dm.user}>{dm.name}</span>
           {#if session.unread[dm.key]}<span class="badge">{session.unread[dm.key]}</span>{/if}
         </button>
-        <button class="close" title="Close conversation" aria-label="Close conversation with {dm.name}"
+        <button class="close" title={t('chat.closeDm')} aria-label={t('chat.closeDmWith', { name: dm.name })}
           onclick={() => session.closeDm(dm.key)}><Icon name="x" size={14} /></button>
       </div>
     {/each}

@@ -17,19 +17,20 @@ import { ui } from './ui.svelte.ts';
 import { sounds } from './audio/sounds.svelte.ts';
 import { cameraBitrate, cameraError, cameraWishes, openCamera } from './camera.ts';
 import { historyOf, recordHistory, type Sample } from './share-history.ts';
+import { t } from './i18n.svelte.ts';
 
 // Every viewer is a separate upload from the sharer
 const MAX_VIEWERS = 8;
 // Cameras watched at once; each is a download and a decoder
 const MAX_CAMERAS = 12;
 export const QUALITY = {
-  low: { label: 'Low (1 Mbit/s, 30 fps)', bitrate: 1_000_000, fps: 30 },
-  medium: { label: 'Medium (4 Mbit/s, 30 fps)', bitrate: 4_000_000, fps: 30 },
-  high: { label: 'High (8 Mbit/s, 60 fps)', bitrate: 8_000_000, fps: 60 }
+  low: { get label() { return t('share.quality.low'); }, bitrate: 1_000_000, fps: 30 },
+  medium: { get label() { return t('share.quality.medium'); }, bitrate: 4_000_000, fps: 30 },
+  high: { get label() { return t('share.quality.high'); }, bitrate: 8_000_000, fps: 60 }
 } as const;
 // The fastest preset; capture asks for this, since a running capture can be slowed down but may not speed up
 export const CAPTURE_FPS = QUALITY.high.fps;
-export const RESOLUTIONS = { full: 'Full', 1440: '1440p', 1080: '1080p', 720: '720p' } as const;
+export const RESOLUTIONS = { get full() { return t('share.fullResolution'); }, 1440: '1440p', 1080: '1080p', 720: '720p' } as const;
 
 // How much the encoder shrinks a screen of this height to fit the chosen resolution; never enlarges
 function screenScale(track: MediaStreamTrack): number {
@@ -86,7 +87,7 @@ const cameraRoute = (): CameraRoute => {
   const route = screenRoute();
   return route === 'relay-only' ? 'relay' : route === 'direct-only' ? 'direct' : 'standard';
 };
-const NO_CAMERA_RELAY = 'Mumpeer only needs a relay for cameras, and none is available. Check the relay in Settings, Screen sharing.';
+const noCameraRelay = () => t('share.noCameraRelay');
 const DIRECT_TIMEOUT = 20000;
 const RELAY_TIMEOUT = 25000;
 
@@ -157,7 +158,7 @@ class ScreenShare {
     const tcpOnly = (urls: string | string[]) => [urls].flat().filter(u => !u.startsWith('turn') || u.includes('transport=tcp'));
     // Only the relay itself: no STUN server learns the address either
     const relays = relayOnly ? iceServers.filter(s => [s.urls].flat().some(u => /^turns?:/.test(u))) : iceServers;
-    if (relayOnly && !relays.length) throw new Error(NO_CAMERA_RELAY);
+    if (relayOnly && !relays.length) throw new Error(noCameraRelay());
     return { iceTransportPolicy: 'relay', iceServers: debug === 'relay-tcp' ? relays.map(s => ({ ...s, urls: tcpOnly(s.urls) })) : relays };
   }
 
@@ -196,8 +197,8 @@ class ScreenShare {
     return new Promise(resolve => {
       let answered = false;
       ui.prompt = {
-        title: 'Screen sharing', label: '', confirm: 'Continue', input: 'none',
-        text: 'Screen sharing can use a direct connection. You see each other\'s IP address on that route. Only mumh5 users in your channel can watch.',
+        title: t('settings.tab.sharing'), label: '', confirm: t('common.continue'), input: 'none',
+        text: t('share.directWarning'),
         onsubmit: () => { answered = true; store.settings.shareNoticeSeen = true; store.saveSettings(); resolve(true); },
         oncancel: () => { if (!answered) resolve(false); }
       };
@@ -321,12 +322,12 @@ class ScreenShare {
     };
     await this.prepare(picture);
     if (this.stream !== next) return letGo();
-    await Promise.all([...this.peers.values()].flatMap(pc => pc.getTransceivers().map(async t => {
-      const track = t.receiver.track.kind === 'video' ? picture : audio ?? null;
-      if (t.sender.track !== track) {
-        await t.sender.replaceTrack(track).catch(e => { this.error = `A viewer did not get the change: ${(e as Error).message}`; });
+    await Promise.all([...this.peers.values()].flatMap(pc => pc.getTransceivers().map(async line => {
+      const track = line.receiver.track.kind === 'video' ? picture : audio ?? null;
+      if (line.sender.track !== track) {
+        await line.sender.replaceTrack(track).catch(e => { this.error = t('share.viewerNoChange', { error: (e as Error).message }); });
       }
-      await this.tune(t.sender);
+      await this.tune(line.sender);
     })));
     letGo();
   }
@@ -373,7 +374,7 @@ class ScreenShare {
   async applyCamera(deviceChanged: boolean): Promise<void> {
     if (!this.cameraOn) return;
     if (deviceChanged) await this.useCamera(store.settings.cameraDevice);
-    else await this.stream?.getVideoTracks()[0]?.applyConstraints(cameraWishes()).catch(e => { this.error = `The camera did not take the new settings: ${(e as Error).message}`; });
+    else await this.stream?.getVideoTracks()[0]?.applyConstraints(cameraWishes()).catch(e => { this.error = t('share.cameraSettingsFailed', { error: (e as Error).message }); });
     for (const pc of this.peers.values()) {
       for (const sender of pc.getSenders()) {
         if (sender.track?.kind !== 'video') continue;
@@ -404,7 +405,7 @@ class ScreenShare {
         } catch (e) {
           // Could not get the other one: back to the camera we had
           fresh = await openCamera(current).catch(() => { throw e; });
-          this.error = `Could not switch the camera: ${cameraError(e)}`;
+          this.error = t('share.cameraSwitchFailed', { error: cameraError(e) });
         }
       }
       // Stopped sharing in the meantime
@@ -416,14 +417,14 @@ class ScreenShare {
       for (const pc of this.peers.values()) {
         for (const sender of pc.getSenders()) {
           if (sender.track !== old) continue;
-          await sender.replaceTrack(track).catch(e => { this.error = `A viewer did not get the new camera: ${(e as Error).message}`; });
+          await sender.replaceTrack(track).catch(e => { this.error = t('share.viewerNoCamera', { error: (e as Error).message }); });
         }
       }
       old.stop();
       this.stream = new MediaStream([track, ...stream.getAudioTracks()]);
       this.facingAway = track.getSettings().facingMode === 'environment';
     } catch (e) {
-      this.error = `The camera stopped: ${(e as Error).message}`;
+      this.error = t('share.cameraStopped', { error: (e as Error).message });
       this.stop();
     } finally {
       this.switching = false;

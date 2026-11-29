@@ -3,9 +3,10 @@
   import { desktop } from '../lib/native.ts';
   import { canPickColor } from '../lib/color-pick.ts';
   import { ui } from '../lib/ui.svelte.ts';
+  import { t } from '../lib/i18n.svelte.ts';
 
   // A pipette beside a color field, shown only where the field's own one picks from the wrong place (Wayland)
-  let { onpick, label = 'Pick a color from the screen', cls = 'icon-btn', size = 18, disabled = false }:
+  let { onpick, label = t('pick.label'), cls = 'icon-btn', size = 18, disabled = false }:
     { onpick: (hex: string) => void; label?: string; cls?: string; size?: number; disabled?: boolean } = $props();
 
   let shown = $state(false);
@@ -25,8 +26,8 @@
       onpick(color);
     } catch {
       ui.prompt = {
-        title: 'Could not pick a color', label: '', confirm: 'OK', input: 'none',
-        text: 'The desktop did not open its color picker. The color field still works by choosing or typing a color.',
+        title: t('pick.failed'), label: '', confirm: t('common.ok'), input: 'none',
+        text: t('pick.failedText'),
         onsubmit: () => {}
       };
     } finally {

@@ -25,6 +25,7 @@
     "test:e2e:mumpeer": "node test/e2e/mumpeer.e2e.ts",
     "test:e2e:sound-pack-limits": "node test/e2e/sound-pack-limits.e2e.ts",
     "test:e2e:saved": "node test/e2e/saved-state.e2e.ts",
+    "test:e2e:i18n": "node test/e2e/i18n.e2e.ts",
     "test:e2e:sounds": "node test/e2e/sounds.e2e.ts",
     "test:e2e:sounds:desktop": "node test/e2e/sounds-desktop.e2e.ts",
     "test-client": "node scripts/test-client.mjs",

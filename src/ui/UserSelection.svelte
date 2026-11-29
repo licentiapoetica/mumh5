@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import { session } from '../lib/session.svelte.ts';
   import { userLists } from '../lib/user-selection.svelte.ts';
+  import { t, tn } from '../lib/i18n.svelte.ts';
 
   let { list, visibleIds }: { list: string; visibleIds?: number[] } = $props();
   let destination = $state('');
@@ -24,7 +25,7 @@
     const out: { id: number; name: string }[] = [];
     const walk = (parent: number | null, path: string) => {
       for (const c of session.childrenOf(parent)) {
-        const name = path ? `${path} / ${c.name}` : c.name || 'Root';
+        const name = path ? `${path} / ${c.name}` : c.name || t('userBar.root');
         if (!session.isText(c.id)) out.push({ id: c.id, name });
         walk(c.id, c.id === 0 ? '' : name);
       }
@@ -57,34 +58,34 @@
 }} />
 
 {#if shown}
-  <div class="selection" role="region" aria-label="Selected people" tabindex="-1" bind:this={panel}>
+  <div class="selection" role="region" aria-label={t('selection.people')} tabindex="-1" bind:this={panel}>
     <div class="summary">
-      <span aria-live="polite">{selected.length} selected{includesSelf ? ', including you' : ''}</span>
-      <button disabled={session.movingUsers} onclick={clear} title="Clear selection (Escape)">{result && !selected.length ? 'Done' : 'Clear'}</button>
+      <span aria-live="polite">{includesSelf ? t('selection.countSelf', { n: selected.length }) : t('selection.count', { n: selected.length })}</span>
+      <button disabled={session.movingUsers} onclick={clear} title={t('selection.clearHint')}>{result && !selected.length ? t('common.done') : t('common.clear')}</button>
     </div>
     {#if selected.length}
       <div class="move">
-        <select aria-label="Move selected people to" bind:value={destination} disabled={session.movingUsers}>
-          <option value="" disabled>Move to...</option>
+        <select aria-label={t('selection.moveTo')} bind:value={destination} disabled={session.movingUsers}>
+          <option value="" disabled>{t('selection.moveToOption')}</option>
           {#each channels as c (c.id)}
             {@const same = selected.every(u => u.channelId === c.id)}
-            <option value={String(c.id)} disabled={same}>{c.name}{same ? ' (already here)' : ''}</option>
+            <option value={String(c.id)} disabled={same}>{c.name}{same ? ` ${t('selection.alreadyHere')}` : ''}</option>
           {/each}
         </select>
-        <button class="btn primary" disabled={!movable || session.movingUsers} onclick={move}>Move {selected.length} {selected.length === 1 ? 'person' : 'people'}</button>
+        <button class="btn primary" disabled={!movable || session.movingUsers} onclick={move}>{tn('selection.move', selected.length)}</button>
       </div>
-      {#if includesSelf}<p>You will join the destination too. Locked channels may ask you for a password.</p>{/if}
-      {#if hidden}<p>{hidden} selected {hidden === 1 ? 'person is' : 'people are'} outside this view.</p>{/if}
+      {#if includesSelf}<p>{t('selection.joinToo')}</p>{/if}
+      {#if hidden}<p>{tn('selection.outside', hidden)}</p>{/if}
     {:else if session.selectingUsers}
-      <p>Tap people to select them.</p>
+      <p>{t('selection.tap')}</p>
     {/if}
     {#if result}
-      <p role="status">{#if session.movingUsers}Moving to {result.channelName}: {moved} of {result.people.length} confirmed.
-        {:else}Moved {moved} of {result.people.length} to {result.channelName}.{#if already} {already} already there.{/if}{#if failed.length} {failed.length} not moved or unconfirmed.{/if}{/if}</p>
-      {#if result.people.some(p => p.status === 'password')}<p>Waiting for your channel password.</p>{/if}
+      <p role="status">{#if session.movingUsers}{t('selection.moving', { channel: result.channelName, moved, total: result.people.length })}
+        {:else}{t('selection.moved', { channel: result.channelName, moved, total: result.people.length })}{#if already} {t('selection.already', { n: already })}{/if}{#if failed.length} {t('selection.failed', { n: failed.length })}{/if}{/if}</p>
+      {#if result.people.some(p => p.status === 'password')}<p>{t('selection.password')}</p>{/if}
       {#if failed.length}
-        <details open><summary>Move details</summary><ul class="review">
-          {#each failed as person (person.id)}<li><span>{person.name}<small>{person.reason}</small></span></li>{/each}
+        <details open><summary>{t('selection.details')}</summary><ul class="review">
+          {#each failed as person (person.id)}<li><span>{person.name}<small>{person.reason === 'You cannot move people out of this channel.' ? t('selection.denied') : person.reason}</small></span></li>{/each}
         </ul></details>
       {/if}
     {/if}
