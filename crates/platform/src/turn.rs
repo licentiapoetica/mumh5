@@ -561,8 +561,15 @@ impl RelayAddressGenerator for Generator {
     }
 }
 enum Sender {
-    Udp(Arc<UdpSocket>),
+    /// The socket and the client's address as that socket reported it (`::ffff:` form on `::`).
+    Udp(Arc<UdpSocket>, SocketAddr),
     Tcp(mpsc::Sender<Vec<u8>>),
+}
+/// A socket bound to `::` (the default) reports IPv4 clients as `::ffff:a.b.c.d`. The relay works
+/// with the plain IPv4 form: STUN reports it back, an IPv4 allocation needs an IPv4 relay address
+/// found from it, and the per-address quotas count by it.
+fn plain(address: SocketAddr) -> SocketAddr {
+    SocketAddr::new(address.ip().to_canonical(), address.port())
 }
 struct PacketConn {
     rx: Mutex<mpsc::Receiver<Vec<u8>>>,
@@ -590,7 +597,7 @@ impl Conn for PacketConn {
             return Err(io_error("TURN client mismatch"));
         }
         match &self.sender {
-            Sender::Udp(socket) => Ok(socket.send_to(b, target).await?),
+            Sender::Udp(socket, wire) => Ok(socket.send_to(b, *wire).await?),
             Sender::Tcp(tx) => {
                 let mut p = b.to_vec();
                 p.resize((p.len() + 3) & !3, 0);
@@ -638,7 +645,7 @@ async fn serve_client(conn: Arc<PacketConn>, state: ContextState) -> Result<()> 
     let local = if conn.local.ip().is_unspecified() {
         local_ip(conn.peer)?
     } else {
-        conn.local.ip()
+        conn.local.ip().to_canonical()
     };
     let server = Server::new(ServerConfig {
         conn_configs: vec![ConnConfig {
@@ -673,8 +680,8 @@ async fn serve_client(conn: Arc<PacketConn>, state: ContextState) -> Result<()> 
 }
 async fn tcp_client(tcp: TcpStream, state: ContextState) -> Result<()> {
     tcp.set_nodelay(true)?;
-    let local = tcp.local_addr()?;
-    let peer = tcp.peer_addr()?;
+    let local = plain(tcp.local_addr()?);
+    let peer = plain(tcp.peer_addr()?);
     let cancel = state.cancel.child_token();
     let (tx, rx) = mpsc::channel(64);
     let (out, mut writes) = mpsc::channel(64);
@@ -801,7 +808,8 @@ async fn udp_loop(socket: Arc<UdpSocket>, state: ContextState, stop: Cancellatio
             }),
             r = socket.recv_from(&mut buffer) => {
                 // An ICMP error for an earlier reply (a client gone) must not end the server.
-                let Ok((n, addr)) = r else { continue };
+                let Ok((n, wire)) = r else { continue };
+                let addr = plain(wire);
                 if n < 4 {
                     continue;
                 }
@@ -822,7 +830,7 @@ async fn udp_loop(socket: Arc<UdpSocket>, state: ContextState, stop: Cancellatio
                     }
                     let (tx, rx) = mpsc::channel(64);
                     let c = stop.child_token();
-                    let conn = Arc::new(PacketConn { rx: Mutex::new(rx), sender: Sender::Udp(socket.clone()), local, peer: addr, cancel: c.clone() });
+                    let conn = Arc::new(PacketConn { rx: Mutex::new(rx), sender: Sender::Udp(socket.clone(), wire), local, peer: addr, cancel: c.clone() });
                     let s = state.clone();
                     let closed = c.clone();
                     tokio::spawn(async move {
@@ -1122,6 +1130,54 @@ mod integration_tests {
                 let (n, source) = peer.recv_from(&mut buffer).await?;
                 assert_eq!(&buffer[..n], b"outgoing");
                 assert_eq!(source, relay.local_addr()?);
+                peer.send_to(b"incoming", source).await?;
+                let (n, source) = relay.recv_from(&mut buffer).await?;
+                assert_eq!(&buffer[..n], b"incoming");
+                assert_eq!(source, peer_addr);
+                relay.close().await?;
+                client.close().await?;
+            }
+            server.close().await;
+            anyhow::Ok(())
+        })
+        .await??;
+        Ok(())
+    }
+    /// The gateway binds `::` by default, where IPv4 clients arrive as `::ffff:a.b.c.d`. They must
+    /// still get their IPv4 address from STUN and an IPv4 relay.
+    #[tokio::test]
+    async fn dual_stack_bind_serves_ipv4_clients() -> Result<()> {
+        tokio::time::timeout(Duration::from_secs(15), async {
+            let mut server = TurnServer::start(
+                Options {
+                    bind: "[::]:0".parse()?,
+                    min_port: 0,
+                    max_port: 0,
+                    allow_private: true,
+                    ..Default::default()
+                },
+                None,
+            )
+            .await?;
+            for tcp in [false, true] {
+                let client = client(&server, tcp).await?;
+                if !tcp {
+                    let mapped = client.send_binding_request().await?;
+                    assert!(mapped.is_ipv4(), "STUN answered {mapped}");
+                    assert_eq!(mapped.ip(), IpAddr::from([127, 0, 0, 1]));
+                }
+                let relay = client.allocate().await?;
+                assert!(
+                    relay.local_addr()?.is_ipv4(),
+                    "relayed {}",
+                    relay.local_addr()?
+                );
+                let peer = UdpSocket::bind("127.0.0.1:0").await?;
+                let peer_addr = peer.local_addr()?;
+                relay.send_to(b"outgoing", peer_addr).await?;
+                let mut buffer = [0; 2048];
+                let (n, source) = peer.recv_from(&mut buffer).await?;
+                assert_eq!(&buffer[..n], b"outgoing");
                 peer.send_to(b"incoming", source).await?;
                 let (n, source) = relay.recv_from(&mut buffer).await?;
                 assert_eq!(&buffer[..n], b"incoming");
