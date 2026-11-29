@@ -1,8 +1,10 @@
 <script lang="ts">
+  import { permissionGroupName, permissionName } from '../lib/access-labels.ts';
   import Icon from './Icon.svelte';
   import { session } from '../lib/session.svelte.ts';
   import { PERM, type AclEntry } from '../core/client.ts';
   import { PERMISSION_GROUPS, explain, type AccessLevel, type Person } from '../core/access.ts';
+  import { t } from '../lib/i18n.svelte.ts';
 
   let { levels, isRoot, dirty, ruleLabel }: {
     levels: AccessLevel[] | null;
@@ -11,13 +13,13 @@
     ruleLabel: (r: AclEntry) => string;
   } = $props();
 
-  const VERBS: Record<number, string> = {
-    [PERM.Traverse]: 'pass through this channel', [PERM.Enter]: 'join this channel', [PERM.Speak]: 'speak here',
-    [PERM.Whisper]: 'whisper to this channel', [PERM.TextMessage]: 'send messages here', [PERM.Listen]: 'listen to this channel',
-    [PERM.MuteDeafen]: 'mute others here', [PERM.Move]: 'move people here', [PERM.Kick]: 'kick people', [PERM.Ban]: 'ban people',
-    [PERM.ResetUserContent]: 'remove the content of others', [PERM.MakeChannel]: 'create channels here',
-    [PERM.MakeTempChannel]: 'create temporary channels here', [PERM.LinkChannel]: 'link this channel',
-    [PERM.Register]: 'register others', [PERM.SelfRegister]: 'register themselves', [PERM.Write]: 'administer this channel'
+  const VERBS: Record<number, () => string> = {
+    [PERM.Traverse]: () => t('verb.traverse'), [PERM.Enter]: () => t('verb.enter'), [PERM.Speak]: () => t('verb.speak'),
+    [PERM.Whisper]: () => t('verb.whisper'), [PERM.TextMessage]: () => t('verb.message'), [PERM.Listen]: () => t('verb.listen'),
+    [PERM.MuteDeafen]: () => t('verb.mute'), [PERM.Move]: () => t('verb.move'), [PERM.Kick]: () => t('verb.kick'), [PERM.Ban]: () => t('verb.ban'),
+    [PERM.ResetUserContent]: () => t('verb.reset'), [PERM.MakeChannel]: () => t('verb.create'),
+    [PERM.MakeTempChannel]: () => t('verb.createTemp'), [PERM.LinkChannel]: () => t('verb.link'),
+    [PERM.Register]: () => t('verb.register'), [PERM.SelfRegister]: () => t('verb.selfRegister'), [PERM.Write]: () => t('verb.admin')
   };
 
   const users = $derived(session.allUsers());
@@ -36,37 +38,39 @@
 
   const headline = $derived.by(() => {
     if (!result || !user) return '';
-    const word = result.verdict === 'allowed' ? 'can' : result.verdict === 'denied' ? 'cannot' : 'may be able to';
-    return `${user.name} ${word} ${VERBS[bit]}`;
+    const params = { name: user.name, action: VERBS[bit]?.() ?? '' };
+    return result.verdict === 'allowed' ? t('check.can', params)
+      : result.verdict === 'denied' ? t('check.cannot', params)
+      : t('check.may', params);
   });
 
   const reason = $derived.by(() => {
     const r = result;
     if (!r) return '';
-    if (r.superUser) return 'SuperUser can do everything except speak and whisper.';
-    if (r.verdict === 'depends') return r.steps.length ? 'It depends on a password, access token or certificate that clients cannot see.' : 'Not enough is known to answer this.';
-    if (r.blockedAt) return `They cannot pass through ${r.blockedAt}.`;
-    if (r.byBan) return 'Anyone who can ban can also kick.';
-    if (r.byAdministrator) return 'Administrator overrides the rules that deny this.';
+    if (r.superUser) return t('check.superUser');
+    if (r.verdict === 'depends') return r.steps.length ? t('check.hidden') : t('check.unknown');
+    if (r.blockedAt) return t('check.blocked', { channel: r.blockedAt });
+    if (r.byBan) return t('check.byBan');
+    if (r.byAdministrator) return t('check.byAdmin');
     const decides = r.steps.find(s => s.decides);
-    if (decides) return `Decided by ${ruleLabel(decides.rule)} in ${decides.channel}.`;
-    return r.verdict === 'allowed' ? 'Allowed by default.' : 'No rule allows this.';
+    if (decides) return t('check.decidedBy', { rule: ruleLabel(decides.rule), channel: decides.channel });
+    return r.verdict === 'allowed' ? t('check.default') : t('check.noRule');
   });
 </script>
 
 <div class="picks">
   <div>
-    <label for="check-who">Person</label>
+    <label for="check-who">{t('check.person')}</label>
     <select id="check-who" bind:value={picked}>
-      {#each users as u (u.session)}<option value={u.session}>{u.name}{u.session === mine ? ' (you)' : ''}</option>{/each}
+      {#each users as u (u.session)}<option value={u.session}>{u.name}{u.session === mine ? ` ${t('common.youMark')}` : ''}</option>{/each}
     </select>
   </div>
   <div>
-    <label for="check-what">Action</label>
+    <label for="check-what">{t('check.action')}</label>
     <select id="check-what" bind:value={bit}>
       {#each PERMISSION_GROUPS as g (g.name)}
-        <optgroup label={g.name}>
-          {#each g.items as p (p.bit)}<option value={p.bit}>{p.name}{p.rootOnly && !isRoot ? ' (server)' : ''}</option>{/each}
+        <optgroup label={permissionGroupName(g.name)}>
+          {#each g.items as p (p.bit)}<option value={p.bit}>{permissionName(p.bit)}{p.rootOnly && !isRoot ? ` ${t('check.serverMark')}` : ''}</option>{/each}
         </optgroup>
       {/each}
     </select>
@@ -74,27 +78,27 @@
 </div>
 
 {#if !levels}
-  <p class="dim">Loading rules...</p>
+  <p class="dim">{t('check.loading')}</p>
 {:else if result}
   <div class="answer {result.verdict}" role="status">
     <span class="mark"><Icon name={result.verdict === 'allowed' ? 'check' : result.verdict === 'denied' ? 'x' : 'info'} size={18} /></span>
     <div><strong>{headline}</strong><p>{reason}</p></div>
   </div>
   {#if result.steps.length}
-    <h4>Rules, in the order the server applies them</h4>
+    <h4>{t('check.rules')}</h4>
     <ol>
       {#each result.steps as s, i (i)}
         <li class:decides={s.decides}>
           <span class="effect {s.effect}"><Icon name={s.effect === 'allow' ? 'check' : 'x'} size={13} /></span>
           <span class="who">{ruleLabel(s.rule)}</span>
           <span class="where">{s.channel}</span>
-          <span class="tag">{s.uncertain ? 'If they have it' : s.decides ? 'Decides' : s.effect === 'allow' ? 'Allows' : 'Denies'}</span>
+          <span class="tag">{s.uncertain ? t('check.ifHas') : s.decides ? t('check.decides') : s.effect === 'allow' ? t('check.allows') : t('check.denies')}</span>
         </li>
       {/each}
     </ol>
   {/if}
-  {#if result.incomplete}<p class="dim small">Some parent channels cannot be read with your rights, so this may be incomplete.</p>{/if}
-  {#if dirty}<p class="dim small">Includes your unsaved changes.</p>{/if}
+  {#if result.incomplete}<p class="dim small">{t('check.incomplete')}</p>{/if}
+  {#if dirty}<p class="dim small">{t('check.unsaved')}</p>{/if}
 {/if}
 
 <style>
