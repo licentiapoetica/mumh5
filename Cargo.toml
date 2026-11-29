@@ -21,6 +21,7 @@ uuid = { version = "1", features = ["v4", "serde"] }
 openssl = "0.10"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "stream"] }
 futures-util = "0.3"
+tracing = "0.1"
 mumh5-core = { path = "crates/core", default-features = false }
 mumh5-platform = { path = "crates/platform" }
 

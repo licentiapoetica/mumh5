@@ -26,7 +26,6 @@ use serde_json::{Value, json};
 use std::{
     collections::HashMap,
     net::{IpAddr, SocketAddr},
-    path::PathBuf,
     sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
@@ -35,22 +34,7 @@ use tokio::{
     sync::Semaphore,
 };
 use tower_http::services::{ServeDir, ServeFile};
-#[derive(Parser)]
-#[command(about = "mumh5 browser UI and native Rust Mumble gateway")]
-struct Options {
-    #[arg(long)]
-    bind: Option<SocketAddr>,
-    /// Explicit permitted target, HOST[:PORT][=Label]; repeat for multiple servers.
-    #[arg(long = "server")]
-    servers: Vec<String>,
-    /// Permit public targets; private targets require --allow-private or explicit --server.
-    #[arg(long)]
-    allow_any: bool,
-    #[arg(long)]
-    allow_private: bool,
-    #[arg(long)]
-    assets: Option<PathBuf>,
-}
+use tracing_subscriber::EnvFilter;
 struct App {
     config: Arc<config::Config>,
     turn: Option<TurnServer>,
@@ -255,7 +239,7 @@ fn mumpeer_issuer(app: &App) -> Option<mumh5_platform::turn::LaneIssuer> {
     }
     app.turn.as_ref()?.lane_issuer()
 }
-async fn relay(State(app): State<Shared>) -> Response {
+async fn relay(State(app): State<Shared>, Extension(client): Extension<SocketAddr>) -> Response {
     let Some(turn) = &app.turn else {
         return (
             StatusCode::NOT_FOUND,
@@ -268,6 +252,7 @@ async fn relay(State(app): State<Shared>) -> Response {
     }
     match turn.credentials() {
         Ok((username, credential)) => {
+            tracing::debug!(client = %client.ip(), "relay: credentials handed out");
             let mut v =
                 json!({"port":turn.port,"username":username,"credential":credential,"ttl":43200});
             if !app.config.turn_urls.is_empty() {
@@ -458,6 +443,7 @@ async fn tunnel(mut ws: WebSocket, app: Shared, address: SocketAddr) -> Result<(
         .err()
         .map(|e| format!("{e:#}"))
         .unwrap_or_else(|| "Connection closed".into());
+    tracing::debug!(client = %address.ip(), %reason, "connection closed");
     let _ = ws
         .send(Message::Text(
             json!({"type":"close","reason":reason}).to_string().into(),
@@ -466,24 +452,34 @@ async fn tunnel(mut ws: WebSocket, app: Shared, address: SocketAddr) -> Result<(
     let _ = ws.close().await;
     result
 }
-#[tokio::main]
-async fn main() -> Result<()> {
-    let options = Options::parse();
-    let mut cfg = config::Config::from_env()?;
-    if let Some(bind) = options.bind {
-        cfg.bind = bind;
-    }
-    if let Some(assets) = options.assets {
-        cfg.assets = assets;
-    }
-    for s in options.servers {
-        cfg.servers.extend(config::servers(&s)?);
-    }
-    cfg.allow_any |= options.allow_any;
-    cfg.allow_private |= options.allow_private;
-    if cfg.servers.is_empty() && !cfg.allow_any {
-        anyhow::bail!("Set MUMH5_SERVERS, MUMH5_DEFAULT_SERVER, --server or --allow-any");
-    }
+fn main() -> Result<()> {
+    // Settings are read before the runtime starts its threads (see forget_empty_settings).
+    config::forget_empty_settings();
+    let cfg = config::Config::from_options(config::Options::parse())?;
+    logging(cfg.debug);
+    tokio::runtime::Runtime::new()?.block_on(run(cfg))
+}
+
+/// RUST_LOG decides when it is set. Otherwise only problems are logged, and with MUMH5_DEBUG also
+/// the gateway's relay and connection events. The relay library logs single packets even at info,
+/// so it stays at warn then.
+fn logging(debug: bool) {
+    let default = if debug {
+        "warn,mumh5_web=debug,mumh5_platform=debug"
+    } else {
+        "warn,turn=off"
+    };
+    let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new(default));
+    // No color codes where nobody reads a terminal (docker logs, journald)
+    let color = std::io::IsTerminal::is_terminal(&std::io::stderr());
+    tracing_subscriber::fmt()
+        .with_env_filter(filter)
+        .with_writer(std::io::stderr)
+        .with_ansi(color)
+        .init();
+}
+
+async fn run(cfg: config::Config) -> Result<()> {
     let turn = if let Some(opts) = cfg.turn.clone() {
         Some(TurnServer::start(opts, None).await?)
     } else {
@@ -491,13 +487,12 @@ async fn main() -> Result<()> {
     };
     let assets_path = cfg.assets.clone();
     let bind = cfg.bind;
-    if cfg.debug {
-        eprintln!(
-            "mumh5 gateway: {} permitted targets, {} connection slots",
-            cfg.servers.len(),
-            cfg.max_connections
-        );
-    }
+    let shards = cfg.threads;
+    tracing::info!(
+        servers = cfg.servers.len(),
+        connections = cfg.max_connections,
+        "gateway configured"
+    );
     let app = Arc::new(App {
         crypto: Arc::new(Semaphore::new(4)),
         connections: Arc::new(Semaphore::new(cfg.max_connections)),
@@ -534,7 +529,7 @@ async fn main() -> Result<()> {
         .with_state(app);
     let service = router.into_make_service_with_connect_info::<SocketAddr>();
     let stop = tokio_util::sync::CancellationToken::new();
-    let Some(shards) = shard_count() else {
+    let Some(shards) = shard_count(shards) else {
         let listener = tokio::net::TcpListener::bind(bind).await?;
         println!("mumh5: http://{}", listener.local_addr()?);
         let stopped = stop.clone();
@@ -592,17 +587,8 @@ async fn main() -> Result<()> {
 /// per packet, while one busy thread takes many ready sockets per wakeup: at 14,400 voice
 /// packets/s one shard used half the CPU of 16. Raise it when one core is not enough. Only
 /// Linux spreads connections over listeners sharing a port; elsewhere the main runtime serves.
-fn shard_count() -> Option<usize> {
-    if !cfg!(target_os = "linux") {
-        return None;
-    }
-    Some(
-        std::env::var("MUMH5_THREADS")
-            .ok()
-            .and_then(|v| v.parse::<usize>().ok())
-            .filter(|n| *n > 0)
-            .unwrap_or(1),
-    )
+fn shard_count(threads: usize) -> Option<usize> {
+    cfg!(target_os = "linux").then_some(threads)
 }
 
 /// `shared` lets the shards bind one port. Only then: a lone listener with SO_REUSEPORT would let

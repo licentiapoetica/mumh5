@@ -229,10 +229,12 @@ impl AuthHandler for Credentials {
             .and_then(|n| n.parse::<u64>().ok())
             .unwrap_or(0);
         if !self.relay || expiry <= now || expiry > now + 12 * 3600 + 60 {
+            tracing::debug!(client = %src, "relay: credentials refused, expired or relay off");
             return Err(turn::Error::Other("Expired TURN credentials".into()));
         }
         // Without its registered lane a lane credential gets nothing at all.
         if is_lane_user(user) && !self.lanes.as_ref().is_some_and(|l| l.has(user)) {
+            tracing::debug!(client = %src, "relay: credentials refused, unknown mumpeer lane");
             return Err(turn::Error::Other("Unknown mumpeer lane".into()));
         }
         let password =
@@ -378,11 +380,13 @@ impl Conn for RelayConn {
         match &self.kind {
             RelayKind::Udp(socket) => {
                 if target.ip() != self.public && !self.allow_private && private(target.ip()) {
+                    tracing::debug!(relayed = %self.local, peer = %target, "relay: private peer refused");
                     return Err(io_error("Private TURN peer denied"));
                 }
                 if target.ip() == self.public && !self.public.is_loopback() {
                     // A client of this relay, by its relayed address: only live allocation ports.
                     if !self.own_port(target.port()) {
+                        tracing::debug!(relayed = %self.local, peer = %target, "relay: local port refused");
                         return Err(io_error("Relay may only reach its own allocations"));
                     }
                     target.set_ip(if target.is_ipv4() {
@@ -486,6 +490,25 @@ impl RelayAddressGenerator for Generator {
             .unwrap_or(self.opts.public_ip.is_none_or(|ip| ip.is_ipv4() == v4))
     }
     async fn allocate_conn(
+        &self,
+        v4: bool,
+        requested: u16,
+    ) -> TurnResult<(Arc<dyn Conn + Send + Sync>, SocketAddr)> {
+        let result = self.allocate(v4, requested).await;
+        // The library answers every refusal with the same 508, so the reason is only here.
+        match &result {
+            Ok((_, relayed)) => {
+                tracing::debug!(client = %self.client, %relayed, "relay: allocation granted")
+            }
+            Err(error) => {
+                tracing::debug!(client = %self.client, %error, "relay: allocation refused")
+            }
+        }
+        result
+    }
+}
+impl Generator {
+    async fn allocate(
         &self,
         v4: bool,
         requested: u16,
