@@ -1299,6 +1299,34 @@ try {
   await page.getByRole('dialog', { name: 'Profile of bob' }).waitFor({ state: 'detached' });
   console.log('ok: user context menu and profile');
 
+  // Muted for me, from the menu or with the volume at 0%, is marked wherever the person shows
+  const bobUser = page.locator('.sidebar .user', { hasText: 'bob' });
+  const bobMark = bobUser.getByTitle('Muted for me', { exact: true });
+  const markedCard = page.getByRole('dialog', { name: 'Profile of bob' });
+  const checkMarked = async (how: string) => {
+    await bobMark.waitFor();
+    await bobUser.click();
+    await markedCard.locator('.flags', { hasText: 'Muted for me' }).waitFor();
+    await page.keyboard.press('Escape');
+    await markedCard.waitFor({ state: 'detached' });
+    console.log(`ok: ${how} shows an indicator`);
+  };
+  assert.equal(await bobMark.count(), 0);
+  await bobUser.click({ button: 'right' });
+  await menuItem('Mute for me').click();
+  await checkMarked('mute for me');
+  await bobUser.click({ button: 'right' });
+  await menuItem('Mute for me').click();
+  await bobMark.waitFor({ state: 'detached' });
+  await bobUser.click({ button: 'right' });
+  await page.getByRole('slider', { name: 'Volume' }).fill('0');
+  await page.keyboard.press('Escape');
+  await checkMarked('volume 0%');
+  await bobUser.click({ button: 'right' });
+  await page.getByRole('slider', { name: 'Volume' }).fill('1');
+  await page.keyboard.press('Escape');
+  await bobMark.waitFor({ state: 'detached' });
+
   // Poke: a private message with a marker; mumh5 shows it as a popup with its own sound
   const poked = new Promise<string>(res => bob.on('text', m => { if (decodePoke(m.html) != null) res(m.html); }));
   await page.locator('.sidebar .user', { hasText: 'bob' }).click({ button: 'right' });
@@ -2677,6 +2705,12 @@ try {
   const pump2 = setInterval(() => { const pk = echo2.shift(); if (pk) bob.sendVoiceTunnel(pk); }, 20);
   await page.locator('.stage .tile.talking', { hasText: 'bob' }).waitFor({ timeout: 3000 });
   clearInterval(pump2);
+  await bobTile.click({ button: 'right' });
+  await menuItem('Mute for me').click();
+  await bobTile.getByTitle('Muted for me', { exact: true }).waitFor();
+  await bobTile.click({ button: 'right' });
+  await menuItem('Mute for me').click();
+  await bobTile.getByTitle('Muted for me', { exact: true }).waitFor({ state: 'detached' });
   await page.setViewportSize({ width: 1280, height: 800 });
   await stage.waitFor({ state: 'detached' }); // wide layouts use the member list instead
   console.log('ok: voice tiles on small windows show who is talking');
