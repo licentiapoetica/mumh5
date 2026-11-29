@@ -15,9 +15,9 @@ use std::{
     about = "mumh5 web app and Mumble gateway for browsers"
 )]
 pub struct Options {
-    /// Mumble servers browsers may connect to: host[:port][=Label],...
-    #[arg(long, env = "MUMH5_SERVERS", default_value = "")]
-    pub servers: String,
+    /// Mumble servers browsers may connect to: host[:port][=Label],... (--server may repeat)
+    #[arg(long, alias = "server", env = "MUMH5_SERVERS", action = ArgAction::Append, value_delimiter = ',')]
+    pub servers: Vec<String>,
     /// One server added to the saved servers of each browser, also allowed: host[:port][=Label]
     #[arg(long, env = "MUMH5_DEFAULT_SERVER", default_value = "")]
     pub default_server: String,
@@ -34,7 +34,12 @@ pub struct Options {
     #[arg(long, env = "MUMH5_BIND", default_value = "127.0.0.1")]
     pub bind: IpAddr,
     /// The web build to serve (dist-web)
-    #[arg(long = "static", env = "MUMH5_STATIC", default_value = "frontend/dist")]
+    #[arg(
+        long = "static",
+        alias = "assets",
+        env = "MUMH5_STATIC",
+        default_value = "frontend/dist"
+    )]
     pub static_dir: PathBuf,
     /// Allowed Origin headers, comma separated; empty means the page's own host, * allows all
     #[arg(long, env = "MUMH5_ORIGINS", default_value = "")]
@@ -182,7 +187,7 @@ pub fn forget_empty_settings() {
 }
 impl Config {
     pub fn from_options(o: Options) -> Result<Self> {
-        let mut servers = servers(&o.servers)?;
+        let mut servers = servers(&o.servers.join(","))?;
         let default = servers::parse_default(&o.default_server, &mut servers)?;
         if servers.is_empty() && !o.allow_any {
             bail!("Set MUMH5_SERVERS, MUMH5_DEFAULT_SERVER or MUMH5_ALLOW_ANY");
@@ -339,5 +344,18 @@ mod tests {
         );
         assert!(parse(&[&s[..], &["--turn-ports", "50000"]].concat()).is_err());
         assert!(parse(&[&s[..], &["--bind", "localhost"]].concat()).is_err());
+        // The older flag form, as the Rust branch's docs use it
+        let old = parse(&[
+            "--server",
+            "a.example",
+            "--server",
+            "b.example:1=B",
+            "--assets",
+            "x",
+        ]);
+        let old = old.unwrap();
+        assert_eq!(old.servers.len(), 2);
+        assert_eq!(old.servers[1].label, "B");
+        assert_eq!(old.assets, PathBuf::from("x"));
     }
 }
