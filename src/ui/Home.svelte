@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { reasonText } from '../lib/error-text.ts';
   import Background from './Background.svelte';
   import Icon from './Icon.svelte';
   import { t, tn } from '../lib/i18n.svelte.ts';
@@ -59,14 +60,14 @@
           {:else if d.kind === 'rejected'}{t('home.refused')}
           {:else}{t('home.lost')}{/if}
         </h2>
-        {#if d.reason}<p class="reason">{d.reason}</p>{/if}
+        {#if d.reason}<p class="reason">{reasonText(d.reason)}</p>{/if}
         <p class="where">{session.server?.label}</p>
         <div class="row"><button class="btn primary" onclick={() => session.reconnect()}>{t('home.reconnect')}</button></div>
       </div>
     {:else if session.error}
       <div class="ended bad">
         <h2>{t('home.couldNotConnect')}</h2>
-        <p class="reason">{session.error}</p>
+        <p class="reason">{reasonText(session.error)}</p>
         {#if session.server}<p class="where">{session.server.label}</p>{/if}
       </div>
     {/if}
