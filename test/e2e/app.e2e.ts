@@ -875,6 +875,21 @@ try {
   await page.getByRole('button', { name: 'Done', exact: true }).click();
   console.log('ok: color schemes, hints off by default and can be turned on');
 
+  // Another language applies at once, in the dialog and behind it, and back
+  await page.getByTitle('Settings').click();
+  await page.getByRole('tab', { name: 'Accessibility' }).click();
+  await page.locator('#s-lang').selectOption('de');
+  const german = page.getByRole('dialog', { name: 'Einstellungen' });
+  await german.getByRole('tab', { name: 'Darstellung' }).click();
+  await german.getByRole('radio', { name: 'Dunkel', exact: true }).waitFor();
+  assert.equal(await page.evaluate(() => document.documentElement.lang), 'de');
+  assert.equal(await titleOf(), 'Server hinzufügen');
+  await german.getByRole('tab', { name: 'Barrierefreiheit' }).click();
+  await page.locator('#s-lang').selectOption('auto');
+  await page.getByRole('button', { name: 'Done', exact: true }).click();
+  assert.equal(await titleOf(), 'Add a server');
+  console.log('ok: the interface changes language without a reload');
+
   // A newer build on GitHub: a bar on top, the same in Settings > About, hidden until the next one
   const updateBar = page.locator('.update-bar');
   await updateBar.getByText('A newer mumh5 is available (3 changes).').waitFor();
