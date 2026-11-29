@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { statusText } from '../lib/status-text.ts';
   import { currentLanguage, t, tn } from '../lib/i18n.svelte.ts';
   import { onDestroy, onMount } from 'svelte';
   import { files, type Transfer } from '../lib/files.svelte.ts';
@@ -41,7 +42,7 @@
     const l = p.link;
     if (!l) return '';
     const r = { route: LINK[l.route] };
-    const why = l.reason ? `: ${l.reason}` : '';
+    const why = l.reason ? `: ${statusText(l.reason)}` : '';
     if (l.state === 'ask') return t('transfer.link.ask', r);
     if (l.state === 'connecting') return t('transfer.link.connecting', r);
     if (l.state === 'open') return p.state === 'done' ? t('transfer.link.used', r) : t('transfer.link.up', r);
@@ -72,7 +73,7 @@
     <dt>{t('channel.check')}</dt><dd title={t('transfer.hashHint')}>{meta.h.slice(0, 16)}...{transfer?.state === 'ready' && downloading ? `, ${t('transfer.matched')}` : downloading ? `, ${t('transfer.checkedLater')}` : ''}</dd>
     {#if serverRtt != null}<dt>{t('transfer.rtt')}</dt><dd>{serverRtt} ms</dd>{/if}
     <dt>{t('transfer.linksHere')}</dt><dd>{SETTING[store.settings.fileLink] ?? SETTING.off}</dd>
-    {#if store.settings.fileLink !== 'off'}<dt>{t('transfer.mumpeer')}</dt><dd>{session.mumpeer.fileStatus}</dd>{/if}
+    {#if store.settings.fileLink !== 'off'}<dt>{t('transfer.mumpeer')}</dt><dd>{statusText(session.mumpeer.fileStatus)}</dd>{/if}
   </dl>
 
   {#snippet people(title: string, list: PeerStat[])}

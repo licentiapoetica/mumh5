@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { statusText } from '../lib/status-text.ts';
   import { untrack } from 'svelte';
   import Icon from './Icon.svelte';
   import MediaCard from './MediaCard.svelte';
@@ -40,7 +41,7 @@
       const route = transfer.link === 'direct' ? `, ${t('stats.direct')}` : transfer.link === 'relay' ? `, ${t('file.throughRelay')}` : transfer.link === 'mumpeer' ? `, ${t('file.throughMumpeer')}` : '';
       return `${t('stats.of', { n: formatBytes(transfer.got), total: formatBytes(meta.s) })}${transfer.rate ? `, ${formatBytes(Math.round(transfer.rate))}/s` : ''}${route}`;
     }
-    if (transfer.state === 'failed') return transfer.error;
+    if (transfer.state === 'failed') return statusText(transfer.error);
     return formatBytes(meta.s) + (transfer.sending ? `, ${t('file.sendingTo', { n: transfer.sending })}${sendRate > 0 ? `, ${formatBytes(Math.round(sendRate))}/s` : ''}` : '');
   });
 

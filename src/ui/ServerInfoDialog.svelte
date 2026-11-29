@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { statusText } from '../lib/status-text.ts';
   import Modal from './Modal.svelte';
   import { session } from '../lib/session.svelte.ts';
   import { mumpeerSupported } from '../lib/native.ts';
@@ -29,7 +30,7 @@
       {#if mumpeerSupported()}
         <dt>{t('info.mumpeer')}</dt>
         <dd>
-          {session.mumpeer.status}
+          {statusText(session.mumpeer.status)}
           {#if session.mumpeer.enabled && session.mumpeer.canTrust}
             <button class="btn small" onclick={() => session.mumpeer.trust()}>{t('info.trustRelay')}</button>
           {/if}

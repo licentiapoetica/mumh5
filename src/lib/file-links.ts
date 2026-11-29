@@ -4,6 +4,7 @@
 import { CHUNK_BYTES, PieceCollector, chunks, parseWant } from '../core/file-direct.ts';
 import { fromRanges } from '../core/file-transfer.ts';
 import { gathered, iceServers } from './ice.ts';
+import { t } from './i18n.svelte.ts';
 
 export const linksSupported = () => typeof RTCPeerConnection !== 'undefined';
 
@@ -38,7 +39,10 @@ async function routeOf(pc: RTCPeerConnection): Promise<'direct' | 'relay'> {
   }
 }
 
-const KIND: Record<string, string> = { host: 'direct', srflx: 'through a router', prflx: 'through a router', relay: 'relayed' };
+const KIND: Record<string, () => string> = {
+  host: () => t('stats.direct'), srflx: () => t('path.router'),
+  prflx: () => t('path.router'), relay: () => t('path.relayed')
+};
 
 // The path a link took, for the details of a transfer: protocol, how each side was reached, round trip
 async function pathOf(pc: RTCPeerConnection | null, mumpeer: boolean): Promise<string> {
@@ -48,12 +52,12 @@ async function pathOf(pc: RTCPeerConnection | null, mumpeer: boolean): Promise<s
     let pair: any;
     stats.forEach(r => { if (r.type === 'transport' && r.selectedCandidatePairId) pair = stats.get(r.selectedCandidatePairId); });
     stats.forEach(r => { if (!pair && r.type === 'candidate-pair' && r.state === 'succeeded' && r.nominated) pair = r; });
-    if (!pair) return 'not connected yet';
+    if (!pair) return t('path.notYet');
     const local = stats.get(pair.localCandidateId), remote = stats.get(pair.remoteCandidateId);
     const rtt = pair.currentRoundTripTime != null ? `, ${Math.round(pair.currentRoundTripTime * 1000)} ms` : '';
-    if (mumpeer) return `mumpeer lane${rtt}`;
+    if (mumpeer) return `${t('path.lane')}${rtt}`;
     const proto = String(local?.relayProtocol ?? local?.protocol ?? '').toUpperCase();
-    return `${proto ? proto + ', ' : ''}${KIND[local?.candidateType] ?? local?.candidateType ?? '?'} to ${KIND[remote?.candidateType] ?? remote?.candidateType ?? '?'}${rtt}`;
+    return `${proto ? proto + ', ' : ''}${t('path.route', { from: KIND[local?.candidateType]?.() ?? local?.candidateType ?? '?', to: KIND[remote?.candidateType]?.() ?? remote?.candidateType ?? '?' })}${rtt}`;
   } catch {
     return '';
   }
@@ -208,7 +212,7 @@ export class UpLink {
 
   /** Protocol, route and round trip, and what waits in the channel's buffer. */
   async path(): Promise<string> {
-    const queued = this.dc?.bufferedAmount ? `, ${Math.round(this.dc.bufferedAmount / 1024)} KB queued` : '';
+    const queued = this.dc?.bufferedAmount ? `, ${t('path.queued', { n: Math.round(this.dc.bufferedAmount / 1024) })}` : '';
     return (await pathOf(this.pc, this.viaMumpeer)) + queued;
   }
 

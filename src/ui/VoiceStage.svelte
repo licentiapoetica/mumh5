@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { shareReason } from '../lib/share-reasons.ts';
+  import { statusText } from '../lib/status-text.ts';
   import Icon from './Icon.svelte';
   import Avatar from './Avatar.svelte';
   import { session } from '../lib/session.svelte.ts';
@@ -280,7 +280,7 @@
     if (!sharing || isSelf) return name;
     return sharing === 'camera' ? t('stage.watchCameraOf', { name }) : t('stage.watchScreenOf', { name });
   }
-  const failedText = (reason: string | undefined) => reason ? shareReason(reason) : t('stage.failedHint');
+  const failedText = (reason: string | undefined) => reason ? statusText(reason) : t('stage.failedHint');
   // The window follows the picture on the stage and closes with it
   $effect(() => {
     const stream = focused;
@@ -294,7 +294,7 @@
   $effect(() => () => popIn());
 </script>
 
-{#if share.error}<div class="bar bad" role="alert"><span>{shareReason(share.error)}</span><button class="btn" onclick={() => (share.error = '')}>{t('common.dismiss')}</button></div>{/if}
+{#if share.error}<div class="bar bad" role="alert"><span>{statusText(share.error)}</span><button class="btn" onclick={() => (share.error = '')}>{t('common.dismiss')}</button></div>{/if}
 
 {#snippet switcher()}
   {#if mine && share.kind === 'camera' && share.cameras > 1}
@@ -370,7 +370,7 @@
           <button class="tile" data-menu-row class:talking={talking(u.session)} class:self={isSelf} class:focused={focus === u.session}
             onclick={e => tileClick(u.session, e.currentTarget)}
             oncontextmenu={e => menu.show(e, userMenu(u))}
-            title={w?.error ? shareReason(w.error) : w?.route === 'mumpeer' && w.state === 'live' ? t('stage.viaMumpeer') : tileTitle(!!stream, focus === u.session, sharing, store.displayName(u), isSelf)}
+            title={w?.error ? statusText(w.error) : w?.route === 'mumpeer' && w.state === 'live' ? t('stage.viaMumpeer') : tileTitle(!!stream, focus === u.session, sharing, store.displayName(u), isSelf)}
             aria-label={tileLabel(!!stream, focus === u.session, sharing, store.displayName(u), isSelf)}>
             {#if cam}
               <!-- svelte-ignore a11y_media_has_caption -->
@@ -380,7 +380,7 @@
             {/if}
             <span class="who">{store.displayName(u)}</span>
             {#if w && w.state !== 'live'}
-              <span class="note">{w.state === 'connecting' ? t('userBar.connecting') : w.error ? shareReason(w.error) : t('home.couldNotConnect')}</span>
+              <span class="note">{w.state === 'connecting' ? t('userBar.connecting') : w.error ? statusText(w.error) : t('home.couldNotConnect')}</span>
             {/if}
             {#if sharing}<span class="badge live"><Icon name={sharing} size={13} /></span>
             {:else if u.deaf || u.selfDeaf}
