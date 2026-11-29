@@ -18,7 +18,8 @@ const scratch = mkdtempSync(path.join(tmpdir(), 'mumh5-e2e-'));
 const { ELECTRON_RUN_AS_NODE, ...env } = process.env;
 const app = await electron.launch({
   executablePath: electronPath as unknown as string,
-  args: [root, `--user-data-dir=${path.join(scratch, 'profile')}`, '--ozone-platform=x11', '--disable-audio-output'],
+  args: [root, `--user-data-dir=${path.join(scratch, 'profile')}`, '--ozone-platform=x11',
+    '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--disable-audio-output'],
   env: {
     ...env as Record<string, string>,
     // The display's key stays where it is when HOME moves
@@ -48,7 +49,12 @@ try {
   await page.getByRole('button', { name: 'Show servers' }).click();
   const rail = page.locator('.rail');
   const addTile = rail.locator('.tile.add').first();
-  assert.equal(await addTile.getAttribute('title'), 'Add a server');
+  // A title is set aside while the pointer rests on its element, so the pointer moves off first
+  const tileTitle = async () => {
+    await page.mouse.move(700, 400);
+    return addTile.getAttribute('title');
+  };
+  assert.equal(await tileTitle(), 'Add a server');
   console.log('ok: the app starts in English');
 
   await page.getByTitle('Settings').click();
@@ -57,7 +63,7 @@ try {
   const settings = page.getByRole('dialog', { name: 'Einstellungen' });
   await settings.waitFor();
   assert.equal(await page.evaluate(() => document.documentElement.lang), 'de');
-  assert.equal(await addTile.getAttribute('title'), 'Server hinzufügen', 'what is behind the dialog changes too');
+  assert.equal(await tileTitle(), 'Server hinzufügen', 'what is behind the dialog changes too');
   console.log('ok: German applies without a reload');
 
   const tabs = await settings.getByRole('tablist').first().getByRole('tab').all();
@@ -83,7 +89,7 @@ try {
   await page.getByRole('tab', { name: 'Barrierefreiheit' }).click();
   await page.locator('#s-lang').selectOption('auto');
   await page.getByRole('button', { name: 'Done', exact: true }).click();
-  assert.equal(await addTile.getAttribute('title'), 'Add a server');
+  assert.equal(await tileTitle(), 'Add a server');
   assert.deepEqual(errors, [], 'no errors in the page');
   console.log('ok: the choice survives a reload, and Automatic follows the system again');
 } finally {
