@@ -36,6 +36,8 @@ async function openSettings(page: Page) {
 try {
  await context.addInitScript(() => {
   localStorage.setItem('mumh5.settings', JSON.stringify({ interface: 'rooms', arrangement: 'classic', railHidden: false, toolbar: { items: ['settings', 'settings', 'mic'], hidden: [] } }));
+  // Wide browser windows open Settings as a pop-up; this smoke checks the in-page dialog
+  localStorage.setItem('mumh5.settingsInline', '1');
   const Original = window.WebSocket;
   window.WebSocket = class extends Original {
    constructor(url: string | URL, protocols?: string | string[]) { super(url, protocols); (window as unknown as { testSocket: WebSocket }).testSocket = this; }
