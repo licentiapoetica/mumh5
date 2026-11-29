@@ -304,8 +304,11 @@ mod tests {
         assert_eq!(c.default.unwrap().label, "Main");
         assert!(!c.allow_private);
         assert!(c.turn.as_ref().unwrap().relay);
-        assert_eq!(c.turn.as_ref().unwrap().bind, "[::]:3478".parse().unwrap());
-        assert_eq!(c.bind, "127.0.0.1:8080".parse().unwrap());
+        assert_eq!(
+            c.turn.as_ref().unwrap().bind,
+            "[::]:3478".parse::<SocketAddr>().unwrap()
+        );
+        assert_eq!(c.bind, "127.0.0.1:8080".parse::<SocketAddr>().unwrap());
         assert_eq!(c.audio_limits["pack"], 32 * 1048576);
         assert_eq!(c.mumpeer_ports, [443]);
         assert_eq!(c.threads, 1);
