@@ -57,18 +57,18 @@
   });
 </script>
 
-<section data-background class="chat" class:video-only={videoOnly} class:log-fixed={logFixed} aria-label="Chat" bind:this={chatEl} style:--composer-h="{composerH}px">
+<section data-background class="chat" class:video-only={videoOnly} class:log-fixed={logFixed} aria-label={t('sound.group.chat')} bind:this={chatEl} style:--composer-h="{composerH}px">
   <Background />
   <!-- Stacked layout: no title bar; the channel list above already names the channel -->
   {#if !videoOnly}
   <header class:with-server={serverButton}>
     {#if serverButton}<ServerButton />{/if}
-    {#if showMenu}<button class="icon-btn" onclick={onmenu} aria-label="Open channels"><Icon name="menu" /></button>{/if}
+    {#if showMenu}<button class="icon-btn" onclick={onmenu} aria-label={t('chat.openChannels')}><Icon name="menu" /></button>{/if}
     <Icon name={isDm ? 'message' : isText ? 'hash' : 'volume'} size={20} />
     <h1>{title}</h1>
     {#if topic}<span class="topic" title={topic}>{topic}</span>{/if}
     <span class="grow"></span>
-    <button class="icon-btn" onclick={onpanel} title="Members"><Icon name="users" /></button>
+    <button class="icon-btn" onclick={onpanel} title={t('roles.members')}><Icon name="users" /></button>
   </header>
   {/if}
 
@@ -79,16 +79,16 @@
   <div class="logbox" style:height={logFixed ? `${logHeight}px` : undefined}>
   {#if streamAbove}
     <ResizeHandle bind:width={logHeight} edge="top" min={LOG_MIN} max={logMax} initial={220}
-      storageKey="mumh5.stackedChatHeight" label="Resize the chat" />
+      storageKey="mumh5.stackedChatHeight" label={t('chat.resize')} />
   {/if}
   <ChatLog key={session.view}>
     {#snippet empty()}
       <div class="empty">
         {#if session.status === 'connected'}
-          <h2>{isDm ? `Direct messages with ${title}` : `Welcome to #${title}`}</h2>
-          <p>{isDm ? 'Messages here are only visible to the two of you.' : isText ? 'A text channel: everyone on this server who uses mumh5 can read and write here, from any channel. Other Mumble clients do not see these messages.' : 'Messages go to everyone in this channel. Drop files here to share them.'}</p>
+          <h2>{isDm ? t('chat.dmTitle', { name: title }) : t('chat.welcome', { name: title })}</h2>
+          <p>{isDm ? t('chat.dmHelp') : isText ? t('chat.textHelp') : t('chat.channelHelp')}</p>
         {:else}
-          <h2>Connecting...</h2>
+          <h2>{t('userBar.connecting')}</h2>
         {/if}
       </div>
     {/snippet}

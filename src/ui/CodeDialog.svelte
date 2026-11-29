@@ -2,6 +2,7 @@
   import Modal from './Modal.svelte';
   import { session } from '../lib/session.svelte.ts';
   import { LANGUAGES, languageId, languageName, highlightCode, detectLanguage, codeBlockHtml } from '../core/code.ts';
+  import { t } from '../lib/i18n.svelte.ts';
 
   // A code snippet for the chat at `target`: language, a highlighted editor, sent as <pre> (src/core/code.ts)
   let { target, onclose }: { target: string; onclose: () => void } = $props();
@@ -21,10 +22,12 @@
   $effect(() => {
     if (lang) return;
     const text = code;
-    const t = setTimeout(() => { detected = detectLanguage(text); }, 250);
-    return () => clearTimeout(t);
+    const timer = setTimeout(() => { detected = detectLanguage(text); }, 250);
+    return () => clearTimeout(timer);
   });
 
+  // The other names are the languages' own
+  const shownName = (id: string) => id === 'plaintext' ? t('code.plain') : languageName(id);
   const used = $derived(lang || detected);
   // The trailing line break keeps an empty last line as tall as the textarea's
   const lit = $derived(highlightCode(code, used ?? 'plaintext').html + '\n');
@@ -54,25 +57,25 @@
   const follow = () => { shown.scrollTop = area.scrollTop; shown.scrollLeft = area.scrollLeft; };
 </script>
 
-<Modal title="Code snippet" {onclose} width={760}>
-  <label for="code-lang">Language</label>
+<Modal title={t('composer.code')} {onclose} width={760}>
+  <label for="code-lang">{t('settings.language')}</label>
   <select id="code-lang" bind:value={lang}>
-    <option value="">{detected && !lang ? `Detect (${languageName(detected)})` : 'Detect'}</option>
-    {#each LANGUAGES as l (l.id)}<option value={l.id}>{l.name}</option>{/each}
+    <option value="">{detected && !lang ? t('code.detectAs', { language: shownName(detected) }) : t('code.detect')}</option>
+    {#each LANGUAGES as l (l.id)}<option value={l.id}>{shownName(l.id)}</option>{/each}
   </select>
-  <label for="code-text">Code</label>
+  <label for="code-text">{t('code.code')}</label>
   <div class="editor" class:over>
     <pre class="hl shown" bind:this={shown} aria-hidden="true">{@html lit}</pre>
     <!-- svelte-ignore a11y_autofocus -->
     <textarea id="code-text" bind:this={area} bind:value={code} {onkeydown} onscroll={follow} oninput={follow} autofocus
-      spellcheck="false" autocomplete="off" autocapitalize="off" wrap="off" placeholder="Paste or type code"></textarea>
+      spellcheck="false" autocomplete="off" autocapitalize="off" wrap="off" placeholder={t('code.placeholder')}></textarea>
   </div>
   {#snippet footer()}
-    <span class="count" class:over title="Size of the message as the server counts it; Tab inserts a tab, Ctrl+Enter sends">
-      {html.length}{limit ? ` / ${limit}` : ''} characters
+    <span class="count" class:over title={t('code.sizeHint')}>
+      {t('info.characters', { n: `${html.length}${limit ? ` / ${limit}` : ''}` })}
     </span>
-    <button class="btn" onclick={onclose}>Cancel</button>
-    <button class="btn primary" disabled={blank || over} onclick={send}>Send</button>
+    <button class="btn" onclick={onclose}>{t('common.cancel')}</button>
+    <button class="btn primary" disabled={blank || over} onclick={send}>{t('composer.send')}</button>
   {/snippet}
 </Modal>
 
