@@ -5,6 +5,7 @@ import { followLook, raiseWindow } from './popup-look.ts';
 import { fixSelects } from './popup-select.ts';
 import { desktop } from './native.ts';
 import { ui } from './ui.svelte.ts';
+import { t } from './i18n.svelte.ts';
 
 type Tab = typeof ui.settingsTab;
 
@@ -49,7 +50,7 @@ class SettingsWindowStore {
     if (!w) return false;
     const doc = w.document;
     doc.head.replaceChildren();
-    doc.title = 'Settings';
+    doc.title = t('settings.title');
     this.unfollow = followLook(doc);
 
     const box = doc.createElement('div');

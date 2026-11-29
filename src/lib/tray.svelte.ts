@@ -7,6 +7,7 @@ import { settingsWindow } from './settings-window.svelte.ts';
 import { store } from './settings.svelte.ts';
 import { studio } from './theme-studio.svelte.ts';
 import { INK, LAMP, lampStops } from './lamp.ts';
+import { t } from './i18n.svelte.ts';
 
 type TrayLook = 'offline' | 'idle' | 'talking' | 'muted' | 'deafened';
 
@@ -121,11 +122,11 @@ export function startTray(): void {
       const server = voiceSession?.server?.label ?? session.server?.label ?? '';
       const orbs = studio.shown?.indicator;
       const accent = orbs ? orbs[look === 'talking' ? 'talking' : 'idle'].color : accentOf(store.settings.theme);
-      const state = { offline: 'not connected', idle: 'connected', talking: 'talking', muted: 'muted', deafened: 'deafened' }[look];
+      const state = { offline: t('tray.offline'), idle: t('home.connected'), talking: t('tray.talking'), muted: t('tray.muted'), deafened: t('tray.deafened') }[look];
       api.updateTray({
         icon: drawIcon(look, accent),
         alertIcon: drawIcon(look, accent, true),
-        tooltip: server ? `mumh5: ${state} on ${server}` : 'mumh5: not connected',
+        tooltip: server ? t('tray.tooltip', { state, server }) : t('tray.tooltipOffline'),
         connected: !!(voiceSession?.status === 'connected' || connected),
         server,
         muted,

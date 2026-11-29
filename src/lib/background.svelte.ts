@@ -1,5 +1,6 @@
 import { getBlob, putBlob, deleteBlob } from './blobstore.ts';
 import { store, type BackgroundStyle } from './settings.svelte.ts';
+import { t } from './i18n.svelte.ts';
 
 export const BACKGROUND_TYPES = 'image/png,image/jpeg,image/webp,image/gif,image/avif';
 const MAX_BYTES = 20 * 1024 * 1024;
@@ -18,7 +19,7 @@ export class BackgroundImage {
     this.ready = getBlob(key).then(blob => {
       if (blob) this.apply(blob);
     }).catch(() => {
-      this.error = 'Could not load the saved background image.';
+      this.error = t('background.loadFailed');
     }).finally(() => { this.busy = false; });
   }
 
@@ -26,11 +27,11 @@ export class BackgroundImage {
     if (this.busy) return false;
     this.error = '';
     if (!BACKGROUND_TYPES.split(',').includes(file.type)) {
-      this.error = 'Choose a PNG, JPEG, WebP, GIF or AVIF image.';
+      this.error = t('background.wrongType');
       return false;
     }
     if (file.size > MAX_BYTES) {
-      this.error = 'Choose an image smaller than 20 MB.';
+      this.error = t('background.tooLarge');
       return false;
     }
     this.busy = true;
@@ -43,7 +44,7 @@ export class BackgroundImage {
       this.apply(file);
       return true;
     } catch {
-      this.error = 'Could not read or save this image. Try another image or free some device storage.';
+      this.error = t('background.saveFailed');
       return false;
     } finally {
       URL.revokeObjectURL(url);
@@ -60,7 +61,7 @@ export class BackgroundImage {
       this.apply(null);
       return true;
     } catch {
-      this.error = 'Could not remove the saved background image.';
+      this.error = t('background.removeFailed');
       return false;
     } finally {
       this.busy = false;
@@ -70,7 +71,7 @@ export class BackgroundImage {
   private apply(blob: Blob | null) {
     const previous = this.url;
     this.url = blob ? URL.createObjectURL(blob) : null;
-    this.name = blob instanceof File ? blob.name : blob ? 'Saved image' : '';
+    this.name = blob instanceof File ? blob.name : blob ? t('background.saved') : '';
     if (previous) URL.revokeObjectURL(previous);
   }
 }
