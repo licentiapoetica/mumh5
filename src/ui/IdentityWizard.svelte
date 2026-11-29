@@ -139,7 +139,8 @@
       <input id="w-fpass" type="password" bind:value={filePassword} autocomplete="off" />
     </form>
   {:else if step === 'backup' && result}
-    <p>{t('wizard.ready', { name: result.name })}</p>
+    {@const ready = t('wizard.ready', { name: '\0' }).split('\0')}
+    <p>{ready[0]}<strong>{result.name}</strong>{ready[1]}</p>
     <p class="mono">{result.fingerprint}</p>
     <p>{isWeb ? t('wizard.lossWeb') : t('wizard.lossDesktop')} {t('wizard.saveNow')}</p>
     <label for="w-bpass">{t('wizard.backupPassword')} <span class="opt">{t('wizard.minLength')}</span></label>

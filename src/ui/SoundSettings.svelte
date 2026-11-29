@@ -8,6 +8,8 @@
   import { t, tn } from '../lib/i18n.svelte.ts';
 
   const s = sounds.settings;
+  // Split where the file name goes, so a translation can place it anywhere
+  const tsHelp = $derived(t('sounds.teamSpeak', { file: '\0' }).split('\0'));
   let picker: HTMLInputElement;
   let packPicker: HTMLInputElement;
   let folderPicker: HTMLInputElement;
@@ -100,7 +102,7 @@
 </div>
 <p class="help">{t('sounds.pack')}: <strong>{s.pack?.name ?? t('sounds.standardPack')}</strong>. {tn('sounds.clips', sounds.packClips.length)}</p>
 <p class="help">{t('sounds.libraryHelp')}</p>
-<p class="help">{t('sounds.zipHelp')} <code>AudioNotification/SelfMute.wav</code>. {t('sounds.zipHelpMore')} {t('sounds.tsHelp')} <code>settings.ini</code></p>
+<p class="help">{t('sounds.zipHelp')} <code>AudioNotification/SelfMute.wav</code>. {t('sounds.zipHelpMore')} {tsHelp[0]}<code>settings.ini</code>{tsHelp[1]}</p>
 <p class="help">{t('sounds.quietHelp')}</p>
 {#if !sounds.loaded || !sounds.clipsReady}<p class="help" role="status">{t('sounds.loading')}</p>{/if}
 {#if sounds.busy}<p class="help" role="status">{t('sounds.saving')}</p>{/if}

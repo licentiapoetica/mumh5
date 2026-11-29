@@ -595,7 +595,6 @@ export const de: Partial<Record<Key, string>> = {
   'sounds.libraryHelp': 'Jede ZIP-Datei oder jeder Benachrichtigungsordner fügt deiner Bibliothek ein Paket hinzu. Wähle oben ein gespeichertes Paket oder wechsle jederzeit zurück zum Standardpaket. Wird dasselbe Paket erneut importiert, bleibt eine Kopie.',
   'sounds.zipHelp': 'ZIP-Pakete verwenden Benachrichtigungsordner im Stammverzeichnis, zum Beispiel',
   'sounds.zipHelpMore': 'Fehlende Clips kommen aus dem Standardpaket. Beim Wählen eines Pakets werden deine einzelnen Dateien beiseitegelegt, nicht gelöscht; deine Ereignis- und Clipauswahl bleibt.',
-  'sounds.tsHelp': 'TeamSpeak-3-Ordner mit einer Einstellungsdatei werden ebenfalls unterstützt:',
   'sounds.quietHelp': 'Die dezenten Standards spielen nur bei Verbindungsverlust, Direktnachrichten und Stupsern. Weitere Ereignisse kannst du unten einschalten. Beim Importieren eines Pakets bleibt deine Ereignisauswahl. Töne werden einzeln ohne Warteschlange abgespielt. Jede neue eingeschaltete Benachrichtigung stoppt den vorherigen Clip und beginnt von vorn.',
   'sounds.loading': 'Tonpaket wird geladen...',
   'sounds.saving': 'Töne werden gespeichert...',
@@ -1729,7 +1728,7 @@ export const de: Partial<Record<Key, string>> = {
   'panel.profile': 'Profil',
   'panel.currentChannel': 'Aktueller Kanal',
   'panel.account': 'Konto: {name}',
-  'members.hint': 'Doppelklick für eine Nachricht. {hint}',
+  'members.hint': 'Doppelklick für eine Nachricht, {hint}',
   'members.roleIn': '{role} in {channel}',
   'members.elsewhere': 'Anderswo',
   'rail.voice': 'Sprache',
@@ -2100,5 +2099,7 @@ export const de: Partial<Record<Key, string>> = {
   'identity.saveDialog': 'Identitätssicherung speichern',
   'identity.fileType': 'PKCS#12-Zertifikat',
   // android
-  'android.leave': 'Verlassen'
+  'android.leave': 'Verlassen',
+  // fix
+  'sounds.teamSpeak': 'TeamSpeak-3-Ordner mit {file} werden ebenfalls unterstützt.'
 };

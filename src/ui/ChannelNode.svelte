@@ -12,7 +12,7 @@
   import { store } from '../lib/settings.svelte.ts';
   import { studio } from '../lib/theme-studio.svelte.ts';
   import { drag } from '../lib/drag.svelte.ts';
-  import { selectUser, selectHint } from '../lib/user-selection.svelte.ts';
+  import { selectUser, selectHint, selectHintMid } from '../lib/user-selection.svelte.ts';
   import { sounds } from '../lib/audio/sounds.svelte.ts';
   import { renderIncoming } from '../lib/html.ts';
   import { share } from '../lib/share.svelte.ts';
@@ -292,7 +292,7 @@
             draggable="true"
             use:selectUser={{ id: u.session, onselect: () => clearTimeout(timer) }}
             aria-pressed={session.selectedUsers.includes(u.session)}
-            title={isSelf ? `${t('message.you')}. ${selectHint()}` : `${store.displayName(u)}. ${t('members.hint', { hint: selectHint() })}`} {...clicks}
+            title={isSelf ? `${t('message.you')}. ${selectHint()}` : `${store.displayName(u)}. ${t('members.hint', { hint: selectHintMid() })}`} {...clicks}
             oncontextmenu={e => menu.show(e, userMenu(u))}>
             {#if lines}<span class="branch person" class:end={lastRow} class:marked={mark && store.settings.avatars !== 'spheres'}></span>{/if}
             <UserSelectMark id={u.session} />

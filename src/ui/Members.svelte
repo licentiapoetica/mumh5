@@ -8,7 +8,7 @@
   import { userMenu, openProfile } from '../lib/actions.ts';
   import { voice } from '../lib/audio/voice.svelte.ts';
   import { store } from '../lib/settings.svelte.ts';
-  import { selectUser, selectHint } from '../lib/user-selection.svelte.ts';
+  import { selectUser, selectHint, selectHintMid } from '../lib/user-selection.svelte.ts';
   import UserSelection from './UserSelection.svelte';
   import { t } from '../lib/i18n.svelte.ts';
 
@@ -27,7 +27,7 @@
           {@const isSelf = u.session === session.self?.session}
           <li>
             <button data-menu-row use:selectUser={{ id: u.session }} draggable="true" aria-pressed={session.selectedUsers.includes(u.session)}
-              onclick={e => openProfile(u.session, e.currentTarget)} title={isSelf ? `${t('message.you')}. ${selectHint()}` : `${store.displayName(u)}. ${t('members.hint', { hint: selectHint() })}`}
+              onclick={e => openProfile(u.session, e.currentTarget)} title={isSelf ? `${t('message.you')}. ${selectHint()}` : `${store.displayName(u)}. ${t('members.hint', { hint: selectHintMid() })}`}
               ondblclick={() => { if (!isSelf) { session.selectView(`dm:${u.session}`); onnavigate(); } }}
               oncontextmenu={e => menu.show(e, userMenu(u))}>
               <UserSelectMark id={u.session} />

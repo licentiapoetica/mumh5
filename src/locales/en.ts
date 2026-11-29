@@ -593,7 +593,6 @@ export const en = {
   'sounds.libraryHelp': 'Each ZIP or notification folder adds a pack to your library. Select a saved pack above, or switch back to the standard pack at any time. Importing the same pack again keeps one copy.',
   'sounds.zipHelp': 'ZIP packs use notification folders at the root, for example',
   'sounds.zipHelpMore': 'Missing clips use the standard pack. Selecting a pack sets your individual files aside without deleting them, and keeps your event choices and clip selections.',
-  'sounds.tsHelp': 'TeamSpeak 3 folders with a settings file are also supported:',
   'sounds.quietHelp': 'Quiet defaults play only connection loss, direct messages and pokes. Enable other events below. Importing a pack keeps your event choices. Sounds play one at a time without a queue. Each new enabled notification stops the previous clip and starts from the beginning.',
   'sounds.loading': 'Loading audio pack...',
   'sounds.saving': 'Saving sounds...',
@@ -1727,7 +1726,7 @@ export const en = {
   'panel.profile': 'Profile',
   'panel.currentChannel': 'Current channel',
   'panel.account': 'Account: {name}',
-  'members.hint': 'Double-click to message. {hint}',
+  'members.hint': 'Double-click to message, {hint}',
   'members.roleIn': '{role} in {channel}',
   'members.elsewhere': 'Elsewhere',
   'rail.voice': 'voice',
@@ -2098,7 +2097,9 @@ export const en = {
   'identity.saveDialog': 'Save identity backup',
   'identity.fileType': 'PKCS#12 certificate',
   // android
-  'android.leave': 'Leave'
+  'android.leave': 'Leave',
+  // fix
+  'sounds.teamSpeak': 'TeamSpeak 3 folders with {file} are also supported.'
 };
 
 export type Key = keyof typeof en;

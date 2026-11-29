@@ -4,10 +4,11 @@
   import { t } from '../lib/i18n.svelte.ts';
 
   const p = $derived(session.certPrompt!);
+  const changed = $derived(t('cert.changedText', { server: '\0' }).split('\0'));
 </script>
 
 <Modal title={t('cert.changed')} onclose={() => (session.certPrompt = null)} width={520}>
-  <p>{t('cert.changedText', { server: p.hostPort })}</p>
+  <p>{changed[0]}<strong>{p.hostPort}</strong>{changed[1]}</p>
   <p class="k">{t('cert.previous')}</p><code>{p.previous}</code>
   <p class="k">{t('cert.now')}</p><code>{p.fingerprint}</code>
   {#snippet footer()}
