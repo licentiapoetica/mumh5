@@ -4,7 +4,8 @@ import './english.ts';
 import { _electron as electron, type Page } from 'playwright-core';
 import electronPath from 'electron';
 import assert from 'node:assert/strict';
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { startGateway } from './gateway.ts';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -75,7 +76,7 @@ try {
   // The dialog: pick a source, see the preview, then start
   const picker = alice.page.getByRole('dialog', { name: 'Share your screen' });
   const startBtn = picker.getByRole('button', { name: 'Start sharing' });
-  const pickAndStart = async () => {
+  const pickAndStart = async (choose?: () => Promise<unknown>) => {
     assert.ok(await startBtn.isDisabled(), 'nothing can start before a source is chosen');
     // Listing is slow on the bare test display and can come back empty the first time
     for (let i = 0; i < 6 && !(await picker.locator('.sources button').count()); i++) {
@@ -84,6 +85,7 @@ try {
     }
     await picker.locator('.sources button').first().click();
     await alice.page.waitForFunction(() => (document.querySelector('.preview video') as HTMLVideoElement | null)?.videoWidth! > 0, null, { timeout: 15000 });
+    await choose?.();
     await startBtn.click();
   };
   await picker.getByLabel('Quality').selectOption('low');
@@ -99,6 +101,8 @@ try {
   await ownView.waitFor({ state: 'detached' });
   await alice.page.locator('.stage .tile.self').click();
   await ownView.waitFor();
+  const lowFps = await alice.page.evaluate(() => ((document.querySelector('.spot .pic > video') as HTMLVideoElement).srcObject as MediaStream).getVideoTracks()[0].getSettings().frameRate!);
+  assert.ok(lowFps <= 30, `capture slowed to the quality's frame rate: ${lowFps}`);
   console.log('ok: sharing started from the dialog, own stream shown large');
 
   // Stacked layout: only the picture, as wide as the chat, and the layout stays stacked on narrow windows
@@ -197,6 +201,11 @@ try {
     const box = page.getByRole('status', { name: 'Stream statistics' });
     for (const e of expect) await box.getByText(e).first().waitFor({ timeout: 8000 });
     const text = (await box.innerText()).replace(/\n+/g, ' | ');
+    // Recorded since the connection began, not only while this is open
+    await box.getByRole('button', { name: 'Show history' }).click();
+    await box.getByRole('table', { name: 'Statistics history' }).locator('tbody tr').nth(1).waitFor({ timeout: 8000 });
+    await box.getByRole('button', { name: 'Copy history' }).click();
+    await box.getByText('Copied', { exact: true }).waitFor();
     await box.getByRole('button', { name: 'Close statistics' }).click();
     await box.waitFor({ state: 'detached' });
     return text;
@@ -587,6 +596,245 @@ try {
   await bob.page.evaluate(() => localStorage.removeItem('mumh5.iceDebug'));
   console.log(`ok: cameras of several people at once, in the tiles, through the relay (${camStats.match(/Picture \| [^|]+/)?.[0]})`);
   void liveCams;
+
+  // Files directly between two people who both turned it on, much faster than through the server
+  for (const p of [alice.page, bob.page]) {
+    await p.getByTitle('Settings').click();
+    await p.getByRole('tab', { name: 'Chat and files' }).click();
+    await p.getByLabel('Files directly between mumh5 users').selectOption('direct');
+    await p.getByRole('button', { name: 'Done', exact: true }).click();
+  }
+  await bob.page.evaluate(() => {
+    const seen = (window as any).__fileRoutes = [] as string[];
+    new MutationObserver(() => document.querySelectorAll('.media-card .detail').forEach(e => {
+      const m = e.textContent?.match(/, (direct|through the relay|through mumpeer)$/);
+      if (m && !seen.includes(m[1])) seen.push(m[1]);
+    })).observe(document.body, { subtree: true, childList: true, characterData: true });
+  });
+  const bulk = Buffer.alloc(8 * 1024 * 1024);
+  for (let i = 0; i < bulk.length; i += 65536) crypto.getRandomValues(bulk.subarray(i, i + 65536));
+  const bulkName = `direct-${tag}.bin`;
+  const bulkPath = path.join(mkdtempSync(path.join(tmpdir(), 'mumh5-e2e-file-')), bulkName);
+  writeFileSync(bulkPath, bulk);
+  await alice.page.locator('.chat .composer input[type=file]').first().setInputFiles(bulkPath);
+  const bobFile = bob.page.locator('.chat .msg .file', { hasText: bulkName });
+  await bobFile.waitFor({ timeout: 30000 });
+  // A direct route shows both IP addresses: it waits for the receiver, and nothing comes meanwhile,
+  // not through the server either
+  const connect = bobFile.getByRole('button', { name: 'Allow direct connection' });
+  await connect.waitFor({ timeout: 15000 });
+  await bobFile.getByText(`${aliceName} can send this directly`).waitFor();
+  await bob.page.waitForTimeout(4000);
+  await bobFile.getByText('Waiting for you to choose how').waitFor();
+  assert.equal(await bobFile.getByRole('progressbar').getAttribute('aria-valuenow'), '0', 'nothing arrived before the receiver chose');
+  assert.deepEqual(await bob.page.evaluate(() => (window as any).__fileRoutes), [], 'no direct route before the receiver allows it');
+  if (process.env.SHOTS_DIR) await bobFile.screenshot({ path: path.join(process.env.SHOTS_DIR, 'file-direct-ask.png') });
+  const started = Date.now();
+  await connect.click();
+  // About 40 s through the server at its message limit
+  await bobFile.locator(`a[download="${bulkName}"]`).waitFor({ timeout: 20000 });
+  const took = Date.now() - started;
+  assert.deepEqual(await bob.page.evaluate(() => (window as any).__fileRoutes), ['direct']);
+  const got = await bob.page.evaluate(async name => {
+    const a = document.querySelector(`a[download="${name}"]`) as HTMLAnchorElement;
+    const bytes = await (await fetch(a.href)).arrayBuffer();
+    return [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].map(b => b.toString(16).padStart(2, '0')).join('');
+  }, bulkName);
+  assert.equal(got, createHash('sha256').update(bulk).digest('hex'), 'the file arrived intact');
+  console.log(`ok: a file directly between two people who turned it on (8 MB in ${(took / 1000).toFixed(1)} s)`);
+
+  // Details: pieces and the people it came from or went to, with the route; the sender learns it arrived
+  const details = (p: Page, name: string) => p.locator('.chat .msg .file', { hasText: name }).getByRole('region', { name: 'Transfer details' });
+  await bob.page.getByRole('button', { name: `Transfer details of ${bulkName}` }).click();
+  await details(bob.page, bulkName).getByText(/^\d+ of \d+, /).waitFor();
+  const fromAlice = details(bob.page, bulkName).locator('li', { hasText: aliceName });
+  await fromAlice.getByText('direct, done').waitFor();
+  await fromAlice.getByText(/^8\.0 MB \(100%\)/).waitFor();
+  await alice.page.getByRole('button', { name: `Transfer details of ${bulkName}` }).click();
+  const toBob = details(alice.page, bulkName).locator('li', { hasText: bobName });
+  await toBob.getByText('direct, has it').waitFor();
+  if (process.env.SHOTS_DIR) {
+    await bob.page.locator('.chat .msg .file', { hasText: bulkName }).screenshot({ path: path.join(process.env.SHOTS_DIR, 'file-details-receiver.png') });
+    await alice.page.locator('.chat .msg .file', { hasText: bulkName }).screenshot({ path: path.join(process.env.SHOTS_DIR, 'file-details-sender.png') });
+  }
+  console.log('ok: transfer details on both sides, and the sender sees that it arrived');
+
+  // Only when both turned it on: with alice's off, bob does not even try, and the server carries it
+  await alice.page.getByTitle('Settings').click();
+  await alice.page.getByRole('tab', { name: 'Chat and files' }).click();
+  await alice.page.getByLabel('Files directly between mumh5 users').selectOption('off');
+  await alice.page.getByRole('button', { name: 'Done', exact: true }).click();
+  await bob.page.evaluate(() => {
+    const Real = window.RTCPeerConnection;
+    (window as any).__links = 0;
+    window.RTCPeerConnection = class extends Real {
+      constructor(c?: RTCConfiguration) { super(c); (window as any).__links++; }
+    } as typeof RTCPeerConnection;
+  });
+  const smallName = `server-${tag}.bin`;
+  const smallPath = path.join(path.dirname(bulkPath), smallName);
+  writeFileSync(smallPath, bulk.subarray(0, 1_000_000));
+  await alice.page.locator('.chat .composer input[type=file]').first().setInputFiles(smallPath);
+  // Several pieces at the server's pace: the sender sees a progress bar while sending
+  await alice.page.getByRole('progressbar', { name: `Sending ${smallName}` }).waitFor({ timeout: 15000 });
+  await bob.page.locator('.chat .msg .file', { hasText: smallName }).locator(`a[download="${smallName}"]`).waitFor({ timeout: 30000 });
+  assert.equal(await bob.page.evaluate(() => (window as any).__links), 0, 'no link tried');
+  await bob.page.getByRole('button', { name: `Transfer details of ${smallName}` }).click();
+  await details(bob.page, smallName).locator('li', { hasText: aliceName }).getByText('Mumble server, done').waitFor();
+  console.log('ok: with the sender\'s setting off the file goes through the server');
+
+  // Declining the direct connection: no link at all here (no mumpeer in this test), the server carries it
+  await alice.page.getByTitle('Settings').click();
+  await alice.page.getByRole('tab', { name: 'Chat and files' }).click();
+  await alice.page.getByLabel('Files directly between mumh5 users').selectOption('direct');
+  await alice.page.getByRole('button', { name: 'Done', exact: true }).click();
+  const declinedName = `declined-${tag}.bin`;
+  writeFileSync(path.join(path.dirname(bulkPath), declinedName), bulk.subarray(0, 600_000));
+  await alice.page.locator('.chat .composer input[type=file]').first().setInputFiles(path.join(path.dirname(bulkPath), declinedName));
+  const declinedFile = bob.page.locator('.chat .msg .file', { hasText: declinedName });
+  // Fetched on its own for its size, and still held until the receiver answers
+  await declinedFile.getByRole('button', { name: 'Decline', exact: true }).waitFor({ timeout: 15000 });
+  await bob.page.waitForTimeout(3000);
+  assert.equal(await declinedFile.locator(`a[download="${declinedName}"]`).count(), 0, 'an automatic download waits for the answer');
+  await declinedFile.getByRole('button', { name: 'Decline', exact: true }).click();
+  await declinedFile.getByRole('button', { name: 'Allow direct connection' }).waitFor({ state: 'detached' });
+  await declinedFile.locator(`a[download="${declinedName}"]`).waitFor({ timeout: 30000 });
+  assert.equal(await bob.page.evaluate(() => (window as any).__links), 0, 'declined: no connection');
+  await bob.page.getByRole('button', { name: `Transfer details of ${declinedName}` }).click();
+  await details(bob.page, declinedName).locator('li', { hasText: aliceName }).getByText('Direct link declined: Declined by you, so it goes through the Mumble server').waitFor();
+  await details(bob.page, declinedName).locator('li', { hasText: aliceName }).getByText('Mumble server, done').waitFor();
+  console.log('ok: a declined direct connection falls back to the server');
+
+  // Someone who wants the relay never gets a direct route: without a mumpeer relay on this server
+  // (none in this test), the file goes through the Mumble server and no connection is tried
+  await alice.page.getByTitle('Settings').click();
+  await alice.page.getByRole('tab', { name: 'Chat and files' }).click();
+  await alice.page.getByLabel('Files directly between mumh5 users').selectOption('relay');
+  await alice.page.getByRole('button', { name: 'Done', exact: true }).click();
+  const relayName = `relay-${tag}.bin`;
+  writeFileSync(path.join(path.dirname(bulkPath), relayName), bulk.subarray(0, 200_000));
+  await alice.page.locator('.chat .composer input[type=file]').first().setInputFiles(path.join(path.dirname(bulkPath), relayName));
+  await bob.page.locator('.chat .msg .file', { hasText: relayName }).locator(`a[download="${relayName}"]`).waitFor({ timeout: 30000 });
+  assert.equal(await bob.page.evaluate(() => (window as any).__links), 0, 'no direct route to someone who wants the relay');
+  // The details say why there was no link
+  await bob.page.getByRole('button', { name: `Transfer details of ${relayName}` }).click();
+  await details(bob.page, relayName).locator('li', { hasText: aliceName }).getByText('No mumpeer link: No relay announced').waitFor();
+  console.log('ok: a sender who wants the relay gets no direct route');
+
+  // Quality, resolution and what to keep, chosen after the source, all reach what is sent
+  await alice.page.evaluate(() => {
+    const Real = window.RTCPeerConnection;
+    const made = (window as any).__pcs = [] as RTCPeerConnection[];
+    window.RTCPeerConnection = class extends Real {
+      constructor(c?: RTCConfiguration) { super(c); made.push(this); }
+    } as typeof RTCPeerConnection;
+    // The test screen is 720 high unless asked for more, which would leave nothing to shrink
+    const capture = navigator.mediaDevices.getDisplayMedia.bind(navigator.mediaDevices);
+    navigator.mediaDevices.getDisplayMedia = o => capture({ ...o, video: { ...(o?.video as MediaTrackConstraints), width: 1920, height: 1080 } });
+  });
+  let sourceHeight = 0;
+  await shareBtn.click();
+  await pickAndStart(async () => {
+    sourceHeight = await alice.page.evaluate(() => (document.querySelector('.preview video') as HTMLVideoElement).videoHeight);
+    await picker.getByLabel('Quality').selectOption('high');
+    await picker.getByLabel('Resolution').selectOption('720');
+    await picker.getByLabel('Optimize for').selectOption('motion');
+  });
+  await watch.click();
+  await bob.page.waitForFunction(() => (document.querySelector('.spot .pic > video') as HTMLVideoElement | null)?.videoWidth! > 0, null, { timeout: 20000 });
+  const sent = await alice.page.evaluate(() => {
+    const sender = ((window as any).__pcs as RTCPeerConnection[]).flatMap(pc => pc.getSenders()).find(s => s.track?.kind === 'video')!;
+    const params = sender.getParameters(), track = sender.track!;
+    return { keep: params.degradationPreference, fps: params.encodings[0].maxFramerate, scale: params.encodings[0].scaleResolutionDownBy!,
+      hint: track.contentHint, capture: track.getSettings().frameRate!, height: track.getSettings().height };
+  });
+  assert.deepEqual([sent.keep, sent.fps, sent.hint, sent.height], ['maintain-framerate', 60, 'motion', sourceHeight], JSON.stringify(sent));
+  assert.ok(sent.capture > 30, `captured fast enough for High: ${sent.capture}`);
+  assert.ok(sourceHeight > 720, `a source taller than the cap: ${sourceHeight}`);
+  assert.ok(Math.abs(sent.scale - Math.max(1, sourceHeight / 720)) < 0.01, `scaled to 720p: ${JSON.stringify(sent)}`);
+  await bob.page.waitForFunction(() => (document.querySelector('.spot .pic > video') as HTMLVideoElement).videoHeight <= 721, null, { timeout: 15000 });
+  console.log(`ok: resolution, frame rate and motion mode apply (${sourceHeight} high source, ${JSON.stringify(sent)})`);
+  // The running share takes other choices and another picture; the viewer stays connected
+  const state = () => alice.page.evaluate(() => {
+    const pcs = ((window as any).__pcs as RTCPeerConnection[]).filter(pc => pc.connectionState !== 'closed');
+    const sender = pcs.flatMap(pc => pc.getSenders()).find(s => s.track?.kind === 'video')!;
+    const params = sender.getParameters();
+    return { connections: pcs.length, track: sender.track!.id, live: sender.track!.readyState, hint: sender.track!.contentHint,
+      capture: sender.track!.getSettings().frameRate!, keep: params.degradationPreference, fps: params.encodings[0].maxFramerate, scale: params.encodings[0].scaleResolutionDownBy! };
+  });
+  const change = async (choose: () => Promise<unknown>, confirm = 'Apply') => {
+    await alice.page.locator('.stage').getByRole('button', { name: 'Change', exact: true }).first().click();
+    const dialog = alice.page.getByRole('dialog', { name: 'Change your screen share' });
+    await choose();
+    await alice.page.getByRole('dialog', { name: 'Change your screen share' }).getByRole('button', { name: confirm, exact: true }).click();
+    await dialog.waitFor({ state: 'detached' });
+  };
+  const changeDialog = alice.page.getByRole('dialog', { name: 'Change your screen share' });
+  const viewerFrames = () => bob.page.evaluate(() => (document.querySelector('.spot .pic > video') as HTMLVideoElement).getVideoPlaybackQuality().totalVideoFrames);
+  const original = await state();
+  await change(() => changeDialog.getByLabel('Quality').selectOption('low'), 'Cancel');
+  assert.deepEqual(await state(), original, 'Cancel changes nothing');
+  await change(async () => {
+    await changeDialog.getByLabel('Quality').selectOption('low');
+    await changeDialog.getByLabel('Resolution').selectOption('full');
+    await changeDialog.getByLabel('Optimize for').selectOption('detail');
+  });
+  await alice.page.waitForTimeout(500);
+  const slower = await state();
+  assert.deepEqual([slower.connections, slower.track, slower.keep, slower.hint, slower.fps, slower.scale], [1, original.track, 'maintain-resolution', 'detail', 30, 1], JSON.stringify(slower));
+  assert.ok(slower.capture <= 30, `slowed: ${slower.capture}`);
+  await bob.page.waitForFunction(() => (document.querySelector('.spot .pic > video') as HTMLVideoElement).videoHeight > 721, null, { timeout: 20000 });
+  await change(async () => {
+    await changeDialog.getByLabel('Quality').selectOption('high');
+    for (let i = 0; i < 6 && !(await changeDialog.locator('.sources button').count()); i++) {
+      await changeDialog.locator('.sources button').first().waitFor({ timeout: 10000 }).catch(() => changeDialog.getByRole('button', { name: 'Refresh' }).click());
+    }
+    await changeDialog.locator('.sources button').first().click();
+    await alice.page.waitForFunction(() => (document.querySelector('.preview video') as HTMLVideoElement).srcObject !== null);
+    await alice.page.waitForTimeout(1000);
+  });
+  await alice.page.waitForTimeout(500);
+  const other = await state();
+  assert.notEqual(other.track, original.track, 'a new capture is sent');
+  assert.deepEqual([other.connections, other.live, other.fps], [1, 'live', 60], JSON.stringify(other));
+  assert.ok(other.capture > 30, `faster again: ${other.capture}`);
+  const had = await viewerFrames();
+  await bob.page.waitForFunction(n => (document.querySelector('.spot .pic > video') as HTMLVideoElement).getVideoPlaybackQuality().totalVideoFrames > n + 20, had, { timeout: 20000 });
+  assert.equal(await view.getByRole('slider', { name: 'Stream volume' }).count(), 0, 'no volume control without sound');
+  console.log('ok: source and quality change while sharing, the viewer keeps the connection');
+  // Sound added to the running share reaches the same connection, where the system offers it
+  await alice.page.locator('.stage').getByRole('button', { name: 'Change', exact: true }).first().click();
+  // The fake devices hide PipeWire's virtual microphone, so a tone stands in for what it records
+  await alice.page.evaluate(() => {
+    const media = navigator.mediaDevices;
+    const list = media.enumerateDevices.bind(media), open = media.getUserMedia.bind(media);
+    media.enumerateDevices = async () => [...await list(),
+      { kind: 'audioinput', deviceId: 'e2e-share-mic', groupId: '', label: 'mumh5 screen share audio' } as MediaDeviceInfo];
+    media.getUserMedia = async c => {
+      if (!JSON.stringify(c?.audio ?? '').includes('e2e-share-mic')) return open(c);
+      const ctx = new AudioContext(), tone = ctx.createOscillator(), out = ctx.createMediaStreamDestination();
+      tone.connect(out);
+      tone.start();
+      await ctx.resume();
+      return out.stream;
+    };
+  });
+  const soundSelect = changeDialog.getByLabel('Sound');
+  await alice.page.waitForTimeout(1000);
+  if (await soundSelect.isEnabled()) {
+    await soundSelect.selectOption('all');
+    await changeDialog.getByRole('button', { name: 'Apply' }).click();
+    await view.getByRole('slider', { name: 'Stream volume' }).waitFor({ timeout: 20000 });
+    assert.equal((await state()).connections, 1);
+    await change(() => changeDialog.getByLabel('Sound').selectOption(''));
+    await alice.page.waitForFunction(() => ((window as any).__pcs as RTCPeerConnection[]).filter(pc => pc.connectionState !== 'closed').every(pc => pc.getSenders().every(s => s.track?.kind !== 'audio')));
+    console.log('ok: sound added and removed while sharing');
+  } else {
+    await changeDialog.getByRole('button', { name: 'Cancel' }).click();
+    console.log('skipped: no screen share sound on this system');
+  }
+  await alice.page.locator('.me').getByRole('button', { name: 'Stop sharing your screen' }).click();
+  await watch.waitFor({ state: 'detached' });
 
   // A sharer who disconnects takes the stream with them
   await shareBtn.click();

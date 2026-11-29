@@ -12,6 +12,7 @@
   import ResizeHandle from './ResizeHandle.svelte';
   import ShareStats from './ShareStats.svelte';
   import ZoomView from './ZoomView.svelte';
+  import { raiseWindow } from '../lib/popup-look.ts';
   import { mount, unmount } from 'svelte';
 
   // People in your voice channel as tiles. Shown on windows too narrow for the member list
@@ -153,7 +154,7 @@
 
   // Sound comes from hidden players, one per stream that has any, so it plays once however
   // many pictures are shown. They all follow the stream volume.
-  const withSound = $derived(watches.filter(w => w.stream?.getAudioTracks().length));
+  const withSound = $derived(watches.filter(w => w.sound));
   const hasSound = $derived(focus != null && withSound.some(w => w.session === focus));
   function loud(node: HTMLMediaElement) {
     $effect(() => {
@@ -210,7 +211,7 @@
   let spotVideo = $state<HTMLVideoElement>();
   const popped = $derived(share.poppedOut);
   function popOut() {
-    if (popup && !popup.closed) return popup.focus();
+    if (popup && !popup.closed) return raiseWindow(popup, 'mumh5-stream');
     const w = window.open('', 'mumh5-stream', 'popup,width=960,height=600');
     if (!w) {
       // Refused (a pop-up blocker, or an app build that predates this). The floating
@@ -284,6 +285,12 @@
   {/if}
 {/snippet}
 
+{#snippet changer()}
+  {#if mine && share.kind === 'screen'}
+    <button class="btn small" title="Choose another screen or window, sound or quality without stopping" onclick={() => share.changeScreen()}>Change</button>
+  {/if}
+{/snippet}
+
 {#snippet spot()}
   {#if self && focus != null && focused}
       <div class="spot" class:popped role="region" aria-label="Screen share" bind:this={frame}>
@@ -309,6 +316,7 @@
         {:else if videoOnly}
           {@render switcher()}
           <span class="status" role="status" title="People watching your {share.kind}">{share.viewers} watching</span>
+          {@render changer()}
           <button class="btn small" onclick={() => share.stop()}>Stop sharing</button>
         {/if}
         {#if !videoOnly}<button class="icon-btn" title="Back to tiles" aria-label="Back to tiles" onclick={() => (focus = null)}><Icon name="x" size={16} /></button>{/if}
@@ -412,6 +420,7 @@
       {#if mine}
         {@render switcher()}
         <span class="status" role="status" title="People watching your {share.kind}"><Icon name={share.kind} size={14} />{share.viewers} watching</span>
+        {@render changer()}
         <button class="btn small" onclick={() => share.stop()}>Stop sharing</button>
       {/if}
       <button class="icon-btn" class:on={self.selfMute} aria-label={self.selfMute ? 'Unmute' : 'Mute'} title={self.selfMute ? 'Unmute' : 'Mute'}

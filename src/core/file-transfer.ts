@@ -23,10 +23,13 @@ export const FILE_DATA_ID = 'mumh5.file';
 
 export const FILE = {
   who: 1,    // who has file i? { i }
-  have: 2,   // I have file i: { i }
+  have: 2,   // I have file i: { i }, p: 1 when I take direct links
   want: 3,   // send me these pieces of i: { i, r: ranges }; replaces what was asked before, none stops
   done: 4,   // everything you asked for is sent: { i }
-  gone: 5    // I cannot send file i: { i }
+  gone: 5,   // I cannot send file i: { i }
+  offer: 6,  // a direct link for file i (file-direct.ts): { i, sdp }
+  answer: 7, // to an offer: { i, sdp }, or { i } when declined
+  got: 8     // the whole file arrived and its hash matched, to the sources: { i }
 } as const;
 export type FileType = typeof FILE[keyof typeof FILE];
 
@@ -425,11 +428,12 @@ export async function pump(h: PumpHost): Promise<void> {
       continue;
     }
     // A slow upload slows the transfer down instead of piling up in front of chat and voice
+    // (the client also writes each piece at a pace the uplink keeps up with, see BulkPace)
     if (unconfirmed >= UNCONFIRMED) {
       await h.client.flushed();
       unconfirmed = 0;
     }
-    for (let w = h.client.bulkWait(); w > 0; w = h.client.bulkWait()) {
+    for (let w = h.client.bulkWait(html); w > 0; w = h.client.bulkWait(html)) {
       await sleep(w);
       if (!h.alive()) return;
     }

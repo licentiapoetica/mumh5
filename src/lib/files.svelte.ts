@@ -13,6 +13,11 @@ import type { Session } from './session.svelte.ts';
 import { getBlob, putBlob, getData, putData, deleteBlob } from './blobstore.ts';
 import { store } from './settings.svelte.ts';
 import { sounds } from './audio/sounds.svelte.ts';
+import { DownLink, UpLink, linksSupported, okSdp, type LinkRoute } from './file-links.ts';
+import { linkRoute, okMode, type LinkMode } from '../core/file-direct.ts';
+import { isRequestId, requestId } from '../core/mumpeer-signal.ts';
+import type { RelayLease } from './mumpeer.svelte.ts';
+import { Meters, type LinkState, type PeerStat } from './file-meters.ts';
 
 export interface Transfer {
   state: 'idle' | 'finding' | 'loading' | 'ready' | 'failed';
@@ -22,9 +27,17 @@ export interface Transfer {
   error: string;
   url: string;     // once ready
   sending: number; // people we are sending it to
+  link: '' | LinkRoute; // coming over a direct link (file-links.ts) instead of the server
+  peers: PeerStat[];   // who it comes from and goes to, for the details (file-meters.ts)
+  pieces: number;      // pieces here so far, of `count`
+  count: number;
+  started: number;     // when the download started, ms
+  ended: number;       // when it finished or failed
+  // Someone who could send it directly; that shows both IP addresses, so it waits for a click
+  directAsk: number | null;
 }
 
-const BLANK: Transfer = { state: 'idle', got: 0, rate: 0, sources: 0, error: '', url: '', sending: 0 };
+const BLANK: Transfer = { state: 'idle', got: 0, rate: 0, sources: 0, error: '', url: '', sending: 0, link: '', peers: [], pieces: 0, count: 0, started: 0, ended: 0, directAsk: null };
 
 // What this computer keeps of files it sent and received; the oldest go first
 const KEEP_BYTES = 2 * 1024 ** 3;
@@ -33,6 +46,8 @@ const INDEX = 'files:index';
 const FIND_MS = 3000;
 // A source that sent nothing for this long is asked again, twice, then the download stops
 const STALL_MS = 45000;
+// Direct links a computer serves at once
+const MAX_UPLINKS = 8;
 // Murmur allows 15 plugin messages at once and 4 a second; text channels use some of that
 const BURST = 4;
 const PER_SECOND = 1.5;
@@ -55,6 +70,20 @@ interface Download {
   timer: ReturnType<typeof setInterval>;
   rebalance: ReturnType<typeof setTimeout> | undefined;
   rateFrom: { at: number; bytes: number };
+  // The direct link, while one is tried or open; it takes over from the server route once open
+  direct: DownLink | null;
+  // Sources that take links, with how (see linkRoute), and those tried already
+  linkPeers: Map<number, { mode: LinkMode; relay: string }>;
+  directTried: Set<number>;
+  // How the current link attempt ended, when the other side said (a declined offer)
+  linkEnd: { state: LinkState; reason: string } | null;
+  // The receiver allowed a direct route for this download (allowDirect), or declined it
+  // (declineDirect): then only mumpeer, which keeps the addresses apart, or the server
+  directOk: boolean;
+  directNo: boolean;
+  // Waiting for that answer before anything moved: nothing comes through the server either,
+  // so a file is never fetched without the receiver choosing how
+  held: boolean;
 }
 
 interface Runtime {
@@ -65,7 +94,14 @@ interface Runtime {
   level: number;
   levelAt: number;
   timer: ReturnType<typeof setTimeout> | undefined;
+  // Direct links we serve, by receiver and file
+  links: Map<string, UpLink>;
+  // Mumpeer pairs set up for a link whose offer is on its way, by receiver and file
+  leases: Map<string, { id: string; lease: RelayLease; timer: ReturnType<typeof setTimeout> }>;
 }
+
+// A mumpeer pair asked for and never used is given up after this
+const LEASE_MS = 30000;
 
 // Only types the app can show are kept as such; anything else (HTML, SVG) stays inert data
 // even if someone opens it, because object URLs carry the app's own origin
@@ -90,10 +126,42 @@ class Files {
   private local = new Map<string, { meta: FileMeta; blob: Blob }>();
   private index: Kept[] | null = null;
   private checked = new Set<string>();
+  // Links we serve on any server, for the details
+  private uplinks = new Set<UpLink>();
+  private meters = new Meters((id, peers) => this.set(id, { peers }), (id, p) => this.linkPath(id, p));
+
+  /** The details of a file are on screen (or not): its links' paths are read while they are. */
+  details(id: string, on: boolean): void {
+    this.meters.watch(id, on);
+  }
+
+  private linkPath(id: string, p: PeerStat): Promise<string> | null {
+    if (p.dir === 'from') {
+      const link = this.downloads.get(id)?.direct;
+      return link?.peer === p.session ? link.path() : null;
+    }
+    for (const link of this.uplinks) if (link.file === id && link.peer === p.session) return link.path();
+    return null;
+  }
 
   // Plugin data needs a 1.4 server; older ones would not pass the requests on
   supported(s: Session): boolean {
     return !!s.client && s.client.serverVersionNum >= 0x010400;
+  }
+
+  // What this computer allows (see LinkMode); null: no links (the setting is off, or no WebRTC)
+  private linkMode(): LinkMode | null {
+    if (!linksSupported()) return null;
+    const v = store.settings.fileLink;
+    return v === 'direct' ? 1 : v === 'relay' ? 2 : null;
+  }
+
+  // The "have" answer's link part: how we take links, and the relay we would use with that person
+  private linkOffer(s: Session, to: number): Record<string, unknown> {
+    const mode = this.linkMode();
+    if (!mode) return {};
+    const relay = s.mumpeer.capability(to, 'file');
+    return relay ? { p: mode, r: relay } : { p: mode };
   }
 
   private set(id: string, patch: Partial<Transfer>): void {
@@ -155,7 +223,7 @@ class Files {
   private ready(meta: FileMeta, blob: Blob): void {
     this.local.set(meta.i, { meta, blob });
     const url = this.transfers[meta.i]?.url || URL.createObjectURL(new Blob([blob], { type: safeType(meta.m) }));
-    this.set(meta.i, { state: 'ready', got: meta.s, url, error: '', rate: 0, sources: 0 });
+    this.set(meta.i, { state: 'ready', got: meta.s, url, error: '', rate: 0, sources: 0, link: '' });
   }
 
   // Shows a file as ready when this computer has it
@@ -234,15 +302,20 @@ class Files {
     const d: Download = {
       s, meta, count: pieceCount(meta), parts: [], digests: [], got: 0, bytes: 0, sources: new Map(),
       findUntil: now + FIND_MS, lastAt: now, stalls: 0, timer: setInterval(() => this.watch(d), 2000),
-      rebalance: undefined, rateFrom: { at: now, bytes: 0 }
+      rebalance: undefined, rateFrom: { at: now, bytes: 0 }, direct: null, linkPeers: new Map(), directTried: new Set(), linkEnd: null, directOk: false, directNo: false, held: false
     };
     this.downloads.set(meta.i, d);
-    this.set(meta.i, { state: 'finding', got: 0, rate: 0, sources: 0, error: '' });
-    if (author != null && author !== client.session && client.users.has(author)) {
+    this.meters.clear(meta.i, 'from');
+    this.set(meta.i, { state: 'finding', got: 0, rate: 0, sources: 0, error: '', link: '', pieces: 0, count: d.count, started: now, ended: 0 });
+    // With links on, the author's answer to `who` says whether a direct route is possible, which
+    // needs the receiver's consent first: it becomes a source then, like everyone else
+    if (author != null && author !== client.session && client.users.has(author) && !this.linkMode()) {
       d.sources.set(author, new SourceWindow([], 0));
+      this.meters.update(s, meta.i, author, 'from', { state: 'waiting' });
       this.assign(d);
     }
-    const others = [...client.users.keys()].filter(id => id !== client.session && id !== author);
+    // The author is asked too when direct links are on: the answer says whether it takes one
+    const others = [...client.users.keys()].filter(id => id !== client.session && (id !== author || this.linkMode()));
     this.signal(s, others, FILE.who, { i: meta.i });
   }
 
@@ -250,20 +323,43 @@ class Files {
     const d = this.downloads.get(id);
     if (!d) return;
     this.stop(d);
-    this.set(id, { state: 'idle', got: 0, rate: 0, sources: 0 });
+    this.set(id, { state: 'idle', got: 0, rate: 0, sources: 0, link: '' });
+  }
+
+  /** The receiver allowed a direct route for this download: tried now, the server route goes on meanwhile. */
+  allowDirect(id: string): void {
+    const d = this.downloads.get(id);
+    if (!d || d.directOk) return;
+    d.directOk = true;
+    this.set(id, { directAsk: null });
+    void this.tryDirect(d);
+  }
+
+  /** The receiver declined a direct route for this download: mumpeer when both can use it, else the server. */
+  declineDirect(id: string): void {
+    const d = this.downloads.get(id);
+    if (!d || d.directOk || d.directNo) return;
+    d.directNo = true;
+    this.set(id, { directAsk: null });
+    void this.tryDirect(d);
   }
 
   private stop(d: Download): void {
+    this.set(d.meta.i, { directAsk: null });
     clearInterval(d.timer);
     clearTimeout(d.rebalance);
     if (this.downloads.get(d.meta.i) === d) this.downloads.delete(d.meta.i);
+    const link = d.direct;
+    d.direct = null;
+    link?.close();
     const busy = [...d.sources].filter(([, src]) => src.window.size).map(([id]) => id);
     if (d.s.client) this.signal(d.s, busy, FILE.want, { i: d.meta.i, r: [] });
   }
 
   private fail(d: Download, error: string): void {
     this.stop(d);
-    this.set(d.meta.i, { state: 'failed', error, rate: 0, sources: 0 });
+    this.meters.finish(d.meta.i, 'from', 'gone');
+    this.set(d.meta.i, { state: 'failed', error, rate: 0, sources: 0, link: '', ended: Date.now() });
     sounds.play('uploadFailed');
   }
 
@@ -278,6 +374,11 @@ class Files {
   private assign(d: Download, again = false): void {
     clearTimeout(d.rebalance);
     d.rebalance = undefined;
+    if (d.held) return;
+    if (d.direct?.open) {
+      d.direct.want(toRanges(this.missing(d)), again);
+      return;
+    }
     const parts = split(this.missing(d), [...d.sources.keys()]);
     for (const [id, old] of d.sources) {
       const stretch = parts.get(id) ?? [];
@@ -298,7 +399,14 @@ class Files {
   }
 
   private dropSource(d: Download, id: number): void {
+    if (d.direct?.peer === id) d.direct.close();
+    // The person asked about left: the question goes to the next one, or the server route goes on
+    if (this.transfers[d.meta.i]?.directAsk === id) {
+      d.linkPeers.delete(id);
+      void this.tryDirect(d);
+    }
     if (!d.sources.delete(id)) return;
+    this.meters.update(d.s, d.meta.i, id, 'from', { state: 'gone' });
     if (d.sources.size) this.assign(d);
     else if (Date.now() > d.findUntil) this.fail(d, 'Nobody online has this file right now');
   }
@@ -311,6 +419,8 @@ class Files {
       if (now > d.findUntil) this.fail(d, 'Nobody online has this file right now');
       return;
     }
+    // Waiting for the receiver is not a stall
+    if (d.held) d.lastAt = now;
     if (now - d.lastAt > STALL_MS) {
       if (++d.stalls > 2) return this.fail(d, 'The transfer stopped');
       d.lastAt = now;
@@ -330,18 +440,230 @@ class Files {
     if (!p || !d || d.s !== s || !d.sources.has(from) || p.index >= d.count || d.parts[p.index]) return;
     const bytes = decode15(p.payload, pieceSize(d.meta, p.index));
     if (!bytes) return;
-    d.parts[p.index] = new Blob([bytes as Uint8Array<ArrayBuffer>]);
-    d.digests[p.index] = sha256(bytes);
+    const src = d.sources.get(from)!;
+    if (this.accept(d, p.index, bytes, from, 'server')) return;
+    // More before the source runs out, so it keeps sending without getting ahead of us
+    if (src.got(p.index) && !d.direct?.open && !d.held) this.ask(d, from, src, false);
+  }
+
+  // A piece from either route; true once the file is complete
+  private accept(d: Download, index: number, bytes: Uint8Array, from: number, route: PeerStat['route']): boolean {
+    if (d.parts[index] || bytes.length !== pieceSize(d.meta, index)) return false;
+    this.meters.add(d.s, d.meta.i, from, 'from', bytes.length, route);
+    d.parts[index] = new Blob([bytes as Uint8Array<ArrayBuffer>]);
+    d.digests[index] = sha256(bytes);
     d.got++;
     d.bytes += bytes.length;
     d.lastAt = Date.now();
     d.stalls = 0;
-    const src = d.sources.get(from)!;
     if (this.transfers[d.meta.i]?.state === 'finding' && d.rateFrom.bytes === 0) d.rateFrom = { at: Date.now(), bytes: 0 };
-    this.set(d.meta.i, { state: 'loading', got: d.bytes });
-    if (d.got === d.count) this.finish(d);
-    // More before the source runs out, so it keeps sending without getting ahead of us
-    else if (src.got(p.index)) this.ask(d, from, src, false);
+    this.set(d.meta.i, { state: 'loading', got: d.bytes, pieces: d.got });
+    if (d.got < d.count) return false;
+    this.finish(d);
+    return true;
+  }
+
+  // ─── Direct links (file-links.ts) ───────────────────────────────────────────
+
+  // Nothing moves while the receiver has not answered the direct question, if nothing came yet;
+  // what the server was asked for already is called off. Once answered, the server route goes on.
+  private hold(d: Download, on: boolean): void {
+    if (on && !d.held && d.got === 0 && !d.direct) {
+      d.held = true;
+      clearTimeout(d.rebalance);
+      d.rebalance = undefined;
+      const busy = [...d.sources].filter(([, src]) => src.window.size).map(([id]) => id);
+      for (const src of d.sources.values()) src.window.clear();
+      if (busy.length) this.signal(d.s, busy, FILE.want, { i: d.meta.i, r: [] });
+    } else if (!on && d.held) {
+      d.held = false;
+      d.lastAt = Date.now();
+      if (this.downloads.get(d.meta.i) === d) this.assign(d);
+    }
+  }
+
+  // Tries the next source that takes links; the server route goes on meanwhile
+  private async tryDirect(d: Download): Promise<void> {
+    const client = d.s.client;
+    const setting = this.linkMode();
+    // Declined direct: as if this side had chosen mumpeer only
+    const mode = setting && d.directNo ? 2 : setting;
+    if (d.direct || !client || !mode || this.downloads.get(d.meta.i) !== d) return;
+    let peer: number | undefined, route: 'direct' | 'mumpeer' | null = null, ask: number | null = null;
+    for (const [p, theirs] of d.linkPeers) {
+      if (d.directTried.has(p) || !client.users.has(p)) continue;
+      const mine = d.s.mumpeer.capability(p, 'file');
+      const r = linkRoute(mode, theirs.mode, mine, theirs.relay);
+      if (!r && d.directNo && linkRoute(setting!, theirs.mode, mine, theirs.relay) === 'direct') {
+        d.directTried.add(p);
+        this.meters.link(d.s, d.meta.i, p, 'from', { route: 'direct', state: 'declined', reason: 'Declined by you, so it goes through the Mumble server' });
+        continue;
+      }
+      // A direct route shows each side the other's address: only after the receiver allowed it
+      if (r === 'direct' && !d.directOk) {
+        if (ask == null) ask = p;
+        continue;
+      }
+      d.directTried.add(p);
+      route = r;
+      if (route) { peer = p; break; }
+      // Mumpeer is wanted (by either side) and cannot be used: say why
+      const reason = !mine ? d.s.mumpeer.fileBlocked(p) : !theirs.relay ? 'No usable mumpeer relay on their side' : 'You trust different mumpeer relays';
+      this.meters.link(d.s, d.meta.i, p, 'from', { route: 'mumpeer', state: 'none', reason });
+    }
+    if (peer == null || !route) {
+      this.set(d.meta.i, { directAsk: ask });
+      if (ask != null) this.meters.link(d.s, d.meta.i, ask, 'from', { route: 'direct', state: 'ask', reason: '' });
+      this.hold(d, ask != null);
+      return;
+    }
+    this.set(d.meta.i, { directAsk: null });
+    this.hold(d, false);
+    const via = peer;
+    const kind: LinkRoute = route;
+    d.linkEnd = null;
+    // Through mumpeer both sides ask for the relay pair first; the source is the side sending
+    let lease: RelayLease | null = null, why = '';
+    const relayId = route === 'mumpeer' ? requestId() : '';
+    if (relayId) {
+      try {
+        lease = d.s.mumpeer.acquire(peer, relayId, peer, reason => { why = reason; link.close(); }, 'file');
+      } catch (e) {
+        this.meters.link(d.s, d.meta.i, via, 'from', { route: kind, state: 'failed', reason: (e as Error).message });
+        return this.tryDirect(d);
+      }
+    }
+    this.meters.link(d.s, d.meta.i, via, 'from', { route: kind, state: 'connecting', reason: '' });
+    const link: DownLink = new DownLink(peer, d.count, k => pieceSize(d.meta, k), {
+      open: route => {
+        if (d.direct !== link) return;
+        d.lastAt = Date.now();
+        this.set(d.meta.i, { link: route });
+        this.meters.update(d.s, d.meta.i, via, 'from', { route, state: 'active' });
+        this.meters.link(d.s, d.meta.i, via, 'from', { route, state: 'open', reason: '' });
+        // The server route stops; what it already sent still counts
+        const busy = [...d.sources].filter(([, src]) => src.window.size).map(([id]) => id);
+        for (const src of d.sources.values()) src.window.clear();
+        this.signal(d.s, busy, FILE.want, { i: d.meta.i, r: [] });
+        this.assign(d);
+      },
+      piece: (index, bytes) => { if (d.direct === link) this.accept(d, index, bytes, via, this.transfers[d.meta.i]?.link || 'direct'); },
+      closed: wasOpen => {
+        lease?.close();
+        if (d.direct !== link) return;
+        d.direct = null;
+        this.set(d.meta.i, { link: '' });
+        this.meters.update(d.s, d.meta.i, via, 'from', { route: 'server', state: d.sources.has(via) ? 'waiting' : 'gone' });
+        const end = d.linkEnd ?? (wasOpen ? { state: 'closed' as const, reason: why || 'The link closed before the file was complete' }
+          : { state: 'failed' as const, reason: why || 'Did not connect in time' });
+        this.meters.link(d.s, d.meta.i, via, 'from', { route: kind, ...end });
+        if (this.downloads.get(d.meta.i) !== d) return;
+        // Back to the server route for what is missing, and the next source may take a link
+        if (wasOpen) this.assign(d, true);
+        void this.tryDirect(d);
+      }
+    });
+    d.direct = link;
+    if (relayId) this.signal(d.s, [peer], FILE.offer, { i: d.meta.i, m: relayId });
+    const sdp = await link.offer(lease?.config);
+    if (d.direct !== link) return;
+    if (!sdp) return link.close();
+    this.signal(d.s, [peer], FILE.offer, { i: d.meta.i, sdp, ...relayId ? { m: relayId } : {} });
+  }
+
+  // Someone wants a link for a file we have: an offer, or through mumpeer first the relay pair
+  // (`m` names it, no offer yet) and then the offer for that pair
+  private async offerFrom(s: Session, rt: Runtime, from: number, id: string, body: Record<string, unknown>): Promise<void> {
+    const sdp = okSdp(body.sdp) ? body.sdp : null;
+    const relayId = isRequestId(body.m) ? body.m : null;
+    const key = `${from}:${id}`;
+    const kind: LinkRoute = relayId ? 'mumpeer' : 'direct';
+    // here: what this side shows; there: what the receiver shows (sent along)
+    const decline = (here: string, there: string) => {
+      if (this.local.has(id)) this.meters.link(s, id, from, 'to', { route: kind, state: 'declined', reason: here });
+      this.signal(s, [from], FILE.answer, { i: id, w: there });
+    };
+    const mode = this.linkMode();
+    const found = await this.find(id);
+    if (!found) return decline('The file is not here', 'The file is not on their side any more');
+    if (!mode) return decline('Links are off here', 'Links are off on their side');
+    if (!sdp && !relayId) return;
+    if (rt.links.size >= MAX_UPLINKS && !rt.links.has(key)) return decline('Too many links at once', 'They serve too many links at once');
+    // Someone who wants the relay never gets a direct route from us
+    if (!relayId && mode !== 1) return decline('Only mumpeer is allowed here', 'They only take links through mumpeer');
+    if (relayId && !sdp) {
+      this.dropLease(rt, key);
+      let lease: RelayLease;
+      try {
+        lease = s.mumpeer.acquire(from, relayId, s.client!.session!, reason => {
+          this.meters.link(s, id, from, 'to', { route: 'mumpeer', state: 'failed', reason });
+          this.dropLease(rt, key);
+        }, 'file');
+      } catch (e) {
+        return decline(`Mumpeer: ${(e as Error).message}`, `Mumpeer on their side: ${(e as Error).message}`);
+      }
+      this.meters.link(s, id, from, 'to', { route: 'mumpeer', state: 'connecting', reason: '' });
+      rt.leases.set(key, { id: relayId, lease, timer: setTimeout(() => this.dropLease(rt, key), LEASE_MS) });
+      return;
+    }
+    const pending = relayId ? rt.leases.get(key) : null;
+    if (relayId && pending?.id !== relayId) return decline('The relay pair was not set up', 'The relay pair was not set up on their side');
+    if (pending) {
+      clearTimeout(pending.timer);
+      rt.leases.delete(key);
+    }
+    rt.links.get(key)?.close();
+    const { meta, blob } = found;
+    let route: LinkRoute = kind, opened = false;
+    this.meters.link(s, id, from, 'to', { route: kind, state: 'connecting', reason: '' });
+    const link: UpLink = new UpLink(from, id, pieceCount(meta), async k => {
+      try {
+        return new Uint8Array(await blob.slice(k * meta.c, k * meta.c + pieceSize(meta, k)).arrayBuffer());
+      } catch {
+        return null;
+      }
+    }, {
+      open: r => {
+        route = r;
+        opened = true;
+        this.meters.update(s, id, from, 'to', { route: r, state: 'active' });
+        this.meters.link(s, id, from, 'to', { route: r, state: 'open', reason: '' });
+      },
+      sent: (_k, bytes) => this.meters.add(s, id, from, 'to', bytes, route),
+      closed: () => {
+        pending?.lease.close();
+        this.uplinks.delete(link);
+        if (rt.links.get(key) === link) rt.links.delete(key);
+        // The route stays the last one used; a piece through the server changes it
+        this.meters.update(s, id, from, 'to', { state: 'waiting' });
+        this.meters.link(s, id, from, 'to', opened ? { route, state: 'closed', reason: 'The link closed' } : { route, state: 'failed', reason: 'Did not connect in time' });
+        this.set(id, { sending: this.sending(rt, id) });
+      }
+    });
+    this.uplinks.add(link);
+    rt.links.set(key, link);
+    const answer = await link.accept(sdp!, pending?.lease.config);
+    if (rt.links.get(key) !== link) return;
+    if (!answer) {
+      link.close();
+      return decline('Could not answer the offer', 'Their side could not answer the offer');
+    }
+    this.set(id, { sending: this.sending(rt, id) });
+    this.signal(s, [from], FILE.answer, { i: id, sdp: answer });
+  }
+
+  private dropLease(rt: Runtime, key: string): void {
+    const pending = rt.leases.get(key);
+    if (!pending) return;
+    rt.leases.delete(key);
+    clearTimeout(pending.timer);
+    pending.lease.close();
+  }
+
+  // People we send a file to, over the server and over direct links
+  private sending(rt: Runtime, id: string): number {
+    const direct = new Set([...rt.links.values()].filter(l => l.file === id).map(l => l.peer));
+    return rt.sender.receivers(id) + direct.size;
   }
 
   private async finish(d: Download): Promise<void> {
@@ -349,6 +671,11 @@ class Files {
     const hash = await rootHash(await Promise.all(d.digests));
     if (hash !== d.meta.h) return this.fail(d, 'The file did not arrive intact');
     const blob = new Blob(d.parts as Blob[], { type: safeType(d.meta.m) });
+    this.meters.finish(d.meta.i, 'from', 'done');
+    this.set(d.meta.i, { ended: Date.now() });
+    // The people who sent it can show that it arrived
+    const senders = (this.transfers[d.meta.i]?.peers ?? []).filter(p => p.dir === 'from' && p.bytes > 0).map(p => p.session);
+    this.signal(d.s, senders, FILE.got, { i: d.meta.i });
     this.ready(d.meta, blob);
     this.keep(d.meta, blob);
     sounds.play('uploadDone');
@@ -359,7 +686,7 @@ class Files {
   private runtime(s: Session): Runtime {
     let rt = this.runtimes.get(s);
     if (!rt) {
-      rt = { assembler: new FileAssembler(), sender: new Sender(), pumping: false, queue: [], level: 0, levelAt: Date.now(), timer: undefined };
+      rt = { assembler: new FileAssembler(), sender: new Sender(), pumping: false, queue: [], level: 0, levelAt: Date.now(), timer: undefined, links: new Map(), leases: new Map() };
       this.runtimes.set(s, rt);
     }
     return rt;
@@ -377,11 +704,19 @@ class Files {
     const mine = d && d.s === s ? d : null;
     switch (signal.type) {
       case FILE.who:
-        if (await this.find(id)) this.signal(s, [from], FILE.have, { i: id });
+        if (await this.find(id)) this.signal(s, [from], FILE.have, { i: id, ...this.linkOffer(s, from) });
         break;
       case FILE.have:
+        if (mine && !okMode(body.p) && this.linkMode()) {
+          this.meters.link(s, id, from, 'from', { route: this.linkMode() === 2 ? 'mumpeer' : 'direct', state: 'none', reason: 'Links are off on their side, or they run an older version' });
+        }
+        if (mine && okMode(body.p) && !mine.linkPeers.has(from)) {
+          mine.linkPeers.set(from, { mode: body.p, relay: typeof body.r === 'string' ? body.r : '' });
+          void this.tryDirect(mine);
+        }
         if (!mine || mine.sources.has(from) || mine.sources.size >= maxSources(mine.meta.c)) return;
         mine.sources.set(from, new SourceWindow([], 0));
+        this.meters.update(s, id, from, 'from', { state: 'waiting' });
         mine.lastAt = Date.now();
         // Answers come in together; share out once they are in
         clearTimeout(mine.rebalance);
@@ -396,7 +731,8 @@ class Files {
         // At most one window, also when asked for more: the server would hold the rest
         // Older versions number nothing and only ask again for what got lost
         const idle = rt.sender.want(id, from, pieces, { cap: windowSize(found.meta.c), again: body.a === 1 || q === undefined, q });
-        this.set(id, { sending: rt.sender.receivers(id) });
+        if (pieces.length) this.meters.update(s, id, from, 'to', {});
+        this.set(id, { sending: this.sending(rt, id) });
         // Everything asked for is on its way already
         if (idle && pieces.length) this.signal(s, [from], FILE.done, { i: id, q });
         this.pump(s, rt);
@@ -405,7 +741,7 @@ class Files {
       case FILE.done: {
         const src = mine?.sources.get(from);
         // An answer to an earlier request; a newer one is on its way
-        if (!mine || !src || (body.q !== undefined && body.q !== src.q)) return;
+        if (!mine || !src || (body.q !== undefined && body.q !== src.q) || mine.direct?.open) return;
         mine.lastAt = Date.now();
         const lost = [...src.window].some(k => !mine.parts[k]);
         if (!lost) {
@@ -419,6 +755,20 @@ class Files {
       }
       case FILE.gone:
         if (mine) this.dropSource(mine, from);
+        break;
+      case FILE.offer:
+        await this.offerFrom(s, rt, from, id, body);
+        break;
+      case FILE.got:
+        if (this.local.has(id)) this.meters.update(s, id, from, 'to', { state: 'done' });
+        break;
+      case FILE.answer:
+        if (mine?.direct?.peer !== from || mine.direct.open) return;
+        if (okSdp(body.sdp)) await mine.direct.answer(body.sdp);
+        else {
+          mine.linkEnd = { state: 'declined', reason: typeof body.w === 'string' && body.w ? body.w.slice(0, 160) : 'Declined' };
+          mine.direct.close();
+        }
         break;
     }
   }
@@ -438,8 +788,12 @@ class Files {
         return pieceMessage(pieceForm(client.config), file, k, encode15(bytes));
       },
       done: (r, file) => this.signal(s, [r], FILE.done, { i: file, q: rt.sender.serial(file, r) }),
-      gone: (rs, file) => { this.signal(s, rs, FILE.gone, { i: file }); this.set(file, { sending: 0 }); },
-      sent: file => this.set(file, { sending: rt.sender.receivers(file) })
+      gone: (rs, file) => { this.signal(s, rs, FILE.gone, { i: file }); this.set(file, { sending: this.sending(rt, file) }); },
+      sent: (file, k, to) => {
+        const meta = this.local.get(file)?.meta;
+        if (meta) for (const r of to) this.meters.add(s, file, r, 'to', pieceSize(meta, k), 'server');
+        this.set(file, { sending: this.sending(rt, file) });
+      }
     }).finally(() => {
       rt.pumping = false;
       // Asked again while the last piece went out
@@ -476,18 +830,24 @@ class Files {
   // ─── Called by the session ──────────────────────────────────────────────────
 
   userLeft(s: Session, session: number): void {
+    this.meters.left(s, session);
     const rt = this.runtimes.get(s);
     if (rt) {
       rt.sender.drop(session);
-      for (const id of Object.keys(this.transfers)) if (this.transfers[id].sending) this.set(id, { sending: rt.sender.receivers(id) });
+      for (const link of [...rt.links.values()]) if (link.peer === session) link.close();
+      for (const key of [...rt.leases.keys()]) if (key.startsWith(`${session}:`)) this.dropLease(rt, key);
+      for (const id of Object.keys(this.transfers)) if (this.transfers[id].sending) this.set(id, { sending: this.sending(rt, id) });
     }
     for (const d of [...this.downloads.values()]) if (d.s === s) this.dropSource(d, session);
   }
 
   closed(s: Session): void {
+    this.meters.closed(s);
     const rt = this.runtimes.get(s);
     if (rt) clearTimeout(rt.timer);
     this.runtimes.delete(s);
+    for (const link of [...rt?.links.values() ?? []]) link.close();
+    for (const key of [...rt?.leases.keys() ?? []]) this.dropLease(rt!, key);
     for (const d of [...this.downloads.values()]) if (d.s === s) this.fail(d, 'Disconnected');
     for (const id of Object.keys(this.transfers)) if (this.transfers[id].sending) this.set(id, { sending: 0 });
   }
