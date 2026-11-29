@@ -8,9 +8,10 @@
   import { menu } from '../lib/menu.svelte.ts';
   import { store } from '../lib/settings.svelte.ts';
   import { bannerImageUrl, parseBanner, stripProfileMarks } from '../core/banner.ts';
-  import { userMenu } from '../lib/actions.ts';
+  import { userMenu, mutedForMe } from '../lib/actions.ts';
   import { voice } from '../lib/audio/voice.svelte.ts';
   import { share } from '../lib/share.svelte.ts';
+  import { t } from '../lib/i18n.svelte.ts';
   import { renderIncoming } from '../lib/html.ts';
   import { roleTint } from '../core/roles.ts';
 
@@ -148,8 +149,9 @@
           {/each}
         </ul>
       {/if}
-      {#if user.selfMute || user.mute || user.selfDeaf || user.deaf || user.prioritySpeaker || user.recording}
+      {#if user.selfMute || user.mute || user.selfDeaf || user.deaf || user.prioritySpeaker || user.recording || mutedForMe(user)}
         <p class="flags">
+          {#if mutedForMe(user)}<span>{t('user.mutedForMe')}</span>{/if}
           {#if user.selfDeaf || user.deaf}<span>{user.deaf ? 'Server deafened' : 'Deafened'}</span>
           {:else if user.selfMute || user.mute}<span>{user.mute ? 'Server muted' : 'Muted'}</span>{/if}
           {#if user.prioritySpeaker}<span>Priority speaker</span>{/if}

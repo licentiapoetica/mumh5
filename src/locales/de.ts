@@ -82,5 +82,11 @@ export const de: Partial<Record<Key, string>> = {
   'userBar.editProfile': 'Profil bearbeiten',
   'userBar.configure': 'Einstellungen',
   'userBar.collapseAll': 'Alle Kanäle einklappen',
-  'userBar.expandAll': 'Alle Kanäle ausklappen'
+  'userBar.expandAll': 'Alle Kanäle ausklappen',
+  'user.mutedForMe': 'Für mich stumm',
+  'user.muted': 'Stumm geschaltet',
+  'user.mutedByServer': 'Vom Server stumm geschaltet',
+  'user.suppressed': 'Unterdrückt',
+  'user.deafened': 'Taub geschaltet',
+  'user.deafenedByServer': 'Vom Server taub geschaltet',
 };

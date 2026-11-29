@@ -5,7 +5,7 @@
   import { store } from '../lib/settings.svelte.ts';
   import { menu } from '../lib/menu.svelte.ts';
   import { ui } from '../lib/ui.svelte.ts';
-  import { userMenu, openProfile } from '../lib/actions.ts';
+  import { userMenu, openProfile, voiceMark, mutedForMe } from '../lib/actions.ts';
   import { voice } from '../lib/audio/voice.svelte.ts';
   import { share } from '../lib/share.svelte.ts';
   import { sessions } from '../lib/session.svelte.ts';
@@ -348,6 +348,7 @@
           <!-- While a camera is shown large, its tile goes back to the avatar: one picture, not two -->
           {@const cam = focus === u.session ? null : camOf(u.session)}
           {@const w = watchOf(u.session)}
+          {@const mark = voiceMark(u)}
           <button class="tile" data-menu-row class:talking={talking(u.session)} class:self={isSelf} class:focused={focus === u.session}
             onclick={e => tileClick(u.session, e.currentTarget)}
             oncontextmenu={e => menu.show(e, userMenu(u))}
@@ -363,12 +364,11 @@
             {#if w && w.state !== 'live'}
               <span class="note">{w.state === 'connecting' ? 'Connecting...' : (w.error || 'Could not connect')}</span>
             {/if}
-            {#if sharing}<span class="badge live"><Icon name={sharing} size={13} /></span>
-            {:else if u.deaf || u.selfDeaf}
-              <span class="badge" class:admin={u.deaf}><Icon name="headphones-off" size={13} /></span>
-            {:else if u.mute || u.selfMute || u.suppress}
-              <span class="badge" class:admin={u.mute || u.suppress}><Icon name="mic-off" size={13} /></span>
-            {/if}
+            <span class="badges">
+              <!-- A share hides their mute or deafen, but not yours: a sharer's sound may be what you muted -->
+              {#if mark && (!sharing || mutedForMe(u))}<span class="badge" class:admin={mark.admin} title={mark.title}><Icon name={mark.icon} size={13} /></span>{/if}
+              {#if sharing}<span class="badge live"><Icon name={sharing} size={13} /></span>{/if}
+            </span>
           </button>
         {/each}
           </div>
@@ -474,7 +474,8 @@
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .tile.self .who { font-weight: 600; }
   .note { position: absolute; left: 0; right: 0; top: 4px; text-align: center; font-size: 11px; color: var(--text-dim); }
-  .badge { position: absolute; top: 4px; right: 4px; display: inline-flex; padding: 2px; color: #fff; background: rgb(0 0 0 / 0.6); }
+  .badges { position: absolute; top: 4px; right: 4px; display: flex; gap: 4px; }
+  .badge { display: inline-flex; padding: 2px; color: #fff; background: rgb(0 0 0 / 0.6); }
   .badge.admin { color: var(--danger); }
   .badge.live { color: var(--speaking); }
   .failed { flex: none; margin: 0; padding: 0 12px 8px; font-size: 12px; color: var(--danger); }

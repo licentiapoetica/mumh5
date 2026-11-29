@@ -7,7 +7,7 @@
 - Voice activity detection with a live level meter and an adjustable threshold, push to talk, or always on
 - Noise suppression, echo cancellation and automatic gain control
 - Microphone and output selection, input and output volume
-- Per-person volume (0 to 300%) and "mute for me"
+- Per-person volume (0 to 300%) and "mute for me"; a person muted that way or turned down to 0% is marked in the channel tree, the member list, voice tiles and their profile
 - Speaking indicators in the channel tree, the member list and your own panel
 - Encrypted UDP (Mumble's OCB2-AES128), with fallback to the TCP connection and a TCP-only switch
 - Bitrate limited to what the server allows

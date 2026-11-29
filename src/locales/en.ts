@@ -83,6 +83,12 @@ export const en = {
   'userBar.configure': 'Configure',
   'userBar.collapseAll': 'Collapse all channels',
   'userBar.expandAll': 'Expand all channels',
+  'user.mutedForMe': 'Muted for me',
+  'user.muted': 'Muted',
+  'user.mutedByServer': 'Muted by server',
+  'user.suppressed': 'Suppressed',
+  'user.deafened': 'Deafened',
+  'user.deafenedByServer': 'Deafened by server',
   'player.loop': 'Loop'
 };
 
