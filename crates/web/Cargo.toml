@@ -22,6 +22,8 @@ uuid.workspace = true
 
 openssl.workspace = true
 url = "2"
+tracing.workspace = true
+tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "env-filter", "tracing-log", "ansi", "std"] }
 
 [dev-dependencies]
 reqwest.workspace = true
