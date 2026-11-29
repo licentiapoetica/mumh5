@@ -18,6 +18,7 @@ import { linkRoute, okMode, type LinkMode } from '../core/file-direct.ts';
 import { isRequestId, requestId } from '../core/mumpeer-signal.ts';
 import type { RelayLease } from './mumpeer.svelte.ts';
 import { Meters, type LinkState, type PeerStat } from './file-meters.ts';
+import { t } from './i18n.svelte.ts';
 
 export interface Transfer {
   state: 'idle' | 'finding' | 'loading' | 'ready' | 'failed';
@@ -253,14 +254,15 @@ class Files {
   // or why it cannot be sent.
   async share(s: Session, file: File, progress: (fraction: number) => void): Promise<FileMeta | string> {
     const client = s.client;
-    if (!client) return 'Not connected.';
-    if (!this.supported(s)) return `${file.name}: sending files needs a server running Mumble 1.4 or newer`;
-    if (!file.size) return `${file.name}: the file is empty`;
-    if (file.size > MAX_FILE) return `${file.name}: too large (at most 2 GB)`;
+    const name = file.name;
+    if (!client) return t('stats.notConnected');
+    if (!this.supported(s)) return t('system.oldServer', { name });
+    if (!file.size) return t('file.empty', { name });
+    if (file.size > MAX_FILE) return t('file.tooLarge', { name });
     const c = pieceBytes(client.config);
-    if (c < 1500) return `${file.name}: this server's message limit is too small for files`;
+    if (c < 1500) return t('file.limitSmall', { name });
     const count = pieceCount({ s: file.size, c });
-    if (count > MAX_PIECES) return `${file.name}: too large for this server's message limits`;
+    if (count > MAX_PIECES) return t('file.tooLargeServer', { name });
     const digests: Uint8Array[] = [];
     try {
       for (let k = 0; k < count; k++) {
@@ -268,11 +270,11 @@ class Files {
         if (k % 16 === 0) progress(k / count);
       }
     } catch {
-      return `${file.name}: could not be read`;
+      return t('file.unreadable', { name });
     }
     const type = /^[\w.+-]+\/[\w.+-]+$/.test(file.type) && file.type.length <= 100 ? file.type : '';
     const meta = validMeta({ i: newId(), n: file.name.slice(0, 255) || 'file', s: file.size, m: type, c, h: await rootHash(digests) });
-    if (!meta) return `${file.name}: cannot be sent`;
+    if (!meta) return t('file.cannotSend', { name });
     this.checked.add(meta.i);
     this.ready(meta, file);
     this.keep(meta, file);

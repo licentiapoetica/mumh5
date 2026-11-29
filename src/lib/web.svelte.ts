@@ -6,6 +6,7 @@ import { WebSocketTransport } from '../core/ws-transport.ts';
 import type { IdentitySummary, PingResult, PlatformApi } from './native.ts';
 import { store } from './settings.svelte.ts';
 import { DEFAULT_AUDIO_PACK_LIMITS, parseAudioPackLimits } from '../core/audio-pack-limits.ts';
+import { t } from './i18n.svelte.ts';
 
 interface StoredIdentity {
   id: string;
@@ -33,10 +34,10 @@ async function call<T>(route: string, body?: unknown): Promise<T> {
     res = await fetch(`${base}api/${route}`, body === undefined ? undefined
       : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   } catch {
-    throw new Error('Could not reach the proxy.');
+    throw new Error(t('reason.noProxy'));
   }
   const data = await res.json().catch(() => null);
-  if (!res.ok) throw new Error(data?.error ?? `The proxy answered ${res.status}.`);
+  if (!res.ok) throw new Error(data?.error ?? t('web.proxyAnswered', { status: res.status }));
   return data as T;
 }
 
@@ -53,7 +54,7 @@ function read(): StoreData {
 
 function write(d: StoreData): void {
   // Unlike settings, losing this silently would lose the user's registrations
-  try { localStorage.setItem(KEY, JSON.stringify(d)); } catch { throw new Error('This browser does not allow storing the identity (private window or storage disabled).'); }
+  try { localStorage.setItem(KEY, JSON.stringify(d)); } catch { throw new Error(t('web.noStorage')); }
 }
 
 const summary = (d: StoreData, i: StoredIdentity): IdentitySummary =>
@@ -64,9 +65,9 @@ type Fresh = { certPem: string; keyPem: string; fingerprint: string; cert: CertD
 function add(fresh: Fresh, name: string): IdentitySummary {
   const d = read();
   const existing = d.identities.find(i => i.fingerprint === fresh.fingerprint);
-  if (existing) throw new Error(`This certificate is already stored as "${existing.name}".`);
+  if (existing) throw new Error(t('web.alreadyStored', { name: existing.name }));
   const stored: StoredIdentity = {
-    id: crypto.randomUUID(), name: name.trim() || fresh.commonName || 'Identity', certPem: fresh.certPem, keyPem: fresh.keyPem,
+    id: crypto.randomUUID(), name: name.trim() || fresh.commonName || t('connect.identity'), certPem: fresh.certPem, keyPem: fresh.keyPem,
     fingerprint: fresh.fingerprint, cert: fresh.cert, createdAt: new Date().toISOString()
   };
   d.identities.push(stored);
@@ -79,7 +80,7 @@ function add(fresh: Fresh, name: string): IdentitySummary {
 async function identityFor(id?: string): Promise<StoredIdentity> {
   let d = read();
   if (!d.identities.length) {
-    add(await call<Fresh>('identity/create', { name: 'mumh5 user', email: '' }), 'My identity');
+    add(await call<Fresh>('identity/create', { name: 'mumh5 user', email: '' }), t('web.myIdentity'));
     d = read();
   }
   return d.identities.find(i => i.id === id) ?? d.identities.find(i => i.id === d.defaultId) ?? d.identities[0];
@@ -101,11 +102,11 @@ export const webApi: PlatformApi = {
     importP12: async (bytes, password, name) => add(await call<Fresh>('identity/import', { p12: toBase64(bytes), password }), name),
     // The desktop client's settings are out of a browser's reach
     findMumble: async () => null,
-    importMumble: async () => { throw new Error('Not available in the browser. Export the certificate from Mumble and import the file.'); },
+    importMumble: async () => { throw new Error(t('web.noMumbleImport')); },
     // Returns the file name; the browser decides where downloads go
     exportP12: async (id, password) => {
       const i = read().identities.find(x => x.id === id);
-      if (!i) throw new Error('Identity not found.');
+      if (!i) throw new Error(t('web.notFound'));
       const { p12 } = await call<{ p12: string }>('identity/export', { certPem: i.certPem, keyPem: i.keyPem, password, name: i.name });
       const file = `${i.name.replace(/[^\w.-]+/g, '_') || 'identity'}.p12`;
       const url = URL.createObjectURL(new Blob([fromBase64(p12)], { type: 'application/x-pkcs12' }));
@@ -114,7 +115,7 @@ export const webApi: PlatformApi = {
       a.download = file;
       a.click();
       setTimeout(() => URL.revokeObjectURL(url), 10000);
-      return `your downloads as ${file}`;
+      return t('web.downloads', { file });
     },
     setDefault: async id => { const d = read(); if (d.identities.some(i => i.id === id)) d.defaultId = id; write(d); },
     rename: async (id, name) => { const d = read(); const i = d.identities.find(x => x.id === id); if (i && name.trim()) i.name = name.trim(); write(d); },

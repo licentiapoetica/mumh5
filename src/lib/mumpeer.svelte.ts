@@ -7,6 +7,7 @@ import {
 import type { RelayTransport } from '../core/transport.ts';
 import type { Session } from './session.svelte.ts';
 import { store } from './settings.svelte.ts';
+import { t } from './i18n.svelte.ts';
 
 const BOT_GRACE = 15000;
 const PAIR_TIMEOUT = 7000;
@@ -128,9 +129,9 @@ export class MumpeerSession {
   get allows(): string {
     const uses = this.candidate?.message.uses;
     if (uses === undefined) return '';
-    if (uses === null) return 'everything (the bot sends no list)';
-    const NAMES: Record<string, string> = { img: 'images', file: 'files', scr: 'screen sharing', plg: 'plugin data', cam: 'cameras' };
-    return uses.length ? uses.map(u => NAMES[u] ?? u).join(', ') : 'nothing';
+    if (uses === null) return t('mumpeer.everything');
+    const NAMES: Record<string, string> = { img: t('mumpeer.use.images'), file: t('mumpeer.use.files'), scr: t('mumpeer.use.screen'), plg: t('mumpeer.use.plugin'), cam: t('mumpeer.use.cameras') };
+    return uses.length ? uses.map(u => NAMES[u] ?? u).join(', ') : t('mumpeer.nothing');
   }
 
   /** Why there is no file pair with this user, or '' when there can be one. */

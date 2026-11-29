@@ -3,6 +3,7 @@ import { escapeText, escapeHtml } from '../core/html.ts';
 import { takeFiles, type FileMeta } from '../core/file-transfer.ts';
 import { highlightCode, languageName, splitFences, codeBlockHtml } from '../core/code.ts';
 import { ICON_PATHS } from './icons.ts';
+import { t } from './i18n.svelte.ts';
 
 export type EmbedKind = 'image' | 'video' | 'audio' | 'youtube' | 'link' | 'file';
 // A file sent through the server: its details and the preview picture that came with it
@@ -137,7 +138,7 @@ export function renderIncoming(raw: string, trustedHosts: string[], inlineImages
     const url = img.getAttribute('src') ?? '';
     if (!/^data:image\/(png|jpe?g|gif|webp);/i.test(url)) continue;
     const extension = /^data:image\/([^;]+)/i.exec(url)![1].replace('jpeg', 'jpg');
-    if (!embeds.some(e => e.url === url)) embeds.push({ kind: 'image', url, name: img.getAttribute('alt') || `Picture.${extension}` });
+    if (!embeds.some(e => e.url === url)) embeds.push({ kind: 'image', url, name: img.getAttribute('alt') || `${t('media.picture')}.${extension}` });
     img.remove();
   }
   const div = document.createElement('div');
@@ -159,8 +160,11 @@ function codeBlocks(frag: DocumentFragment): void {
     const { html, lang } = highlightCode(pre.textContent ?? '', pre.getAttribute('title'));
     const box = document.createElement('div');
     box.className = 'code';
-    box.dataset.lang = lang ? languageName(lang) : 'Text';
-    box.innerHTML = `<button type="button" class="copy" title="Copy code" aria-label="Copy code">${svg('copy', 'idle')}${svg('check', 'done')}</button>`;
+    box.dataset.lang = !lang ? t('creator.group.text') : lang === 'plaintext' ? t('code.plain') : languageName(lang);
+    box.innerHTML = `<button type="button" class="copy">${svg('copy', 'idle')}${svg('check', 'done')}</button>`;
+  const copy = box.firstElementChild!;
+  copy.setAttribute('title', t('code.copy'));
+  copy.setAttribute('aria-label', t('code.copy'));
     const out = document.createElement('pre');
     out.className = 'hl';
     out.innerHTML = html;

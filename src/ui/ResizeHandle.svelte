@@ -1,5 +1,6 @@
 <script lang="ts">
   import { untrack } from 'svelte';
+  import { t } from '../lib/i18n.svelte.ts';
   // Drag handle on one edge of a panel. `edge` is the side the handle sits on: a panel on
   // the right of the window is resized from its left edge and vice versa; a panel at the
   // bottom from its top edge and one at the top from its bottom edge (then `width` is its
@@ -56,7 +57,7 @@
 <!-- Focusable separator is the ARIA window-splitter pattern -->
 <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
 <div class="resize {edge}" class:active={resizing} role="separator" aria-orientation={edge === 'top' || edge === 'bottom' ? 'horizontal' : 'vertical'} aria-label={label}
-  aria-valuenow={width} aria-valuemin={min} aria-valuemax={max()} tabindex="0" title="Drag to resize, double-click to reset"
+  aria-valuenow={width} aria-valuemin={min} aria-valuemax={max()} tabindex="0" title={t('common.resizeHint')}
   onpointerdown={start} ondblclick={() => setWidth(initial)} {onkeydown}></div>
 
 <style>

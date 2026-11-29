@@ -5,6 +5,7 @@
   import { desktop, type ScreenSource } from '../lib/native.ts';
   import { store } from '../lib/settings.svelte.ts';
   import { cameraError, openCamera } from '../lib/camera.ts';
+  import { t } from '../lib/i18n.svelte.ts';
 
   // Everything is chosen here, with a preview, before anything is sent: what to show, which
   // sound goes with it and the quality. In a browser, and on Wayland, the system's own dialog
@@ -76,7 +77,7 @@
       desktop!.pickScreenSource(id);
       preview = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: CAPTURE_FPS }, audio: false });
     } catch (e) {
-      error = `Could not capture this: ${(e as Error).message}`;
+      error = t('share.captureThisFailed', { error: (e as Error).message });
     }
   }
 
@@ -122,7 +123,7 @@
         preview = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: CAPTURE_FPS }, audio: browserAudio });
       }
     } catch (e) {
-      if ((e as Error).name !== 'NotAllowedError') error = `Could not capture the screen: ${(e as Error).message}`;
+      if ((e as Error).name !== 'NotAllowedError') error = t('share.captureScreenFailed', { error: (e as Error).message });
     }
   }
 
@@ -134,7 +135,7 @@
       await new Promise(r => setTimeout(r, 150));
       device = await find();
     }
-    if (!device) throw new Error('The audio capture device did not appear.');
+    if (!device) throw new Error(t('share.noCaptureDevice'));
     const s = await navigator.mediaDevices.getUserMedia({
       audio: { deviceId: { exact: device.deviceId }, echoCancellation: false, autoGainControl: false, noiseSuppression: false, channelCount: 2 }
     });
@@ -176,7 +177,7 @@
       }
     } catch (e) {
       if (usesVirtualMic) desktop!.shareAudioStop();
-      error = `Could not capture the sound: ${(e as Error).message}`;
+      error = t('share.soundFailed', { error: (e as Error).message });
       busy = false;
       return;
     }
@@ -206,7 +207,7 @@
       }
     } catch (e) {
       if (!soundBefore && info.audio === 'pipewire') desktop!.shareAudioStop();
-      error = `Could not capture the sound: ${(e as Error).message}`;
+      error = t('share.soundFailed', { error: (e as Error).message });
       busy = false;
       return;
     }
@@ -223,32 +224,32 @@
   onDestroy(() => { if (!handedOver) dropPreview(); });
 </script>
 
-<Modal title={changing ? 'Change your screen share' : 'Share your screen'} {onclose} width={760}>
-  <p class="help">{changing ? 'Viewers keep watching. Nothing changes until you press Apply.' : 'mumh5 users in your channel can watch. Nothing is sent until you press Start sharing.'}</p>
+<Modal title={changing ? t('share.changeTitle') : t('share.title')} {onclose} width={760}>
+  <p class="help">{changing ? t('share.changeHelp') : t('share.help')}</p>
 
   {#if !changing}
-  <div class="kinds" role="tablist" aria-label="What to share">
+  <div class="kinds" role="tablist" aria-label={t('share.what')}>
     <button role="tab" aria-selected={kind === 'screen'} class:active={kind === 'screen'} disabled={!canScreen}
-      title={canScreen ? undefined : 'This browser cannot capture the screen'} onclick={() => setKind('screen')}>Screen or window</button>
-    <button role="tab" aria-selected={kind === 'camera'} class:active={kind === 'camera'} onclick={() => setKind('camera')}>Camera</button>
+      title={canScreen ? undefined : t('share.noScreenCapture')} onclick={() => setKind('screen')}>{t('share.screenOrWindow')}</button>
+    <button role="tab" aria-selected={kind === 'camera'} class:active={kind === 'camera'} onclick={() => setKind('camera')}>{t('common.camera')}</button>
   </div>
   {/if}
 
-  {#if !canScreen}<p class="help">This browser cannot capture the screen (no browser on Android or iOS can), so only a camera can be shared from here. Watching other people's screens works.</p>{/if}
+  {#if !canScreen}<p class="help">{t('share.cameraOnly')}</p>{/if}
   {#if kind === 'camera'}
-    <label for="sh-cam">Camera</label>
+    <label for="sh-cam">{t('common.camera')}</label>
     <select id="sh-cam" value={camera} onchange={e => showCamera(e.currentTarget.value)} disabled={!cameras.length}>
-      {#each cameras as c, i (c.deviceId)}<option value={c.deviceId}>{c.label || `Camera ${i + 1}`}</option>{:else}<option value="">{error ? 'None' : 'Asking for the camera...'}</option>{/each}
+      {#each cameras as c, i (c.deviceId)}<option value={c.deviceId}>{c.label || t('video.cameraN', { n: i + 1 })}</option>{:else}<option value="">{error ? t('common.none') : t('share.askingCamera')}</option>{/each}
     </select>
   {:else if !desktop && info.audio === 'browser'}
-    <label class="check"><input type="checkbox" bind:checked={browserAudio} disabled={!!preview} /> Include sound (the browser offers what it can share, usually a tab's sound)</label>
-    {#if changing}<p class="help">Changing the sound takes effect when you choose a screen or window again.</p>{/if}
+    <label class="check"><input type="checkbox" bind:checked={browserAudio} disabled={!!preview} /> {t('share.includeSound')}</label>
+    {#if changing}<p class="help">{t('share.soundChangeHelp')}</p>{/if}
   {/if}
 
   {#if kind === 'camera'}
     <!-- chosen above -->
   {:else if desktop && !info.portal}
-    <div class="row head"><label for="sh-src">Screen or window</label><button class="link" onclick={loadSources}>Refresh</button></div>
+    <div class="row head"><label for="sh-src">{t('share.screenOrWindow')}</label><button class="link" onclick={loadSources}>{t('common.refresh')}</button></div>
     <ul class="sources" id="sh-src">
       {#each sources as s (s.id)}
         <li>
@@ -258,75 +259,75 @@
           </button>
         </li>
       {:else}
-        <li class="dim">{listing ? 'Looking for screens and windows...' : 'Nothing found. Try Refresh.'}</li>
+        <li class="dim">{listing ? t('share.looking') : t('share.nothingFound')}</li>
       {/each}
     </ul>
   {:else}
-    <div class="row"><button class="btn" onclick={chooseElsewhere}>{shown ? 'Choose another screen or window...' : 'Choose a screen or window...'}</button></div>
+    <div class="row"><button class="btn" onclick={chooseElsewhere}>{shown ? t('share.chooseAnother') : t('share.choose')}</button></div>
   {/if}
 
-  <span class="label">Preview</span>
+  <span class="label">{t('common.preview')}</span>
   <div class="preview">
     <!-- svelte-ignore a11y_media_has_caption -->
     <video bind:this={video} class:mirror={kind === 'camera' && store.settings.cameraMirror && preview?.getVideoTracks()[0]?.getSettings().facingMode !== 'environment'} autoplay playsinline muted></video>
-    {#if !shown}<p>Nothing chosen yet</p>{/if}
+    {#if !shown}<p>{t('share.nothingChosen')}</p>{/if}
   </div>
 
   <div class="row two">
     {#if desktop && kind === 'screen'}
       <div>
-        <label for="sh-audio">Sound</label>
+        <label for="sh-audio">{t('share.sound')}</label>
         {#if info.audio === 'pipewire'}
           <select id="sh-audio" bind:value={audio} onfocus={loadApps}>
-            <option value="">No sound</option>
-            <option value="all">Everything except mumh5</option>
+            <option value="">{t('share.noSound')}</option>
+            <option value="all">{t('share.allButApp')}</option>
             {#each apps as a (a)}<option value={`app:${a}`}>{a}</option>{/each}
             <!-- The program being heard may be quiet right now -->
             {#if soundBefore.startsWith('app:') && !apps.includes(soundBefore.slice(4))}<option value={soundBefore}>{soundBefore.slice(4)}</option>{/if}
           </select>
         {:else if info.audio === 'loopback'}
           <select id="sh-audio" bind:value={audio}>
-            <option value="">No sound</option>
-            <option value="all">Whole system (viewers also hear the voice chat again)</option>
+            <option value="">{t('share.noSound')}</option>
+            <option value="all">{t('share.wholeSystem')}</option>
           </select>
         {:else}
-          <select id="sh-audio" disabled><option>Not available on this system</option></select>
+          <select id="sh-audio" disabled><option>{t('share.soundUnavailable')}</option></select>
         {/if}
       </div>
     {/if}
     {#if kind === 'screen'}
       <div>
-        <label for="sh-quality">Quality</label>
+        <label for="sh-quality">{t('common.quality')}</label>
         <select id="sh-quality" bind:value={quality}>
           {#each Object.entries(QUALITY) as [id, q] (id)}<option value={id}>{q.label}</option>{/each}
         </select>
       </div>
-      <div title="The largest height viewers get. A smaller picture needs less processing and upload. A smaller screen or window is not enlarged.">
-        <label for="sh-resolution">Resolution</label>
+      <div title={t('share.resolutionHint')}>
+        <label for="sh-resolution">{t('common.resolution')}</label>
         <select id="sh-resolution" bind:value={resolution}>
           {#each ['full', '1440', '1080', '720'] as const as id (id)}<option value={id}>{RESOLUTIONS[id]}</option>{/each}
         </select>
       </div>
-      <div title="What to keep when the computer or connection cannot manage both: sharp text, or a smooth frame rate for games and video.">
-        <label for="sh-content">Optimize for</label>
+      <div title={t('share.optimizeHint')}>
+        <label for="sh-content">{t('share.optimize')}</label>
         <select id="sh-content" bind:value={content}>
-          <option value="detail">Sharp text</option>
-          <option value="motion">Games and motion</option>
+          <option value="detail">{t('share.sharpText')}</option>
+          <option value="motion">{t('share.motion')}</option>
         </select>
       </div>
     {/if}
   </div>
-  {#if kind === 'camera'}<p class="help">Resolution and frame rate are in Settings, Video.</p>{/if}
+  {#if kind === 'camera'}<p class="help">{t('share.cameraSettingsHelp')}</p>{/if}
 
   {#if error}<p class="err">{error}</p>{/if}
-  {#if kind === 'camera' && error}<div class="row"><button class="btn" onclick={() => showCamera()}>Try the camera again</button></div>{/if}
+  {#if kind === 'camera' && error}<div class="row"><button class="btn" onclick={() => showCamera()}>{t('share.retryCamera')}</button></div>{/if}
 
   {#snippet footer()}
-    <button class="btn" onclick={onclose}>Cancel</button>
+    <button class="btn" onclick={onclose}>{t('common.cancel')}</button>
     {#if changing}
-      <button class="btn primary" disabled={busy} onclick={apply}>{busy ? 'Applying...' : 'Apply'}</button>
+      <button class="btn primary" disabled={busy} onclick={apply}>{busy ? t('share.applying') : t('common.apply')}</button>
     {:else}
-      <button class="btn primary" disabled={!preview || busy} onclick={start}>{busy ? 'Starting...' : 'Start sharing'}</button>
+      <button class="btn primary" disabled={!preview || busy} onclick={start}>{busy ? t('share.starting') : t('share.start')}</button>
     {/if}
   {/snippet}
 </Modal>

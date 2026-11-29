@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { permissionGroupName, permissionHelp, permissionName } from '../lib/access-labels.ts';
+  import { roleIconName, shownRoleName } from '../lib/role-labels.ts';
   import Modal from './Modal.svelte';
   import Icon from './Icon.svelte';
   import RoleIcon from './RoleIcon.svelte';
@@ -7,6 +9,7 @@
   import { PERM, type ChannelAcl } from '../core/client.ts';
   import { PERMISSION_GROUPS, VOICE_BITS, adminsSilenced, cellValue, keepAdminVoice, setCell, type Cell } from '../core/access.ts';
   import { MAX_ROLES, MAX_ROLE_NAME, ROLE_COLORS, ROLE_ICONS, accessKeys, addKey, canHaveKeys, createRole, deleteRole, docFromRoles, forgetUser, isBuiltinRole, isFixedRole, newKeyCode, prepareRoles, removeKey, roleMembers, rolesFromAcl, roleTarget, roleTint, setMember, type RoleInfo } from '../core/roles.ts';
+  import { t, tn } from '../lib/i18n.svelte.ts';
 
   type Tab = 'roles' | 'members' | 'keys';
   // windowed: in a window of its own (roles-window.svelte.ts). jump: a tab or person asked for while open
@@ -74,7 +77,7 @@
 
   const role = $derived(roles.find(r => r.g === selected) ?? null);
   const custom = $derived(roles.filter(r => !isBuiltinRole(r.g)));
-  const nameOf = (id: number) => registered.find(u => u.id === id)?.name ?? client?.registeredNames.get(id) ?? `user #${id}`;
+  const nameOf = (id: number) => registered.find(u => u.id === id)?.name ?? client?.registeredNames.get(id) ?? t('channel.userNumber', { id });
 
   function change(next: ChannelAcl) {
     acl = next;
@@ -113,7 +116,7 @@
   function addRole() {
     const name = newName.trim().slice(0, MAX_ROLE_NAME);
     if (!acl || !name) return;
-    if (custom.length >= MAX_ROLES) { error = `A server can have up to ${MAX_ROLES} roles.`; return; }
+    if (custom.length >= MAX_ROLES) { error = t('roles.limit', { n: MAX_ROLES }); return; }
     const suffix = newKeyCode().slice(0, 4).toLowerCase();
     const made = createRole(acl, name, suffix);
     const entry: RoleInfo = { g: made.group, n: name, c: ROLE_COLORS[custom.length % ROLE_COLORS.length], i: 'shield', s: true, m: [] };
@@ -141,14 +144,14 @@
     if (picker) picker.value = '';
     if (!file) return;
     const icon = await makeRoleIcon(file);
-    if (icon) { patch({ i: icon }); error = ''; } else error = 'That picture could not be used. Try a simpler PNG, WebP or JPEG.';
+    if (icon) { patch({ i: icon }); error = ''; } else error = t('roles.badPicture');
   }
 
   function addMember() {
     if (!acl || !role) return;
     const wanted = addName.trim().toLowerCase();
     const user = registered.find(u => u.name.toLowerCase() === wanted);
-    if (!user) { error = `"${addName.trim()}" is not a registered user on this server.`; return; }
+    if (!user) { error = t('access.notRegistered', { name: addName.trim() }); return; }
     change(setMember(acl, role.g, user.id, true));
     addName = '';
   }
@@ -186,7 +189,7 @@
 
   const keys = $derived(acl? accessKeys(acl) : []);
   const keyRoles = $derived(acl ? custom.filter(r => canHaveKeys(acl!, r.g)) : []);
-  const roleName = (g: string) => roles.find(r => r.g === g)?.n ?? g;
+  const roleName = (g: string) => { const r = roles.find(x => x.g === g); return r ? shownRoleName(g, r.n) : g; };
 
   async function copyKey(token: string) {
     // The clipboard of the window this is in, which has the focus
@@ -208,7 +211,7 @@
     // The role data is written into this text, so it has to be here first
     const loaded = await session.whenRootLoaded();
     saving = false;
-    if (!loaded) { error = 'Could not read the server description. Nothing was saved.'; return; }
+    if (!loaded) { error = t('roles.noDescription'); return; }
     const ready = prepareRoles(acl, roles);
     const problem = session.saveRoles(ready, docFromRoles(roles.map(r => ({ ...r, m: isBuiltinRole(r.g) ? [] : roleMembers(ready, r.g) }))));
     if (problem) { error = problem; return; }
@@ -216,37 +219,37 @@
   }
 </script>
 
-<Modal title="Roles and members" {onclose} width={940} height={700} {windowed} bind:body>
+<Modal title={t('roles.title')} {onclose} width={940} height={700} {windowed} bind:body>
   <div class="top" role="tablist">
-    <button role="tab" aria-selected={tab === 'roles'} class:on={tab === 'roles'} onclick={() => (tab = 'roles')}>Roles</button>
-    <button role="tab" aria-selected={tab === 'members'} class:on={tab === 'members'} onclick={() => (tab = 'members')}>Members</button>
-    <button role="tab" aria-selected={tab === 'keys'} class:on={tab === 'keys'} onclick={() => (tab = 'keys')}>Access keys</button>
+    <button role="tab" aria-selected={tab === 'roles'} class:on={tab === 'roles'} onclick={() => (tab = 'roles')}>{t('roles.roles')}</button>
+    <button role="tab" aria-selected={tab === 'members'} class:on={tab === 'members'} onclick={() => (tab = 'members')}>{t('roles.members')}</button>
+    <button role="tab" aria-selected={tab === 'keys'} class:on={tab === 'keys'} onclick={() => (tab = 'keys')}>{t('roles.keys')}</button>
   </div>
 
   {#if !acl}
-    <p class="dim">Loading roles...</p>
+    <p class="dim">{t('roles.loading')}</p>
   {:else if tab === 'roles'}
     <div class="split">
       <div class="list">
-        <p class="small" title="When two roles disagree about a permission, the one higher in this list decides.">Higher roles win.</p>
-        <ul aria-label="Roles">
+        <p class="small" title={t('roles.orderHint')}>{t('roles.higherWins')}</p>
+        <ul aria-label={t('roles.roles')}>
           {#each roles as r, i (r.g)}
             <li class:sel={r.g === selected}>
               <button class="pick" aria-pressed={r.g === selected} onclick={() => (selected = r.g)}>
                 <span class="ri" style:color={roleTint(r.c)}><RoleIcon role={r} size={16} /></span>
-                <span class="rn" style:color={roleTint(r.c)}>{r.n}</span>
+                <span class="rn" style:color={roleTint(r.c)}>{shownRoleName(r.g, r.n)}</span>
                 {#if !isBuiltinRole(r.g)}<span class="count">{r.m.length}</span>{/if}
               </button>
               {#if !isBuiltinRole(r.g)}
-                <button class="mv" aria-label="Move {r.n} up" disabled={i === 0} onclick={() => move(r.g, -1)}><Icon name="arrow-up" size={13} /></button>
-                <button class="mv" aria-label="Move {r.n} down" disabled={i === custom.length - 1} onclick={() => move(r.g, 1)}><Icon name="arrow-down" size={13} /></button>
+                <button class="mv" aria-label={t('roles.moveUp', { name: r.n })} disabled={i === 0} onclick={() => move(r.g, -1)}><Icon name="arrow-up" size={13} /></button>
+                <button class="mv" aria-label={t('roles.moveDown', { name: r.n })} disabled={i === custom.length - 1} onclick={() => move(r.g, 1)}><Icon name="arrow-down" size={13} /></button>
               {/if}
             </li>
           {/each}
         </ul>
         <div class="row">
-          <input bind:value={newName} maxlength={MAX_ROLE_NAME} placeholder="New role" aria-label="New role name" onkeydown={e => { if (e.key === 'Enter') addRole(); }} />
-          <button class="btn" disabled={!newName.trim()} onclick={addRole}>Add</button>
+          <input bind:value={newName} maxlength={MAX_ROLE_NAME} placeholder={t('roles.new')} aria-label={t('roles.newName')} onkeydown={e => { if (e.key === 'Enter') addRole(); }} />
+          <button class="btn" disabled={!newName.trim()} onclick={addRole}>{t('common.add')}</button>
         </div>
       </div>
 
@@ -255,30 +258,30 @@
           <div class="head">
             <span class="big" style:color={roleTint(role.c)}><RoleIcon {role} size={24} /></span>
             <div class="title">
-              <h3 style:color={roleTint(role.c)}>{role.n}</h3>
-              <span class="small">{isBuiltinRole(role.g) ? 'Everyone in this group, automatically' : `${role.m.length} ${role.m.length === 1 ? 'member' : 'members'}`}</span>
+              <h3 style:color={roleTint(role.c)}>{shownRoleName(role.g, role.n)}</h3>
+              <span class="small">{isBuiltinRole(role.g) ? t('roles.automatic') : tn('roles.memberCount', role.m.length)}</span>
             </div>
-            {#if !isFixedRole(role.g)}<button class="btn danger" onclick={removeRole}>Delete role</button>{/if}
+            {#if !isFixedRole(role.g)}<button class="btn danger" onclick={removeRole}>{t('roles.delete')}</button>{/if}
           </div>
-          <div class="sub" role="tablist" aria-label="Role sections">
-            <button role="tab" aria-selected={section === 'permissions'} class:on={section === 'permissions'} onclick={() => (section = 'permissions')}>Permissions</button>
-            <button role="tab" aria-selected={section === 'display'} class:on={section === 'display'} onclick={() => (section = 'display')}>Display</button>
-            {#if !isBuiltinRole(role.g)}<button role="tab" aria-selected={section === 'members'} class:on={section === 'members'} onclick={() => (section = 'members')}>Members</button>{/if}
+          <div class="sub" role="tablist" aria-label={t('roles.sections')}>
+            <button role="tab" aria-selected={section === 'permissions'} class:on={section === 'permissions'} onclick={() => (section = 'permissions')}>{t('roles.permissions')}</button>
+            <button role="tab" aria-selected={section === 'display'} class:on={section === 'display'} onclick={() => (section = 'display')}>{t('roles.display')}</button>
+            {#if !isBuiltinRole(role.g)}<button role="tab" aria-selected={section === 'members'} class:on={section === 'members'} onclick={() => (section = 'members')}>{t('roles.members')}</button>{/if}
           </div>
 
           {#if section === 'permissions' || (section === 'members' && isBuiltinRole(role.g))}
             <div class="perms">
               {#each PERMISSION_GROUPS as g (g.name)}
                 <section>
-                  <h4>{g.name}</h4>
+                  <h4>{permissionGroupName(g.name)}</h4>
                   {#each g.items as p (p.bit)}
                     {@const v = cellValue(acl, roleTarget(role.g), p.bit)}
                     <div class="perm">
-                      <span title={p.help}>{p.name}</span>
-                      <span class="seg" role="group" aria-label={p.name}>
-                        <button class:deny={v === 'deny'} aria-pressed={v === 'deny'} aria-label="{p.name}: Deny" onclick={() => setPermission(p.bit, 'deny')}><Icon name="x" size={13} /></button>
-                        <button class:none={v === null} aria-pressed={v === null} aria-label="{p.name}: Not set" onclick={() => setPermission(p.bit, null)}><span class="dash"></span></button>
-                        <button class:allow={v === 'allow'} aria-pressed={v === 'allow'} aria-label="{p.name}: Allow" onclick={() => setPermission(p.bit, 'allow')}><Icon name="check" size={13} /></button>
+                      <span title={permissionHelp(p.bit)}>{permissionName(p.bit)}</span>
+                      <span class="seg" role="group" aria-label={permissionName(p.bit)}>
+                        <button class:deny={v === 'deny'} aria-pressed={v === 'deny'} aria-label={t('roles.permDeny', { name: permissionName(p.bit) })} onclick={() => setPermission(p.bit, 'deny')}><Icon name="x" size={13} /></button>
+                        <button class:none={v === null} aria-pressed={v === null} aria-label={t('roles.permUnset', { name: permissionName(p.bit) })} onclick={() => setPermission(p.bit, null)}><span class="dash"></span></button>
+                        <button class:allow={v === 'allow'} aria-pressed={v === 'allow'} aria-label={t('roles.permAllow', { name: permissionName(p.bit) })} onclick={() => setPermission(p.bit, 'allow')}><Icon name="check" size={13} /></button>
                       </span>
                     </div>
                   {/each}
@@ -286,46 +289,46 @@
               {/each}
             </div>
             {#if cellValue(acl, roleTarget(role.g), PERM.Write) === 'allow'}
-              <p class="warn">Administrator can change every role, including higher ones. It does not include Speak or Whisper.</p>
+              <p class="warn">{t('roles.adminWarning')}</p>
             {/if}
           {:else if section === 'display'}
             <div class="look">
               <div>
-                <label for="role-name">Name</label>
+                <label for="role-name">{t('common.name')}</label>
                 <input id="role-name" value={role.n} maxlength={MAX_ROLE_NAME} oninput={e => patch({ n: e.currentTarget.value })} />
-                <div class="lab">Color</div>
-                <div class="swatches" role="group" aria-label="Color">
-                  <button class="swatch none" class:on={!role.c} aria-label="No color" aria-pressed={!role.c} onclick={() => patch({ c: '' })}></button>
+                <div class="lab">{t('common.color')}</div>
+                <div class="swatches" role="group" aria-label={t('common.color')}>
+                  <button class="swatch none" class:on={!role.c} aria-label={t('roles.noColor')} aria-pressed={!role.c} onclick={() => patch({ c: '' })}></button>
                   {#each ROLE_COLORS as c (c)}
-                    <button class="swatch" class:on={role.c === c} style:background={c} aria-label="Color {c}" aria-pressed={role.c === c} onclick={() => patch({ c })}></button>
+                    <button class="swatch" class:on={role.c === c} style:background={c} aria-label={t('roles.colorNamed', { color: c })} aria-pressed={role.c === c} onclick={() => patch({ c })}></button>
                   {/each}
                 </div>
               </div>
               <div>
-                <div class="lab first">Icon</div>
-                <div class="icons" role="group" aria-label="Icon">
+                <div class="lab first">{t('roles.icon')}</div>
+                <div class="icons" role="group" aria-label={t('roles.icon')}>
                   {#each ROLE_ICONS as i (i)}
-                    <button class:on={role.i === i} style:color={roleTint(role.c)} aria-label="Icon {i}" aria-pressed={role.i === i} onclick={() => patch({ i })}><Icon name={i} size={18} /></button>
+                    <button class:on={role.i === i} style:color={roleTint(role.c)} aria-label={t('roles.iconNamed', { name: roleIconName(i) })} aria-pressed={role.i === i} onclick={() => patch({ i })}><Icon name={i} size={18} /></button>
                   {/each}
-                  {#if role.i.startsWith('data:')}<button class="on" aria-label="Your picture" aria-pressed="true"><RoleIcon {role} size={20} /></button>{/if}
+                  {#if role.i.startsWith('data:')}<button class="on" aria-label={t('roles.yourPicture')} aria-pressed="true"><RoleIcon {role} size={20} /></button>{/if}
                 </div>
-                <button class="btn upload" onclick={() => picker?.click()}>Upload icon</button>
-                <input bind:this={picker} type="file" accept="image/png,image/webp,image/jpeg,image/svg+xml,image/gif" hidden aria-label="Icon file" onchange={pickIcon} />
-                <p class="small">Scaled to 32 px.</p>
-                <label class="check"><input type="checkbox" checked={role.s} onchange={e => patch({ s: e.currentTarget.checked })} /> Show icon next to names</label>
+                <button class="btn upload" onclick={() => picker?.click()}>{t('roles.upload')}</button>
+                <input bind:this={picker} type="file" accept="image/png,image/webp,image/jpeg,image/svg+xml,image/gif" hidden aria-label={t('roles.iconFile')} onchange={pickIcon} />
+                <p class="small">{t('roles.scaled')}</p>
+                <label class="check"><input type="checkbox" checked={role.s} onchange={e => patch({ s: e.currentTarget.checked })} /> {t('roles.showIcon')}</label>
               </div>
             </div>
           {:else}
             <div class="row">
-              <input bind:value={addName} list="role-people" placeholder="Registered user" aria-label="Add a member" onkeydown={e => { if (e.key === 'Enter') addMember(); }} />
+              <input bind:value={addName} list="role-people" placeholder={t('roles.registeredUser')} aria-label={t('roles.addAMember')} onkeydown={e => { if (e.key === 'Enter') addMember(); }} />
               <datalist id="role-people">{#each registered.filter(u => !role?.m.includes(u.id)) as u (u.id)}<option value={u.name}></option>{/each}</datalist>
-              <button class="btn" disabled={!addName.trim()} onclick={addMember}>Add member</button>
+              <button class="btn" disabled={!addName.trim()} onclick={addMember}>{t('channel.addMember')}</button>
             </div>
             <ul class="people">
               {#each role.m as id (id)}
-                <li><span>{nameOf(id)}</span><button class="link danger" aria-label="Remove {nameOf(id)}" onclick={() => change(setMember(acl!, role!.g, id, false))}>Remove</button></li>
+                <li><span>{nameOf(id)}</span><button class="link danger" aria-label={t('common.removeNamed', { name: nameOf(id) })} onclick={() => change(setMember(acl!, role!.g, id, false))}>{t('common.remove')}</button></li>
               {:else}
-                <li class="dim">Nobody yet</li>
+                <li class="dim">{t('channel.nobody')}</li>
               {/each}
             </ul>
           {/if}
@@ -335,24 +338,24 @@
   {:else if tab === 'members'}
     <div class="split wide">
       <div class="list">
-        <input bind:value={query} placeholder="Search members" aria-label="Search members" />
-        <ul aria-label="Members">
+        <input bind:value={query} placeholder={t('roles.search')} aria-label={t('roles.search')} />
+        <ul aria-label={t('roles.members')}>
           {#each shownPeople as u (u.id)}
             <li class:sel={u.id === person}>
               <button class="pick" aria-pressed={u.id === person} onclick={() => { person = u.id; confirming = null; }}>
                 <span class="rn">{u.name}</span>
-                <span class="mini">{#each personRoles(u.id).slice(0, 4) as r (r.g)}<span title={r.n} style:color={roleTint(r.c)}><RoleIcon role={r} size={13} /></span>{/each}</span>
+                <span class="mini">{#each personRoles(u.id).slice(0, 4) as r (r.g)}<span title={shownRoleName(r.g, r.n)} style:color={roleTint(r.c)}><RoleIcon role={r} size={13} /></span>{/each}</span>
               </button>
             </li>
           {:else}
-            <li class="dim pad">No registered users found</li>
+            <li class="dim pad">{t('roles.noUsers')}</li>
           {/each}
         </ul>
         {#if guests.length}
-          <h4>Online guests</h4>
-          <ul aria-label="Online guests">
+          <h4>{t('roles.guests')}</h4>
+          <ul aria-label={t('roles.guests')}>
             {#each guests as u (u.session)}
-              <li class="guest"><span class="rn">{u.name}</span><button class="link" onclick={() => registerGuest(u.session)}>Register</button></li>
+              <li class="guest"><span class="rn">{u.name}</span><button class="link" onclick={() => registerGuest(u.session)}>{t('common.register')}</button></li>
             {/each}
           </ul>
         {/if}
@@ -360,7 +363,7 @@
       <div class="detail">
         {#if chosen}
           <h3>{chosen.name}</h3>
-          <p class="small">Choose this person's roles.</p>
+          <p class="small">{t('roles.choose')}</p>
           <div class="toggles">
             {#each custom as r (r.g)}
               {@const on = r.m.includes(chosen.id)}
@@ -373,52 +376,52 @@
           {#if canUnregister}
             <div class="unregister">
               {#if confirming === chosen.id}
-                <p class="small">Remove the registration of {chosen.name}? Their roles and personal rules go with it, and the name is free again. This happens at once, without Save, and cannot be undone.</p>
+                <p class="small">{t('roles.unregisterQuestion', { name: chosen.name })}</p>
                 <div class="row">
-                  <button class="btn" onclick={() => (confirming = null)}>Keep</button>
-                  <button class="btn danger" onclick={() => unregister(chosen!.id)}>Remove</button>
+                  <button class="btn" onclick={() => (confirming = null)}>{t('common.keep')}</button>
+                  <button class="btn danger" onclick={() => unregister(chosen!.id)}>{t('common.remove')}</button>
                 </div>
               {:else}
-                <button class="btn danger" onclick={() => (confirming = chosen!.id)}>Remove registration...</button>
+                <button class="btn danger" onclick={() => (confirming = chosen!.id)}>{t('roles.unregister')}</button>
               {/if}
             </div>
           {/if}
         {:else}
-          <p class="dim">Select a person. Guests need to be registered before they can hold a role.</p>
+          <p class="dim">{t('roles.select')}</p>
         {/if}
       </div>
     </div>
   {:else}
     <div class="keys">
-      <p class="small">Anyone with a key gets its role's server permissions while connected. It shows no badge. Delete a key to end its access.</p>
+      <p class="small">{t('roles.keysHelp')}</p>
       <div class="row">
-        <select bind:value={keyRole} aria-label="Role for the key" disabled={!keyRoles.length}>
-          {#each keyRoles as r (r.g)}<option value={r.g}>{r.n}</option>{/each}
+        <select bind:value={keyRole} aria-label={t('roles.keyRole')} disabled={!keyRoles.length}>
+          {#each keyRoles as r (r.g)}<option value={r.g}>{shownRoleName(r.g, r.n)}</option>{/each}
         </select>
-        <button class="btn" disabled={!keyRole} onclick={() => change(addKey(acl!, keyRole, newKeyCode()))}>New key</button>
+        <button class="btn" disabled={!keyRole} onclick={() => change(addKey(acl!, keyRole, newKeyCode()))}>{t('roles.newKey')}</button>
       </div>
-      {#if !keyRoles.length}<p class="dim">Create a role without Administrator first.</p>{/if}
-      <ul class="people" aria-label="Access keys">
+      {#if !keyRoles.length}<p class="dim">{t('roles.needRole')}</p>{/if}
+      <ul class="people" aria-label={t('roles.keys')}>
         {#each keys as k (k.token)}
           <li>
             <span class="key"><code>{k.token}</code><small>{roleName(k.role)}</small></span>
             <span class="acts">
-              <button class="btn" aria-label="Copy key for {roleName(k.role)}" onclick={() => copyKey(k.token)}>{copied === k.token ? 'Copied' : 'Copy'}</button>
-              <button class="btn" aria-label="Delete key for {roleName(k.role)}" onclick={() => change(removeKey(acl!, k.token))}>Delete</button>
+              <button class="btn" aria-label={t('roles.copyKey', { name: roleName(k.role) })} onclick={() => copyKey(k.token)}>{copied === k.token ? t('common.copied') : t('common.copy')}</button>
+              <button class="btn" aria-label={t('roles.deleteKey', { name: roleName(k.role) })} onclick={() => change(removeKey(acl!, k.token))}>{t('common.delete')}</button>
             </span>
           </li>
         {:else}
-          <li class="dim">No keys yet</li>
+          <li class="dim">{t('roles.noKeys')}</li>
         {/each}
       </ul>
-      {#if keys.length && dirty}<p class="small">New keys work after you save.</p>{/if}
+      {#if keys.length && dirty}<p class="small">{t('roles.keysAfterSave')}</p>{/if}
     </div>
   {/if}
 
   {#snippet footer()}
-    {#if losesAdmin}<p class="foot warn">Saving removes your own admin access.</p>{:else if error}<p class="foot err">{error}</p>{/if}
-    <button class="btn" onclick={onclose}>Cancel</button>
-    <button class="btn primary" disabled={!acl || !dirty || saving} onclick={save}>Save</button>
+    {#if losesAdmin}<p class="foot warn">{t('roles.losesAdmin')}</p>{:else if error}<p class="foot err">{error}</p>{/if}
+    <button class="btn" onclick={onclose}>{t('common.cancel')}</button>
+    <button class="btn primary" disabled={!acl || !dirty || saving} onclick={save}>{t('common.save')}</button>
   {/snippet}
 </Modal>
 

@@ -1,8 +1,10 @@
 <script lang="ts">
+  import { exportWords, reasonText } from '../lib/error-text.ts';
   import { native, isWeb, type IdentitySummary } from '../lib/native.ts';
   import { identities } from '../lib/identities.svelte.ts';
   import { store } from '../lib/settings.svelte.ts';
   import { ui } from '../lib/ui.svelte.ts';
+  import { t } from '../lib/i18n.svelte.ts';
 
   let message = $state('');
 
@@ -14,30 +16,30 @@
       await task();
       await identities.refresh();
     } catch (e) {
-      message = (e as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
+      message = reasonText((e as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, ''));
     }
   }
 
   function exportId(i: IdentitySummary) {
     ui.prompt = {
-      title: `Back up ${i.name}`, label: 'Password for the backup file', confirm: isWeb ? 'Download' : 'Choose location...', input: 'password',
-      text: 'The .p12 file contains your private key. Protect it with a password; the desktop Mumble client can import it.',
+      title: t('identity.backupTitle', { name: i.name }), label: t('identity.backupPassword'), confirm: isWeb ? t('common.download') : t('identity.chooseLocation'), input: 'password',
+      text: t('identity.backupText'),
       onsubmit: pw => act(async () => {
-        const path = await native!.identities.exportP12(i.id, pw);
-        if (path) message = `Saved to ${path}`;
+        const path = await native!.identities.exportP12(i.id, pw, exportWords());
+        if (path) message = t('identity.savedTo', { path });
       })
     };
   }
 
   function rename(i: IdentitySummary) {
-    ui.prompt = { title: 'Rename identity', label: 'Name', confirm: 'Rename', initial: i.name, onsubmit: n => act(() => native!.identities.rename(i.id, n)) };
+    ui.prompt = { title: t('identity.renameTitle'), label: t('common.name'), confirm: t('common.rename'), initial: i.name, onsubmit: n => act(() => native!.identities.rename(i.id, n)) };
   }
 
   function remove(i: IdentitySummary) {
     const servers = usedBy(i.id);
     ui.prompt = {
-      title: `Delete ${i.name}?`, label: '', confirm: 'Delete', danger: true, input: 'none',
-      text: `Registrations on servers are tied to this certificate and cannot be recovered without a backup.${servers.length ? ` Used by: ${servers.join(', ')}; they will use the default identity instead.` : ''}`,
+      title: t('common.deleteQuestion', { name: i.name }), label: '', confirm: t('common.delete'), danger: true, input: 'none',
+      text: t('identity.deleteText') + (servers.length ? ` ${t('identity.deleteUsedBy', { servers: servers.join(', ') })}` : ''),
       onsubmit: () => act(() => native!.identities.remove(i.id))
     };
   }
@@ -48,23 +50,23 @@
     <li class:default={i.isDefault}>
       <div class="head">
         <strong>{i.name}</strong>
-        {#if i.isDefault}<span class="tag">default</span>{/if}
+        {#if i.isDefault}<span class="tag">{t('identity.defaultTag')}</span>{/if}
       </div>
       <code>{i.fingerprint}</code>
-      {#if usedBy(i.id).length}<p class="help">Used for {usedBy(i.id).join(', ')}</p>{/if}
+      {#if usedBy(i.id).length}<p class="help">{t('identity.usedFor', { servers: usedBy(i.id).join(', ') })}</p>{/if}
       <div class="actions">
-        {#if !i.isDefault}<button class="link" onclick={() => act(() => native!.identities.setDefault(i.id))}>Make default</button>{/if}
-        <button class="link" onclick={() => (ui.cert = { title: `Certificate: ${i.name}`, chain: [i.cert] })}>View certificate</button>
-        <button class="link" onclick={() => exportId(i)}>Back up</button>
-        <button class="link" onclick={() => rename(i)}>Rename</button>
-        <button class="link danger" onclick={() => remove(i)}>Delete</button>
+        {#if !i.isDefault}<button class="link" onclick={() => act(() => native!.identities.setDefault(i.id))}>{t('identity.makeDefault')}</button>{/if}
+        <button class="link" onclick={() => (ui.cert = { title: t('identity.certTitle', { name: i.name }), chain: [i.cert] })}>{t('identity.viewCert')}</button>
+        <button class="link" onclick={() => exportId(i)}>{t('identity.backup')}</button>
+        <button class="link" onclick={() => rename(i)}>{t('common.rename')}</button>
+        <button class="link danger" onclick={() => remove(i)}>{t('common.delete')}</button>
       </div>
     </li>
   {:else}
-    <li class="help">No identity yet; one is created when you first connect.</li>
+    <li class="help">{t('identity.none')}</li>
   {/each}
 </ul>
-<button class="btn" onclick={() => (ui.wizard = 'add')}>Add identity</button>
+<button class="btn" onclick={() => (ui.wizard = 'add')}>{t('identity.add')}</button>
 {#if message}<p class="help msg">{message}</p>{/if}
 
 <style>

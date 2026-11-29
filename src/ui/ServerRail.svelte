@@ -5,6 +5,7 @@
   import { menu } from '../lib/menu.svelte.ts';
   import { desktop } from '../lib/native.ts';
   import { railMenu, serverState as stateOf, serverUnread as unreadOf } from '../lib/server-menu.ts';
+  import { t } from '../lib/i18n.svelte.ts';
 
   // canHide: false in the phone drawer, which opens and closes by itself
   let { onadd, onsettings, onbrowse, canHide = true }:
@@ -48,7 +49,7 @@
   }
 </script>
 
-<nav class="rail" aria-label="Servers" onclickcapture={guardClick} ondrop={onDrop} ondragover={e => { if (dragging) e.preventDefault(); }}>
+<nav class="rail" aria-label={t('home.servers')} onclickcapture={guardClick} ondrop={onDrop} ondragover={e => { if (dragging) e.preventDefault(); }}>
   {#each store.servers as s, i (s.id)}
     {@const state = stateOf(s.id)}
     {@const unread = unreadOf(s.id)}
@@ -56,7 +57,7 @@
     <button class="tile" class:active={sessions.activeId === s.id && !homeOver} class:live={state === 'connected'}
       class:connecting={state === 'connecting'} class:voice={sessions.voiceId === s.id && state === 'connected'}
       class:dragged={dragging === s.id}
-      title="{s.label} ({s.host}){state === 'connected' ? (sessions.voiceId === s.id ? ', voice' : ', connected') : ''}"
+      title="{s.label} ({s.host}){state === 'connected' ? `, ${sessions.voiceId === s.id ? t('rail.voice') : t('home.connected')}` : ''}"
       draggable="true"
       ondragstart={e => { dragging = s.id; e.dataTransfer?.setData('text/plain', s.id); if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move'; }}
       ondragend={() => { dragging = null; dropIndex = null; }}
@@ -69,16 +70,16 @@
     </button>
   {/each}
   {#if dropIndex === store.servers.length && dragging}<div class="drop-line"></div>{/if}
-  <button class="tile add" title="Add a server" onclick={onadd}><Icon name="plus" size={18} /></button>
+  <button class="tile add" title={t('home.addServer')} onclick={onadd}><Icon name="plus" size={18} /></button>
   <!-- The public list and its pings need the desktop app -->
-  {#if desktop}<button class="tile add" title="Browse public servers" onclick={onbrowse}><Icon name="globe" size={18} /></button>{/if}
+  {#if desktop}<button class="tile add" title={t('home.browsePublic')} onclick={onbrowse}><Icon name="globe" size={18} /></button>{/if}
   <div class="spacer"></div>
   {#if sessions.active.status !== 'idle'}
-    {@const label = sessions.homeShown ? 'Back to server' : 'Go to home screen'}
+    {@const label = sessions.homeShown ? t('rail.back') : t('rail.home')}
     <button class="tile ghost" class:active={homeOver} title={label} aria-label={label} aria-pressed={homeOver} onclick={() => (sessions.homeShown = !sessions.homeShown)}><Icon name="home" size={18} /></button>
   {/if}
-  {#if canHide}<button class="tile ghost" title="Hide server list" aria-label="Hide server list" onclick={hide}><Icon name="sidebar" size={18} /></button>{/if}
-  <button class="tile ghost" title="Settings" onclick={onsettings}><Icon name="settings" size={18} /></button>
+  {#if canHide}<button class="tile ghost" title={t('rail.hide')} aria-label={t('rail.hide')} onclick={hide}><Icon name="sidebar" size={18} /></button>{/if}
+  <button class="tile ghost" title={t('settings.title')} onclick={onsettings}><Icon name="settings" size={18} /></button>
 </nav>
 
 <style>

@@ -117,24 +117,50 @@ export const PERMISSIONS: Record<number, string> = {
   0x40000: 'Register', 0x80000: 'Register self', 0x100000: 'Reset user content'
 };
 
+// The words for a PermissionDenied message; the UI passes them in its own language
+export interface DenialText {
+  other: () => string;
+  permission: (permission: number, channel: string | undefined) => string;
+  superUser: () => string;
+  channelName: () => string;
+  tooLong: () => string;
+  temporary: () => string;
+  certificate: () => string;
+  userName: (name: string) => string;
+  full: () => string;
+  nesting: () => string;
+  limit: () => string;
+}
+
+const englishDenial: DenialText = {
+  other: () => 'Denied by the server',
+  permission: (bit, channel) => `You do not have permission for ${PERMISSIONS[bit] ?? 'this action'}${channel ? ` in ${channel}` : ''}`,
+  superUser: () => 'The SuperUser cannot be modified',
+  channelName: () => 'Invalid channel name',
+  tooLong: () => 'Message too long for this server',
+  temporary: () => 'Not allowed in a temporary channel',
+  certificate: () => 'This needs a registered certificate',
+  userName: name => `Invalid user name${name ? `: ${name}` : ''}`,
+  full: () => 'The channel is full',
+  nesting: () => 'Channels are nested too deeply',
+  limit: () => 'The server has reached its channel limit'
+};
+
 // Human-readable text for a PermissionDenied message
-export function describeDenial(d: Denial, channelName?: string): string {
+export function describeDenial(d: Denial, channelName?: string, text: DenialText = englishDenial): string {
   switch (d.type) {
-    case 0: return d.reason || 'Denied by the server';
-    case 1: {
-      const what = PERMISSIONS[d.permission] ?? 'this action';
-      return `You do not have permission for ${what}${channelName ? ` in ${channelName}` : ''}`;
-    }
-    case 2: return 'The SuperUser cannot be modified';
-    case 3: return 'Invalid channel name';
-    case 4: return 'Message too long for this server';
-    case 6: return 'Not allowed in a temporary channel';
-    case 7: return 'This needs a registered certificate';
-    case 8: return `Invalid user name${d.name ? `: ${d.name}` : ''}`;
-    case 9: return 'The channel is full';
-    case 10: return 'Channels are nested too deeply';
-    case 11: return 'The server has reached its channel limit';
-    default: return d.reason || 'Denied by the server';
+    case 0: return d.reason || text.other();
+    case 1: return text.permission(d.permission, channelName);
+    case 2: return text.superUser();
+    case 3: return text.channelName();
+    case 4: return text.tooLong();
+    case 6: return text.temporary();
+    case 7: return text.certificate();
+    case 8: return text.userName(d.name);
+    case 9: return text.full();
+    case 10: return text.nesting();
+    case 11: return text.limit();
+    default: return d.reason || text.other();
   }
 }
 

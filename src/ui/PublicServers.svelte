@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { reasonText } from '../lib/error-text.ts';
+  import { currentLanguage, t, tn } from '../lib/i18n.svelte.ts';
   import { onDestroy } from 'svelte';
   import Modal from './Modal.svelte';
   import Icon from './Icon.svelte';
@@ -28,7 +30,7 @@
   onDestroy(() => { alive = false; });
 
   const key = (s: PublicServer) => `${s.host}:${s.port}`;
-  const CONTINENTS: Record<string, string> = { eu: 'Europe', na: 'North America', sa: 'South America', as: 'Asia', oc: 'Oceania', af: 'Africa', an: 'Antarctica' };
+  const CONTINENTS: Record<string, string> = $derived({ eu: t('public.eu'), na: t('public.na'), sa: t('public.sa'), as: t('public.as'), oc: t('public.oc'), af: t('public.af'), an: t('public.an') });
 
   async function load() {
     // A new list starts a new ping round; answers from the previous round are dropped
@@ -42,9 +44,9 @@
     let failed = '';
     try {
       list = (await native?.publicServers(store.settings.publicListUrl)) ?? [];
-      if (!native) failed = 'The public list needs the desktop app.';
+      if (!native) failed = t('public.needsDesktop');
     } catch (e) {
-      failed = (e as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
+      failed = reasonText((e as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, ''));
     }
     if (round !== generation || !alive) return;
     servers = list;
@@ -115,8 +117,8 @@
 
   function changeSource() {
     ui.prompt = {
-      title: 'Public list address', label: 'URL', confirm: 'Use this list', initial: store.settings.publicListUrl,
-      text: 'The official list is publist.mumble.info. Any server returning the same XML format works.',
+      title: t('public.sourceTitle'), label: 'URL', confirm: t('public.useList'), initial: store.settings.publicListUrl,
+      text: t('public.sourceText'),
       onsubmit: v => {
         store.settings.publicListUrl = v.trim() || 'https://publist.mumble.info/v1/list?version=1.5.0';
         store.saveSettings();
@@ -127,32 +129,32 @@
   }
 </script>
 
-<Modal title="Public servers" {onclose} width={900}>
+<Modal title={t('public.title')} {onclose} width={900}>
   <div class="bar">
-    <input bind:value={search} placeholder="Search by name, country or address" aria-label="Search servers" />
-    <select bind:value={continent} aria-label="Continent">
-      <option value="">All continents</option>
+    <input bind:value={search} placeholder={t('public.searchPlaceholder')} aria-label={t('public.search')} />
+    <select bind:value={continent} aria-label={t('public.continent')}>
+      <option value="">{t('public.allContinents')}</option>
       {#each Object.entries(CONTINENTS) as [code, name] (code)}<option value={code}>{name}</option>{/each}
     </select>
-    <select bind:value={sort} onchange={() => (reversed = false)} aria-label="Sort by">
-      <option value="users">Most people</option>
-      <option value="ping">Lowest ping</option>
-      <option value="name">Name</option>
-      <option value="country">Country</option>
+    <select bind:value={sort} onchange={() => (reversed = false)} aria-label={t('public.sortLabel')}>
+      <option value="users">{t('public.most')}</option>
+      <option value="ping">{t('public.lowest')}</option>
+      <option value="name">{t('common.name')}</option>
+      <option value="country">{t('cert.c')}</option>
     </select>
   </div>
 
   {#if loading}
-    <p class="dim">Loading the public server list...</p>
+    <p class="dim">{t('public.loading')}</p>
   {:else if error}
-    <p class="error">Could not load the list: {error}</p>
-    <div class="row"><button class="btn" onclick={load}>Try again</button><button class="btn" onclick={changeSource}>Use another list...</button></div>
+    <p class="error">{t('public.failed', { error })}</p>
+    <div class="row"><button class="btn" onclick={load}>{t('common.tryAgain')}</button><button class="btn" onclick={changeSource}>{t('public.another')}</button></div>
   {:else}
     <table>
       <thead><tr>
-        {#each [['name', 'Server'], ['country', 'Country'], ['users', 'People'], ['ping', 'Ping']] as const as [col, text] (col)}
+        {#each [['name', t('access.group.server')], ['country', t('cert.c')], ['users', t('appearance.people')], ['ping', 'Ping']] as [Sort, string][] as [col, text] (col)}
           <th class:num={col === 'users' || col === 'ping'} aria-sort={ariaSort(col)}>
-            <button class="sort" class:on={sort === col} title="Sort by {text.toLowerCase()}" onclick={() => sortBy(col)}>{text}<span class="caret" class:up={ariaSort(col) === 'ascending'}></span></button>
+            <button class="sort" class:on={sort === col} title={t('public.sortBy', { column: currentLanguage() === 'en' ? text.toLowerCase() : text })} onclick={() => sortBy(col)}>{text}<span class="caret" class:up={ariaSort(col) === 'ascending'}></span></button>
           </th>
         {/each}
         <th></th>
@@ -164,30 +166,30 @@
             <td class="name">
               <span class="title" title={s.name}>{s.name}</span>
               <span class="addr">{s.host}{s.port !== 64738 ? `:${s.port}` : ''}</span>
-              {#if s.url}<a class="site" href={s.url} target="_blank" rel="noopener noreferrer">website</a>{/if}
+              {#if s.url}<a class="site" href={s.url} target="_blank" rel="noopener noreferrer">{t('public.website')}</a>{/if}
             </td>
-            <td>{s.country}</td>
+            <td>{s.country === 'Unknown' ? t('public.unknownCountry') : s.country}</td>
             <td class="num">{p ? `${p.users} / ${p.maxUsers}` : key(s) in pings && p === null ? '...' : ''}</td>
             <td class="num" class:good={p && p.ping < 60} class:bad={p && p.ping > 180}>{p ? `${Math.round(p.ping)} ms` : ''}</td>
             <td class="act">
               <span class="acts">
-                <button class="icon-btn" title="Add to your servers" aria-label="Add" onclick={() => add(s)}><Icon name="plus" size={18} /></button>
-                <button class="icon-btn go" title="Connect" aria-label="Connect" onclick={() => connect(s)}><Icon name="arrow-right" size={18} /></button>
+                <button class="icon-btn" title={t('public.add')} aria-label={t('common.add')} onclick={() => add(s)}><Icon name="plus" size={18} /></button>
+                <button class="icon-btn go" title={t('home.connect')} aria-label={t('home.connect')} onclick={() => connect(s)}><Icon name="arrow-right" size={18} /></button>
               </span>
             </td>
           </tr>
         {:else}
-          <tr><td colspan="5" class="dim">No servers match.</td></tr>
+          <tr><td colspan="5" class="dim">{t('public.noMatch')}</td></tr>
         {/each}
       </tbody>
     </table>
-    <p class="dim small">{servers.length} servers listed{shown.length < servers.length ? `, ${shown.length} shown` : ''}. Pinging lets each server see your IP address, like in the desktop client.</p>
+    <p class="dim small">{shown.length < servers.length ? t('public.listedShown', { n: servers.length, shown: shown.length }) : tn('public.listed', servers.length)} {t('public.pingNote')}</p>
   {/if}
 
   {#snippet footer()}
-    <button class="link" onclick={changeSource}>List source: {(() => { try { return new URL(store.settings.publicListUrl).host; } catch { return store.settings.publicListUrl; } })()}</button>
+    <button class="link" onclick={changeSource}>{t('public.source')} {(() => { try { return new URL(store.settings.publicListUrl).host; } catch { return store.settings.publicListUrl; } })()}</button>
     <span class="grow"></span>
-    <button class="btn primary" onclick={onclose}>Close</button>
+    <button class="btn primary" onclick={onclose}>{t('common.close')}</button>
   {/snippet}
 </Modal>
 

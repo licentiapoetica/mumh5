@@ -9,7 +9,14 @@ import type { SavedServer } from '../src/lib/settings.svelte.ts';
 // Compile the real session and use the real protocol client. Replace browser services so
 // failures and timers are deterministic, without a microphone, proxy or Mumble server.
 const sessionPath = new URL('../src/lib/session.svelte.ts', import.meta.url).pathname;
+const core = (name: string) => JSON.stringify(new URL(`../src/${name}.ts`, import.meta.url).pathname);
 const stubs = `
+  import { translate, translatePlural } from ${core('core/i18n')};
+  import { en } from ${core('locales/en')};
+  export { describeDenial as denialText } from ${core('core/client')};
+  export const t = (key, params) => translate(undefined, en, key, params);
+  export const tn = (key, n, params) => translatePlural(undefined, en, 'en', key, n, params);
+  export const shownRoleName = (g, name) => name;
   export const control = { opens: 0, failure: false, fingerprint: 'first', hold: null, attached: null };
   export const native = { platformInfo: async () => ({ os: 'test', osVersion: '' }) };
   export class ElectronTransport {}
@@ -44,7 +51,7 @@ const result = await build({
     setup(b) {
       b.onResolve({ filter: /^test:stubs$/ }, () => ({ path: 'stubs', namespace: 'stub' }));
       b.onResolve({ filter: /^\.\// }, args => args.importer === sessionPath ? { path: 'stubs', namespace: 'stub' } : undefined);
-      b.onLoad({ filter: /.*/, namespace: 'stub' }, () => ({ contents: stubs }));
+      b.onLoad({ filter: /.*/, namespace: 'stub' }, () => ({ contents: stubs, resolveDir: process.cwd() }));
       b.onLoad({ filter: /session\.svelte\.ts$/ }, args => ({
         contents: compileModule(transformSync(readFileSync(args.path, 'utf8'), { loader: 'ts', target: 'esnext' }).code, { filename: args.path, generate: 'server' }).js.code
       }));

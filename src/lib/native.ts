@@ -17,7 +17,7 @@ export interface PlatformApi {
     findMumble(): Promise<{ name: string } | null>;
     importMumble(name: string): Promise<IdentitySummary>;
     // Where the backup was saved, or null when cancelled
-    exportP12(id: string, password: string): Promise<string | null>;
+    exportP12(id: string, password: string, words?: { title: string; filter: string }): Promise<string | null>;
     setDefault(id: string): Promise<void>;
     rename(id: string, name: string): Promise<void>;
     remove(id: string): Promise<void>;
@@ -40,7 +40,7 @@ interface NativeApi extends PlatformApi {
     write(key: string, bytes: Uint8Array): Promise<void>;
     remove(key: string): Promise<void>;
   };
-  updateTray(state: { icon: string; alertIcon: string; tooltip: string; connected: boolean; server: string; muted: boolean; deafened: boolean; mode: string }): void;
+  updateTray(state: { icon: string; alertIcon: string; tooltip: string; connected: boolean; server: string; muted: boolean; deafened: boolean; mode: string; labels?: Record<string, string> }): void;
   onTrayAction(fn: (action: string) => void): void;
   // Flash the taskbar entry and blink the tray icon until the window is focused
   attention(): void;

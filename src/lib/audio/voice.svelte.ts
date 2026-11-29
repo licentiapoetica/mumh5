@@ -10,6 +10,7 @@ import type { MumbleClient } from '../../core/client.ts';
 import { atDefaults, changedFrom, load, save } from '../storage.ts';
 import { desktop } from '../native.ts';
 import { connLog } from '../conn-log.svelte.ts';
+import { t } from '../i18n.svelte.ts';
 
 export type TransmitMode = 'vad' | 'ptt' | 'continuous';
 export type NoiseEngine = 'browser' | 'deepfilter';
@@ -196,7 +197,7 @@ class VoiceEngine {
     if (!navigator.mediaDevices?.enumerateDevices) return;
     const all = await navigator.mediaDevices.enumerateDevices();
     const map = (kind: MediaDeviceKind) => all.filter(d => d.kind === kind && d.deviceId !== 'communications')
-      .map(d => ({ id: d.deviceId, label: d.label || (d.deviceId === 'default' ? 'System default' : 'Unnamed device') }));
+      .map(d => ({ id: d.deviceId, label: d.label || (d.deviceId === 'default' ? t('common.systemDefault') : t('voice.unnamedDevice')) }));
     this.inputDevices = map('audioinput');
     this.outputDevices = map('audiooutput');
   }
@@ -240,7 +241,7 @@ class VoiceEngine {
         try {
           this.opus = await loadOpus();
         } catch (e) {
-          throw new Error(`This browser has no Opus audio codec, and the built-in one could not be loaded (${(e as Error).message})`);
+          throw new Error(t('voice.noOpus', { error: (e as Error).message }));
         }
       }
       const ctx = new AudioContext({ sampleRate: SAMPLE_RATE, latencyHint: 'interactive' });
@@ -276,7 +277,7 @@ class VoiceEngine {
       ctx.resume().catch(() => {});
       this.levelTimer = setInterval(() => { this.level = this.levelRaw; this.watchdog(); }, 50);
       this.running = true;
-      androidVoiceStart();
+      androidVoiceStart(t('android.inVoice'));
       this.syncAwake();
       // Not awaited: voice works with the browser's filter until the model is ready
       this.syncDenoise();
@@ -375,7 +376,7 @@ class VoiceEngine {
       });
     } catch (e) {
       this.openingSince = 0;
-      this.error = `Microphone unavailable: ${(e as Error).message}`;
+      this.error = t('voice.micUnavailable', { error: (e as Error).message });
       connLog.add(`microphone unavailable (${(e as Error).name})${document.hidden ? ' while the page was hidden' : ''}`);
       return;
     }
@@ -555,7 +556,7 @@ class VoiceEngine {
     try {
       await ctx.setSinkId(device);
     } catch (e) {
-      this.error = `Output device unavailable: ${(e as Error).message}`;
+      this.error = t('voice.outputUnavailable', { error: (e as Error).message });
     }
   }
 

@@ -14,6 +14,7 @@
   import { onMount, tick } from 'svelte';
   import Icon from './Icon.svelte';
   import { SKIN_TONES, searchEmoji, withTone, type Emoji } from '../core/emoji.ts';
+  import { t } from '../lib/i18n.svelte.ts';
 
   let { anchor, onpick, onclose }: {
     anchor: HTMLElement;
@@ -22,6 +23,20 @@
   } = $props();
 
   const COLUMNS = 8;
+  // Emoji names come from the data package and stay English; groups and skin tones are ours
+  const GROUP_NAMES: Record<string, () => string> = {
+    smileys_emotion: () => t('emoji.smileys'), people_body: () => t('emoji.people'),
+    animals_nature: () => t('emoji.animals'), food_drink: () => t('emoji.food'),
+    travel_places: () => t('emoji.travel'), activities: () => t('emoji.activities'),
+    objects: () => t('emoji.objects'), symbols: () => t('emoji.symbols'), flags: () => t('emoji.flags'),
+    results: () => t('emoji.results')
+  };
+  const groupName = (g: { slug: string; name: string }) => GROUP_NAMES[g.slug]?.() ?? g.name;
+  // In the order of SKIN_TONES
+  const TONE_NAMES = [
+    () => t('emoji.tone.default'), () => t('emoji.tone.light'), () => t('emoji.tone.mediumLight'),
+    () => t('emoji.tone.medium'), () => t('emoji.tone.mediumDark'), () => t('emoji.tone.dark')
+  ];
   const HAND = '\u{1F44B}';
   const GROUP_ICONS: Record<string, string> = {
     smileys_emotion: 'smile', people_body: 'users', animals_nature: 'leaf', food_drink: 'coffee',
@@ -41,7 +56,7 @@
 
   const tone = $derived(SKIN_TONES[toneIndex]);
   const results = $derived(query.trim() ? searchEmoji(groups, query) : []);
-  const sections = $derived(query.trim() ? [{ name: 'Results', slug: 'results', emojis: results }] : groups);
+  const sections = $derived(query.trim() ? [{ name: '', slug: 'results', emojis: results }] : groups);
   const shown = (e: Emoji) => (e.tones ? withTone(e.emoji, tone.modifier) : e.emoji);
 
   function loadTone(): number {
@@ -74,8 +89,8 @@
   }
 
   function outside(e: PointerEvent) {
-    const t = e.target as Node;
-    if (!root.contains(t) && !anchor.contains(t)) onclose(false);
+    const target = e.target as Node;
+    if (!root.contains(target) && !anchor.contains(target)) onclose(false);
   }
 
   // A phone's keyboard changes only the height, and must not close the picker
@@ -150,32 +165,32 @@
 
 <svelte:window onpointerdown={outside} onresize={resized} />
 
-<div class="emoji-pop" role="dialog" aria-label="Emoji" tabindex="-1" bind:this={root} {onkeydown} use:portal
+<div class="emoji-pop" role="dialog" aria-label={t('composer.emoji')} tabindex="-1" bind:this={root} {onkeydown} use:portal
   style:left="{place.left}px" style:top={place.top != null ? `${place.top}px` : undefined}
   style:bottom={place.bottom != null ? `${place.bottom}px` : undefined} style:height="{place.height}px">
   <div class="emoji-head">
-    <input bind:this={field} bind:value={query} placeholder="Search emoji" aria-label="Search emoji"
+    <input bind:this={field} bind:value={query} placeholder={t('emoji.search')} aria-label={t('emoji.search')}
       oninput={() => { if (scroller) scroller.scrollTop = 0; }} onkeydown={fieldKey} />
-    <button class="emoji-tone" title="Skin tone: {tone.name}" aria-label="Skin tone: {tone.name}" onclick={nextTone}>{withTone(HAND, tone.modifier)}</button>
+    <button class="emoji-tone" title={t('emoji.skinTone', { tone: TONE_NAMES[toneIndex]() })} aria-label={t('emoji.skinTone', { tone: TONE_NAMES[toneIndex]() })} onclick={nextTone}>{withTone(HAND, tone.modifier)}</button>
   </div>
   <div class="emoji-groups">
     {#each groups as g (g.slug)}
-      <button class="emoji-group" class:on={!query.trim() && active === g.slug} title={g.name} aria-label={g.name} onclick={() => jump(g.slug)}>
+      <button class="emoji-group" class:on={!query.trim() && active === g.slug} title={groupName(g)} aria-label={groupName(g)} onclick={() => jump(g.slug)}>
         <Icon name={GROUP_ICONS[g.slug] ?? 'smile'} size={16} />
       </button>
     {/each}
   </div>
   <div class="emoji-scroll" role="presentation" bind:this={scroller} onscroll={trackGroup} onclick={pickFrom} onkeydown={gridKey}>
     {#if failed}
-      <p>Could not load emoji.</p>
+      <p>{t('emoji.failed')}</p>
     {:else if !groups.length}
-      <p>Loading...</p>
+      <p>{t('common.loading')}</p>
     {:else if query.trim() && !results.length}
-      <p>No emoji found.</p>
+      <p>{t('emoji.none')}</p>
     {:else}
       {#each sections as s (s.slug)}
         <section class="emoji-section" data-group={s.slug} style:--section-h="{26 + Math.ceil(s.emojis.length / COLUMNS) * 36}px">
-          <h3>{s.name}</h3>
+          <h3>{groupName(s)}</h3>
           <div class="emoji-grid">
             {#each s.emojis as e (e.emoji)}
               <button class="emoji-cell" tabindex="-1" title={e.name} aria-label={e.name} data-emoji={shown(e)}>{shown(e)}</button>

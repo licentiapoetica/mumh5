@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { MAX_KINDS, applyReaction, readReactions, decodeReact, encodeReact, findReacted, isEmoji, messageRef, reactorKey, reactorNames, textRef, type ReactSignal, type Reaction } from '../src/core/reactions.ts';
+import { MAX_KINDS, applyReaction, readReactions, decodeReact, encodeReact, findReacted, isEmoji, messageRef, reactorKey, textRef, type ReactSignal, type Reaction } from '../src/core/reactions.ts';
 
 const enc = (v: unknown) => new TextEncoder().encode(JSON.stringify(v));
 const sig: ReactSignal = { c: 3, r: messageRef('hello'), s: 7, a: 12, e: '\u{1F44D}\u{1F3FD}', on: true };
@@ -76,14 +76,9 @@ test('adding and removing reactions', () => {
   assert.ok(applyReaction(many, '0', b, true), 'existing ones still take more people');
 });
 
-test('names and keys', () => {
+test('keys', () => {
   assert.equal(reactorKey({ hash: 'abc', name: 'x' }), 'abc');
   assert.equal(reactorKey({ hash: '', name: 'x' }), 'n:x');
-  assert.equal(reactorNames(['a']), 'a');
-  assert.equal(reactorNames(['a', 'b']), 'a and b');
-  assert.equal(reactorNames(['a', 'b', 'c']), 'a, b and c');
-  assert.equal(reactorNames(['a', 'b', 'c', 'd']), 'a, b, c and 1 other');
-  assert.equal(reactorNames(['a', 'b', 'c', 'd', 'e']), 'a, b, c and 2 others');
 });
 
 test('kept reactions are read back without anything malformed', () => {

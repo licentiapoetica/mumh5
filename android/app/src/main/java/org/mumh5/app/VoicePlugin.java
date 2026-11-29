@@ -105,7 +105,11 @@ public class VoicePlugin extends Plugin {
             String text = call.getString("text", "In voice");
             boolean muted = Boolean.TRUE.equals(call.getBoolean("muted", false));
             boolean deafened = Boolean.TRUE.equals(call.getBoolean("deafened", false));
-            getActivity().runOnUiThread(() -> service.update(text, muted, deafened));
+            getActivity().runOnUiThread(() -> {
+                service.labels(call.getString("mute"), call.getString("unmute"), call.getString("deafen"),
+                    call.getString("undeafen"), call.getString("leave"));
+                service.update(text, muted, deafened);
+            });
         }
         call.resolve(new JSObject());
     }

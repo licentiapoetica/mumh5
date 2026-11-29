@@ -101,13 +101,14 @@ ipcMain.handle('identities:remove', (_e, id: string) => identities().remove(Stri
 ipcMain.handle('identities:finishSetup', () => identities().finishSetup());
 
 // Saves a password-protected .p12 backup where the user chooses; returns the path or null
-ipcMain.handle('identities:export', async (e, id: string, password: string) => {
+// words: the dialog in the app's language
+ipcMain.handle('identities:export', async (e, id: string, password: string, words?: { title?: string; filter?: string }) => {
   const { bytes, name } = await identities().exportP12(String(id), String(password ?? ''));
   const win = BrowserWindow.fromWebContents(e.sender);
   const opts = {
-    title: 'Save identity backup',
+    title: String(words?.title || 'Save identity backup'),
     defaultPath: path.join(app.getPath('documents'), `${name.replace(/[^\w.-]+/g, '_') || 'identity'}.p12`),
-    filters: [{ name: 'PKCS#12 certificate', extensions: ['p12', 'pfx'] }]
+    filters: [{ name: String(words?.filter || 'PKCS#12 certificate'), extensions: ['p12', 'pfx'] }]
   };
   const res = win ? await dialog.showSaveDialog(win, opts) : await dialog.showSaveDialog(opts);
   if (res.canceled || !res.filePath) return null;

@@ -1,6 +1,7 @@
 // Opening the webcam with the choices from Settings, Video.
 import { store } from './settings.svelte.ts';
 import { desktop } from './native.ts';
+import { t } from './i18n.svelte.ts';
 
 // A face needs far less than a screen full of text, so these stay well under the screen rates
 export const CAMERA_SIZES = {
@@ -37,13 +38,13 @@ export async function openCamera(deviceId: string = store.settings.cameraDevice)
 
 export function cameraError(e: unknown): string {
   const { name, message } = e as Error;
-  if (name === 'NotFoundError') return 'No camera was found.';
-  if (name === 'OverconstrainedError') return 'The chosen camera is not connected. Pick another one in Settings, Video.';
-  if (name === 'NotReadableError') return 'The camera could not be started. Another program may be using it.';
+  if (name === 'NotFoundError') return t('video.notFound');
+  if (name === 'OverconstrainedError') return t('camera.notConnected');
+  if (name === 'NotReadableError') return t('camera.busy');
   if (name === 'NotAllowedError' || name === 'SecurityError') {
     return desktop
-      ? 'The camera was refused. Allow camera access for mumh5 in your system settings, then try again.'
-      : 'The camera was refused. If no question appeared, access is blocked: allow the camera for this site (the icon next to the address), and for the browser app in the phone\'s settings, then try again.';
+      ? t('camera.refused')
+      : t('camera.refusedWeb');
   }
-  return `Could not open the camera (${name}): ${message}`;
+  return t('camera.failed', { name, error: message });
 }
