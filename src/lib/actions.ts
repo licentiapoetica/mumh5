@@ -10,16 +10,16 @@ import { menu, type MenuItem } from './menu.svelte.ts';
 import { PERM, type Channel, type User } from '../core/client.ts';
 import { POKE_MAX } from '../core/poke.ts';
 import { roleSubmenu } from './quick-roles.svelte.ts';
-import { makeAvatar } from './images.ts';
+import { makeAnimatedAvatar } from './images.ts';
 
 // Sets your picture from a file; returns what went wrong, if anything
 export async function setPictureFromFile(file: Blob): Promise<string | null> {
   try {
     const limit = session.htmlLimit > 0 ? Math.min(session.htmlLimit, 131072) : 131072;
-    const bytes = await makeAvatar(file, limit);
-    if (!bytes) return 'This picture does not get small enough for the server.';
-    await sessions.setAvatar(bytes);
-    return null;
+    const made = await makeAnimatedAvatar(file, limit);
+    if (!made) return 'This picture does not get small enough for the server.';
+    await sessions.setAvatar(made.bytes);
+    return made.still ? 'This animation does not get small enough for the server, so your picture is still.' : null;
   } catch {
     return 'This file could not be read as a picture.';
   }
@@ -94,12 +94,8 @@ export function channelMenu(c: Channel): MenuItem[] {
     { header: true, label: c.name || 'Root' },
     ...open,
     ...(!session.isText(c.id) ? [{ label: 'Select people in this channel', disabled: session.movingUsers || !session.usersIn(c.id).length,
-      action: () => { userLists.last = store.settings.interface === 'rooms' ? 'rooms' : 'tree'; session.selectChannelUsers(c.id); } }] : []),
-    // The tree shows it next to the channel; the Rooms interface has no tree and uses its panel
-    { label: 'Show description', action: () => {
-      if (store.settings.interface === 'rooms') { session.showChannel(c.id, 'info'); ui.panelOpen = true; }
-      else ui.channelPreview = { id: c.id, ...menu.last };
-    } },
+      action: () => { userLists.last = 'tree'; session.selectChannelUsers(c.id); } }] : []),
+    { label: 'Show description', action: () => { ui.channelPreview = { id: c.id, ...menu.last }; } },
     { separator: true, label: '' },
     { label: session.isExpanded(c.id) ? 'Collapse' : 'Expand', action: () => session.toggleExpanded(c.id), disabled: c.id === 0 },
     { label: 'Expand all', action: () => session.setAllExpanded(true) },

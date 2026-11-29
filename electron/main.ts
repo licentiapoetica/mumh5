@@ -307,6 +307,17 @@ ipcMain.on('window:show', e => {
   win.focus();
 });
 
+// The app's own pop-up windows by frame name. A page's focus() does not bring one forward on
+// Wayland (seen on KDE), asking from here does.
+const popups = new Map<string, BrowserWindow>();
+ipcMain.on('window:raise', (_e, name: string) => {
+  const win = popups.get(String(name));
+  if (!win) return;
+  if (win.isMinimized()) win.restore();
+  win.show();
+  win.focus();
+});
+
 const isShown = (win: BrowserWindow) => win.isVisible() && !win.isMinimized();
 ipcMain.handle('window:isShown', e => {
   const win = BrowserWindow.fromWebContents(e.sender);
@@ -358,12 +369,18 @@ function createWindow() {
     if (frameName === 'mumh5-themes' && (url === 'about:blank' || url === '')) {
       return { action: 'allow', overrideBrowserWindowOptions: { width: 460, height: 820, minWidth: 360, minHeight: 420, backgroundColor: '#141518', autoHideMenuBar: true, title: 'Theme creator' } };
     }
+    // Roles and members, filled the same way
+    if (frameName === 'mumh5-roles' && (url === 'about:blank' || url === '')) {
+      return { action: 'allow', overrideBrowserWindowOptions: { width: 980, height: 760, minWidth: 360, minHeight: 420, backgroundColor: '#141518', autoHideMenuBar: true, title: 'Roles and members' } };
+    }
     if (/^https?:\/\//i.test(url)) shell.openExternal(url);
     return { action: 'deny' };
   });
   // Links in those windows (the update download) go to the browser, like those in the app
   win.webContents.on('did-create-window', (child, { frameName }) => {
-    if (frameName !== 'mumh5-settings' && frameName !== 'mumh5-themes') return;
+    popups.set(frameName, child);
+    child.on('closed', () => { if (popups.get(frameName) === child) popups.delete(frameName); });
+    if (frameName !== 'mumh5-settings' && frameName !== 'mumh5-themes' && frameName !== 'mumh5-roles') return;
     child.webContents.setWindowOpenHandler(({ url }) => {
       if (/^https?:\/\//i.test(url)) shell.openExternal(url);
       return { action: 'deny' };

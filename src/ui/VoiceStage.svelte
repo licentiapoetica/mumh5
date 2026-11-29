@@ -12,6 +12,7 @@
   import ResizeHandle from './ResizeHandle.svelte';
   import ShareStats from './ShareStats.svelte';
   import ZoomView from './ZoomView.svelte';
+  import { raiseWindow } from '../lib/popup-look.ts';
   import { mount, unmount } from 'svelte';
 
   // People in your voice channel as tiles. Shown on windows too narrow for the member list
@@ -20,8 +21,7 @@
   // as are on, and a click enlarges one.
   // videoOnly: just the picture, as wide as the chat (stacked layout, where the channel list
   // above already shows who is here)
-  // fill: take all the room the parent gives, without a height of its own (the voice screen)
-  let { always = false, videoOnly = false, fill = false }: { always?: boolean; videoOnly?: boolean; fill?: boolean } = $props();
+  let { always = false, videoOnly = false }: { always?: boolean; videoOnly?: boolean } = $props();
 
   const self = $derived(session.self);
   const channel = $derived(self ? session.channel(self.channelId) : undefined);
@@ -131,12 +131,11 @@
   });
 
   let folded = $state(load());
-  const collapsed = $derived(folded && !fill);
+  const collapsed = $derived(folded);
   function load(): boolean {
     try { return localStorage.getItem('mumh5.stageCollapsed') === '1'; } catch { return false; }
   }
   function toggle() {
-    if (fill) return;
     folded = !folded;
     try { localStorage.setItem('mumh5.stageCollapsed', folded ? '1' : '0'); } catch { /* storage unavailable */ }
   }
@@ -155,7 +154,7 @@
 
   // Sound comes from hidden players, one per stream that has any, so it plays once however
   // many pictures are shown. They all follow the stream volume.
-  const withSound = $derived(watches.filter(w => w.stream?.getAudioTracks().length));
+  const withSound = $derived(watches.filter(w => w.sound));
   const hasSound = $derived(focus != null && withSound.some(w => w.session === focus));
   function loud(node: HTMLMediaElement) {
     $effect(() => {
@@ -212,7 +211,7 @@
   let spotVideo = $state<HTMLVideoElement>();
   const popped = $derived(share.poppedOut);
   function popOut() {
-    if (popup && !popup.closed) return popup.focus();
+    if (popup && !popup.closed) return raiseWindow(popup, 'mumh5-stream');
     const w = window.open('', 'mumh5-stream', 'popup,width=960,height=600');
     if (!w) {
       // Refused (a pop-up blocker, or an app build that predates this). The floating
@@ -286,6 +285,12 @@
   {/if}
 {/snippet}
 
+{#snippet changer()}
+  {#if mine && share.kind === 'screen'}
+    <button class="btn small" title="Choose another screen or window, sound or quality without stopping" onclick={() => share.changeScreen()}>Change</button>
+  {/if}
+{/snippet}
+
 {#snippet spot()}
   {#if self && focus != null && focused}
       <div class="spot" class:popped role="region" aria-label="Screen share" bind:this={frame}>
@@ -311,6 +316,7 @@
         {:else if videoOnly}
           {@render switcher()}
           <span class="status" role="status" title="People watching your {share.kind}">{share.viewers} watching</span>
+          {@render changer()}
           <button class="btn small" onclick={() => share.stop()}>Stop sharing</button>
         {/if}
         {#if !videoOnly}<button class="icon-btn" title="Back to tiles" aria-label="Back to tiles" onclick={() => (focus = null)}><Icon name="x" size={16} /></button>{/if}
@@ -384,9 +390,9 @@
     {/if}
   </section>
 {:else if visible && self}
-  <section class="stage" class:meeting={!!focused} class:collapsed class:fill aria-label="Voice channel"
-    style:height={collapsed || fill || (focused && popped) ? undefined : `${focused ? meetingHeight : tilesHeight}px`}>
-    {#if !collapsed && !fill && !(focused && popped)}
+  <section class="stage" class:meeting={!!focused} class:collapsed aria-label="Voice channel"
+    style:height={collapsed || (focused && popped) ? undefined : `${focused ? meetingHeight : tilesHeight}px`}>
+    {#if !collapsed && !(focused && popped)}
       {#if focused}
         <ResizeHandle bind:width={meetingHeight} edge="bottom" min={240} max={maxHeight} initial={460} storageKey="mumh5.stageHeightMeeting" label="Resize the meeting view" />
       {:else}
@@ -414,6 +420,7 @@
       {#if mine}
         {@render switcher()}
         <span class="status" role="status" title="People watching your {share.kind}"><Icon name={share.kind} size={14} />{share.viewers} watching</span>
+        {@render changer()}
         <button class="btn small" onclick={() => share.stop()}>Stop sharing</button>
       {/if}
       <button class="icon-btn" class:on={self.selfMute} aria-label={self.selfMute ? 'Unmute' : 'Mute'} title={self.selfMute ? 'Unmute' : 'Mute'}
@@ -440,7 +447,6 @@
 {/if}
 
 <style>
-  .stage.fill { flex: 1; border-bottom: 0; }
   .stage { position: relative; flex: none; display: flex; flex-direction: column; min-height: 0; border-bottom: 1px solid var(--line); background: var(--bg-0); }
   header { flex: none; display: flex; align-items: center; gap: 2px; padding: 4px 8px 4px 4px; background: var(--bg-1); }
   .title { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 6px 8px; text-align: left; }

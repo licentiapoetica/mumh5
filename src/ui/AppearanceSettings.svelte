@@ -3,6 +3,10 @@
   import CornerSettings from './CornerSettings.svelte';
   import SectionHead from './SectionHead.svelte';
   import ThemeLibrary from './ThemeLibrary.svelte';
+  import { studio } from '../lib/theme-studio.svelte.ts';
+  import { themeWindow } from '../lib/theme-window.svelte.ts';
+  import { ui } from '../lib/ui.svelte.ts';
+  import { themeVars } from '../lib/custom-themes.ts';
   import { store, THEMES, type ThemeId, type Arrangement } from '../lib/settings.svelte.ts';
 
   const TAB_BARS = [
@@ -13,15 +17,6 @@
     { id: 'classic', name: 'Classic', note: 'Chat left, channels right, like Mumble' },
     { id: 'stacked', name: 'Stacked', note: 'Channels on top, chat below, like Mumble' }
   ];
-
-  const INTERFACES: { id: 'standard' | 'rooms'; name: string; note: string }[] = [
-    { id: 'standard', name: 'Standard', note: 'Channel tree, chat and members side by side' },
-    { id: 'rooms', name: 'Rooms', note: 'One screen at a time, made for phones. New and not complete yet' }
-  ];
-  function choose(id: 'standard' | 'rooms') {
-    store.settings.interface = id;
-    store.saveSettings();
-  }
 
   function arrange(id: Arrangement) {
     store.settings.arrangement = id;
@@ -43,6 +38,14 @@
   function pick(id: ThemeId) {
     store.settings.theme = id;
     store.saveSettings();
+  }
+
+  function askReset(id: string, name: string) {
+    ui.prompt = {
+      title: `Reset ${name}?`, label: '', confirm: 'Reset', danger: true, input: 'none',
+      text: 'Your changes to this color scheme are removed.',
+      onsubmit: () => studio.resetScheme(id)
+    };
   }
 </script>
 
@@ -70,30 +73,6 @@
 </div>
 <p class="help">Chat, members, profiles and voice tiles keep the picture.</p>
 
-<SectionHead title="Interface" part="appearance.interface" />
-<div class="themes" role="radiogroup" aria-label="Interface">
-  {#each INTERFACES as f (f.id)}
-    {@const on = (store.settings.interface ?? 'standard') === f.id}
-    <button role="radio" aria-checked={on} class:active={on} onclick={() => choose(f.id)} aria-label={f.name}>
-      <span class="mini face {f.id}" aria-hidden="true">
-        {#if f.id === 'standard'}
-          <span class="m-rail"><span></span><span></span></span>
-          <span class="m-side"><i></i><i class="sel"></i><i></i></span>
-          <span class="m-chat"><span class="m-head"></span><i class="a"></i><i></i><span class="m-box"></span></span>
-        {:else}
-          <span class="m-col">
-            <span class="m-chat"><span class="m-head"></span><i class="a"></i><i></i><i class="short"></i></span>
-            <span class="m-tabs"><i class="sel"></i><i></i><i></i><i></i></span>
-          </span>
-        {/if}
-      </span>
-      <span class="name">{f.name}</span>
-      <span class="note">{f.note}</span>
-    </button>
-  {/each}
-</div>
-
-{#if (store.settings.interface ?? 'standard') === 'standard'}
 <SectionHead title="Layout" part="appearance.layout" />
 <div class="themes" role="radiogroup" aria-label="Layout">
   {#each ARRANGEMENTS as a (a.id)}
@@ -139,7 +118,6 @@
   </div>
 {/if}
 <p class="help">Narrow windows use the phone layout, except Stacked, which stays as it is.</p>
-{/if}
 
 <BackgroundSettings />
 
@@ -157,21 +135,32 @@
 </div>
 <div class="themes" role="radiogroup" aria-label="Color scheme">
   {#each shown as t (t.id)}
-    <button role="radio" aria-checked={store.settings.theme === t.id} class:active={store.settings.theme === t.id}
-      onclick={() => pick(t.id)} aria-label={t.name}>
-      <!-- A miniature of the app in that theme -->
-      <span class="mini" data-theme-preview={t.id} aria-hidden="true">
-        <span class="m-rail"><span></span><span></span></span>
-        <span class="m-side"><i></i><i class="sel"></i><i></i></span>
-        <span class="m-chat">
-          <span class="m-head"></span>
-          <i class="a"></i><i></i><i class="short"></i>
-          <span class="m-box"></span>
+    {@const edit = studio.edits[t.id]}
+    {@const on = store.settings.theme === t.id}
+    <div class="scheme" class:active={on}>
+      <button class="pick" role="radio" aria-checked={on} onclick={() => pick(t.id)} aria-label={t.name}>
+        <!-- A miniature of the app in that theme -->
+        <span class="mini" data-theme-preview={t.id} style={edit ? themeVars(edit.colors) : undefined} aria-hidden="true">
+          <span class="m-rail"><span></span><span></span></span>
+          <span class="m-side"><i></i><i class="sel"></i><i></i></span>
+          <span class="m-chat">
+            <span class="m-head"></span>
+            <i class="a"></i><i></i><i class="short"></i>
+            <span class="m-box"></span>
+          </span>
         </span>
-      </span>
-      <span class="name">{t.name}</span>
-      <span class="note">{t.note}</span>
-    </button>
+        <span class="name">{t.name}</span>
+        <span class="note">{t.note}{#if edit}, edited{/if}</span>
+      </button>
+      <div class="tools">
+        <button class="tool" disabled={!!studio.draft} aria-label="Edit {t.name}" title="Change the colors of this scheme"
+          onclick={e => themeWindow.openFrom(e.currentTarget, () => studio.editScheme(t.id))}>Edit</button>
+        {#if edit}
+          <button class="tool" disabled={!!studio.draft} aria-label="Reset {t.name}" title="Back to the colors it came with"
+            onclick={() => askReset(t.id, t.name)}>Reset</button>
+        {/if}
+      </div>
+    </div>
   {/each}
 </div>
 {#if !shown.length}<p class="nothing">No color scheme matches.</p>{/if}
@@ -198,7 +187,12 @@
   .shades.pick button { min-width: 72px; min-height: var(--control-h); }
   .themes { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px; margin-top: 10px; }
   .themes > button { display: flex; flex-direction: column; gap: 2px; padding: 8px; text-align: left; border: 1px solid var(--line); background: var(--bg-0); }
-  .themes > button.active { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+  .themes > button.active, .scheme.active { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+  .scheme { display: flex; flex-direction: column; min-width: 0; border: 1px solid var(--line); background: var(--bg-0); }
+  .scheme .pick { display: flex; flex-direction: column; gap: 2px; padding: 8px 8px 2px; text-align: left; min-width: 0; }
+  .tools { display: flex; align-items: center; gap: 12px; padding: 2px 8px 6px; }
+  .tool { font-size: 13px; color: var(--link); }
+  .tool:disabled { color: var(--text-faint); }
   .name { font-weight: 600; margin-top: 6px; }
   .note { font-size: 12px; color: var(--text-dim); }
   .mini { display: flex; height: 84px; overflow: hidden; border: 1px solid var(--line); font-family: var(--font); }
@@ -214,9 +208,5 @@
   .m-chat i { height: 4px; background: var(--text-dim); width: 80%; }
   .m-chat i.a { background: var(--accent); width: 35%; }
   .m-chat i.short { width: 55%; }
-  .face.rooms .m-col { flex: 1; display: flex; flex-direction: column; }
-  .m-tabs { flex: none; height: 12px; display: flex; gap: 6px; align-items: center; justify-content: center; background: var(--bg-0); border-top: 1px solid var(--line); }
-  .m-tabs i { width: 10px; height: 4px; background: var(--text-faint); }
-  .m-tabs i.sel { background: var(--accent); }
   .m-box { margin-top: auto; height: 10px; background: var(--bg-3); border: 1px solid var(--line); }
 </style>
