@@ -44,6 +44,8 @@ try {
   await page.getByRole('button', { name: 'Create', exact: true }).click();
   await page.getByRole('button', { name: 'Skip for now' }).click();
   await page.getByRole('button', { name: 'Done' }).click();
+  // The server list starts hidden
+  await page.getByRole('button', { name: 'Show servers' }).click();
   const rail = page.locator('.rail');
   const addTile = rail.locator('.tile.add').first();
   assert.equal(await addTile.getAttribute('title'), 'Add a server');
@@ -67,7 +69,7 @@ try {
   await settings.getByRole('tab', { name: 'Darstellung' }).click();
   await settings.getByRole('radio', { name: 'Dunkel', exact: true }).waitFor();
   await settings.getByRole('button', { name: 'Fertig', exact: true }).click();
-  await page.locator('.home').getByRole('button', { name: 'Server hinzufügen' }).click();
+  await page.locator('section.home').getByRole('button', { name: 'Server hinzufügen' }).click();
   await page.getByRole('dialog', { name: 'Server hinzufügen' }).waitFor();
   await shot('add-server');
   await page.getByRole('button', { name: 'Abbrechen', exact: true }).click();
@@ -76,7 +78,7 @@ try {
 
   // Kept across a reload
   await page.reload();
-  await page.locator('.home').getByRole('button', { name: 'Server hinzufügen' }).waitFor();
+  await page.locator('section.home').getByRole('button', { name: 'Server hinzufügen' }).waitFor();
   await page.getByTitle('Einstellungen', { exact: true }).first().click();
   await page.getByRole('tab', { name: 'Barrierefreiheit' }).click();
   await page.locator('#s-lang').selectOption('auto');
