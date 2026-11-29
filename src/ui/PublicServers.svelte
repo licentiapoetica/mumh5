@@ -168,7 +168,7 @@
               <span class="addr">{s.host}{s.port !== 64738 ? `:${s.port}` : ''}</span>
               {#if s.url}<a class="site" href={s.url} target="_blank" rel="noopener noreferrer">{t('public.website')}</a>{/if}
             </td>
-            <td>{s.country === 'Unknown' ? t('common.unknown') : s.country}</td>
+            <td>{s.country === 'Unknown' ? t('public.unknownCountry') : s.country}</td>
             <td class="num">{p ? `${p.users} / ${p.maxUsers}` : key(s) in pings && p === null ? '...' : ''}</td>
             <td class="num" class:good={p && p.ping < 60} class:bad={p && p.ping > 180}>{p ? `${Math.round(p.ping)} ms` : ''}</td>
             <td class="act">

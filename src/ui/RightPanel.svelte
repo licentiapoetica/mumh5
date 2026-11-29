@@ -101,10 +101,10 @@
           <p class="where" title={t('panel.currentChannel')}><Icon name="channel" size={14} /><span>{session.channel(user.channelId)?.name || t('userBar.root')}</span></p>
           {#if store.displayName(user) !== user.name}<p class="dim small">{t('panel.account', { name: user.name })}</p>{/if}
           <p class="flags">
-            {#if user.selfMute || user.mute}<span>{user.mute ? t('profile.serverMuted') : t('profile.muted')}</span>{/if}
-            {#if user.selfDeaf || user.deaf}<span>{user.deaf ? t('profile.serverDeafened') : t('profile.deafened')}</span>{/if}
-            {#if user.prioritySpeaker}<span>{t('profile.priority')}</span>{/if}
-            {#if user.recording}<span class="bad">{t('profile.recording')}</span>{/if}
+            {#if user.selfMute || user.mute}<span>{user.mute ? t('panel.flag.serverMuted') : t('panel.flag.muted')}</span>{/if}
+            {#if user.selfDeaf || user.deaf}<span>{user.deaf ? t('panel.flag.serverDeafened') : t('panel.flag.deafened')}</span>{/if}
+            {#if user.prioritySpeaker}<span>{t('panel.flag.priority')}</span>{/if}
+            {#if user.recording}<span class="bad">{t('panel.flag.recording')}</span>{/if}
           </p>
         </div>
       </div>
@@ -112,7 +112,7 @@
       {#if session.sharing[user.session]}
         <div class="sharing">
           <Icon name={session.sharing[user.session]} size={16} />
-          <span>{isSelf ? (session.sharing[user.session] === 'camera' ? t('profile.yourCamera') : t('profile.yourScreen')) : session.sharing[user.session] === 'camera' ? t('profile.theirCamera') : t('profile.theirScreen')}</span>
+          <span>{isSelf ? (session.sharing[user.session] === 'camera' ? t('share.yourCamera') : t('share.yourScreen')) : session.sharing[user.session] === 'camera' ? t('profile.theirCamera') : t('profile.theirScreen')}</span>
           {#if isSelf}<button class="btn" onclick={() => share.stop()}>{t('stage.stopSharing')}</button>
           {:else if share.watchOf(user.session)}<button class="btn" onclick={() => share.unwatch(user.session)}>{t('stage.stopWatching')}</button>
           {:else}<button class="btn primary" disabled={session.sharing[user.session] === 'screen' && !share.screenSupported(sessions.active)} onclick={() => share.watch(sessions.active, user.session)}>{t('profile.watch')}</button>{/if}
@@ -131,7 +131,7 @@
       {:else}
         <p class="dim">{isSelf ? t('profile.noOwnDescription') : t('profile.noDescription')}</p>
       {/if}
-      {#if isSelf}<div class="actions"><button class="btn" onclick={() => (ui.profileEdit = true)}>{t('userBar.editProfile')}</button></div>{/if}
+      {#if isSelf}<div class="actions"><button class="btn" onclick={() => (ui.profileEdit = true)}>{t('profile.edit')}</button></div>{/if}
 
 
       {#if !isSelf}

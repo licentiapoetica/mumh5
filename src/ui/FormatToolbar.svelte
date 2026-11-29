@@ -33,7 +33,7 @@
   <span class="sep"></span>
   <button class="tool" title={t('editor.bulleted')} aria-label={t('editor.bulleted')} disabled={source} onmousedown={keep} onclick={() => exec('insertUnorderedList')}><Icon name="list" size={16} /></button>
   <button class="tool" title={t('editor.numbered')} aria-label={t('editor.numbered')} disabled={source} onmousedown={keep} onclick={() => exec('insertOrderedList')}><Icon name="list-ordered" size={16} /></button>
-  <button class="tool" title={t('creator.sampleLink')} aria-label={t('creator.sampleLink')} disabled={source} onmousedown={keep} onclick={onlink}><Icon name="link" size={16} /></button>
+  <button class="tool" title={t('editor.link')} aria-label={t('editor.link')} disabled={source} onmousedown={keep} onclick={onlink}><Icon name="link" size={16} /></button>
   <button class="tool" title={t('editor.picture')} aria-label={t('editor.picture')} disabled={source} onmousedown={keep} onclick={onimage}><Icon name="image" size={16} /></button>
   <button class="tool" title={t('editor.clear')} aria-label={t('editor.clear')} disabled={source} onmousedown={keep} onclick={() => exec('removeFormat')}><Icon name="eraser" size={16} /></button>
   {#if ontogglesource}

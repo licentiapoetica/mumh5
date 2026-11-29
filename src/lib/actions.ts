@@ -115,7 +115,7 @@ export function userMenu(u: User): MenuItem[] {
   const items: MenuItem[] = [
     { header: true, label: store.displayName(u) },
     isSelf
-      ? { label: t('userBar.editProfile'), action: () => { ui.profile = null; ui.profileEdit = true; } }
+      ? { label: t('profile.edit'), action: () => { ui.profile = null; ui.profileEdit = true; } }
       : { label: t('menu.viewProfile'), action: () => openProfile(u.session, menu.last, menu.lastRow) },
     { label: session.selectedUsers.includes(u.session) ? t('menu.unselect') : t('menu.select'), disabled: session.movingUsers,
       action: () => session.toggleUser(u.session) }

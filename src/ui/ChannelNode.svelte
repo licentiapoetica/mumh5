@@ -308,7 +308,7 @@
             {#if session.sharing[u.session]}
               {@const kind = session.sharing[u.session]}
               {#if isSelf}
-                <span class="state sharing" title={kind === 'camera' ? t('profile.yourCamera') : t('profile.yourScreen')}><Icon name={kind} size={14} /></span>
+                <span class="state sharing" title={kind === 'camera' ? t('share.yourCamera') : t('share.yourScreen')}><Icon name={kind} size={14} /></span>
               {:else if kind === 'screen' && !share.screenSupported(sessions.active)}
                 <span class="state sharing" title={t('tree.sharingOff')}><Icon name={kind} size={14} /></span>
               {:else}

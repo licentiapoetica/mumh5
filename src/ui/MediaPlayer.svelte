@@ -77,7 +77,7 @@
       </button>
       <input class="volume" type="range" min="0" max="1" step="0.01" value={volume} aria-label={t('media.volumeFor', { name })}
         oninput={e => setVolume(Number(e.currentTarget.value))} onchange={() => store.saveSettings()} />
-      {#if kind === 'video'}<button class="control" onclick={fullscreen} aria-label={t('media.fullscreenNamed', { name })} title={t('common.fullScreen')}><Icon name="expand" size={16} /></button>{/if}
+      {#if kind === 'video'}<button class="control" onclick={fullscreen} aria-label={t('media.fullscreenNamed', { name })} title={t('media.fullscreen')}><Icon name="expand" size={16} /></button>{/if}
     </div>
     {#if error}<p role="status">{error}</p>{/if}
   </div>

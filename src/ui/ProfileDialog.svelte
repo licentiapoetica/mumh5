@@ -117,7 +117,7 @@
   }
 </script>
 
-<Modal title={t('userBar.editProfile')} onclose={tryClose} width={620}>
+<Modal title={t('profile.edit')} onclose={tryClose} width={620}>
   {#if self}
     <div class="who">
       <Avatar name={store.displayName(self)} size={72} speaking={voice.transmitting} src={session.avatar(self.session)} keep />

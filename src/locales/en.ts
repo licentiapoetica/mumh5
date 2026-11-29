@@ -2099,7 +2099,21 @@ export const en = {
   // android
   'android.leave': 'Leave',
   // fix
-  'sounds.teamSpeak': 'TeamSpeak 3 folders with {file} are also supported.'
+  'sounds.teamSpeak': 'TeamSpeak 3 folders with {file} are also supported.',
+  // english
+  'profile.edit': 'Edit profile',
+  'panel.flag.serverMuted': 'server muted',
+  'panel.flag.muted': 'muted',
+  'panel.flag.serverDeafened': 'server deafened',
+  'panel.flag.deafened': 'deafened',
+  'panel.flag.priority': 'priority speaker',
+  'panel.flag.recording': 'recording',
+  'share.yourCamera': 'You are sharing your camera',
+  'share.yourScreen': 'You are sharing your screen',
+  'editor.link': 'Link',
+  'public.unknownCountry': 'Unknown',
+  'media.fullscreen': 'Fullscreen',
+  'transfer.check': 'Check'
 };
 
 export type Key = keyof typeof en;

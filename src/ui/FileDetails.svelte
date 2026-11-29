@@ -70,7 +70,7 @@
     {:else}
       <dt>{t('transfer.pieces')}</dt><dd>{t('transfer.piecesEach', { n: count, size: formatBytes(meta.c) })}</dd>
     {/if}
-    <dt>{t('channel.check')}</dt><dd title={t('transfer.hashHint')}>{meta.h.slice(0, 16)}...{transfer?.state === 'ready' && downloading ? `, ${t('transfer.matched')}` : downloading ? `, ${t('transfer.checkedLater')}` : ''}</dd>
+    <dt>{t('transfer.check')}</dt><dd title={t('transfer.hashHint')}>{meta.h.slice(0, 16)}...{transfer?.state === 'ready' && downloading ? `, ${t('transfer.matched')}` : downloading ? `, ${t('transfer.checkedLater')}` : ''}</dd>
     {#if serverRtt != null}<dt>{t('transfer.rtt')}</dt><dd>{serverRtt} ms</dd>{/if}
     <dt>{t('transfer.linksHere')}</dt><dd>{SETTING[store.settings.fileLink] ?? SETTING.off}</dd>
     {#if store.settings.fileLink !== 'off'}<dt>{t('transfer.mumpeer')}</dt><dd>{statusText(session.mumpeer.fileStatus)}</dd>{/if}

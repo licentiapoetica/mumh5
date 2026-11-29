@@ -2101,5 +2101,19 @@ export const de: Partial<Record<Key, string>> = {
   // android
   'android.leave': 'Verlassen',
   // fix
-  'sounds.teamSpeak': 'TeamSpeak-3-Ordner mit {file} werden ebenfalls unterstützt.'
+  'sounds.teamSpeak': 'TeamSpeak-3-Ordner mit {file} werden ebenfalls unterstützt.',
+  // english
+  'profile.edit': 'Profil bearbeiten',
+  'panel.flag.serverMuted': 'vom Server stummgeschaltet',
+  'panel.flag.muted': 'stumm',
+  'panel.flag.serverDeafened': 'vom Server taubgeschaltet',
+  'panel.flag.deafened': 'taubgeschaltet',
+  'panel.flag.priority': 'Vorrangsprecher',
+  'panel.flag.recording': 'nimmt auf',
+  'share.yourCamera': 'Du teilst deine Kamera',
+  'share.yourScreen': 'Du teilst deinen Bildschirm',
+  'editor.link': 'Link',
+  'public.unknownCountry': 'Unbekannt',
+  'media.fullscreen': 'Vollbild',
+  'transfer.check': 'Prüfsumme'
 };

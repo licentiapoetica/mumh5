@@ -32,7 +32,7 @@
   const tool = (item: ToolbarItem) => TOOLS.find(t => t.id === item);
   const TOOL_NAMES: Record<ToolId, () => string> = {
     info: () => t('userBar.serverInfo'), mic: () => t('userBar.mute'), deafen: () => t('userBar.deafen'), camera: () => t('common.camera'),
-    screen: () => t('toolbar.screen'), profile: () => t('userBar.editProfile'), settings: () => t('userBar.configure'),
+    screen: () => t('toolbar.screen'), profile: () => t('profile.edit'), settings: () => t('userBar.configure'),
     tree: () => t('toolbar.tree'), you: () => t('toolbar.you')
   };
   const label = (item: ToolbarItem) => item === 'sep' ? t('toolbar.spacer') : TOOL_NAMES[item]();
