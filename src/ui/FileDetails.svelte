@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { currentLanguage, t, tn } from '../lib/i18n.svelte.ts';
   import { onDestroy, onMount } from 'svelte';
   import { files, type Transfer } from '../lib/files.svelte.ts';
   import { session } from '../lib/session.svelte.ts';
@@ -9,7 +10,7 @@
 
   // The details of a file transfer: pieces, speed and time, and everyone it comes from or goes to,
   // with the route and, for a WebRTC link, its path. Read from files.svelte.ts once a second.
-  let { meta, t }: { meta: FileMeta; t: Transfer | undefined } = $props();
+  let { meta, transfer }: { meta: FileMeta; transfer: Transfer | undefined } = $props();
 
   let now = $state(Date.now());
   let serverRtt = $state<number | null>(null);
@@ -25,49 +26,53 @@
 
   const secs = (ms: number) => ms < 60000 ? `${(ms / 1000).toFixed(1)} s` : `${Math.floor(ms / 60000)} min ${Math.round((ms % 60000) / 1000)} s`;
   const rate = (r: number) => `${formatBytes(Math.round(r))}/s`;
-  const ROUTE: Record<PeerStat['route'], string> = { server: 'Mumble server', direct: 'direct', relay: 'TURN relay', mumpeer: 'mumpeer' };
+  const ROUTE: Record<PeerStat['route'], string> = $derived({ server: t('transfer.route.server'), direct: t('stats.direct'), relay: t('transfer.route.relay'), mumpeer: 'mumpeer' });
   const stateOf = (p: PeerStat) => ({
-    waiting: 'waiting', connecting: 'connecting', active: p.dir === 'from' ? 'sending to you' : 'receiving',
-    done: p.dir === 'from' ? 'done' : 'has it', gone: p.dir === 'from' ? 'stopped' : 'left'
+    waiting: t('transfer.waiting'), connecting: t('transfer.connecting'), active: p.dir === 'from' ? t('transfer.sendingYou') : t('transfer.receiving'),
+    done: p.dir === 'from' ? t('transfer.done') : t('transfer.hasIt'), gone: p.dir === 'from' ? t('transfer.stopped') : t('transfer.left')
   })[p.state];
   // "35 direct, 1 Mumble server" when more than one route carried pieces
   const mix = (p: PeerStat) => {
     const parts = (Object.entries(p.via) as [PeerStat['route'], number][]).filter(([, n]) => n > 0);
     return parts.length > 1 ? ` (${parts.map(([r, n]) => `${n} ${ROUTE[r]}`).join(', ')})` : '';
   };
-  const LINK: Record<PeerStat['route'], string> = { server: 'Server', direct: 'Direct', relay: 'Relayed', mumpeer: 'Mumpeer' };
-  // A link apart from the route: "Mumpeer link up", "Mumpeer link failed: ...", "No mumpeer link: ..."
+  const LINK: Record<PeerStat['route'], string> = $derived({ server: t('access.group.server'), direct: t('transfer.linkDirect'), relay: t('transfer.linkRelayed'), mumpeer: 'Mumpeer' });
   const linkLine = (p: PeerStat) => {
     const l = p.link;
     if (!l) return '';
-    const r = LINK[l.route];
+    const r = { route: LINK[l.route] };
     const why = l.reason ? `: ${l.reason}` : '';
-    return { ask: `${r} link: waiting for you to allow it`, connecting: `${r} link: connecting`, open: `${r} link ${p.state === 'done' ? 'used' : 'up'}`, closed: `${r} link closed${why}`,
-      failed: `${r} link failed${why}`, declined: `${r} link declined${why}`, none: `No ${r.toLowerCase()} link${why}` }[l.state];
+    if (l.state === 'ask') return t('transfer.link.ask', r);
+    if (l.state === 'connecting') return t('transfer.link.connecting', r);
+    if (l.state === 'open') return p.state === 'done' ? t('transfer.link.used', r) : t('transfer.link.up', r);
+    if (l.state === 'closed') return t('transfer.link.closed', r) + why;
+    if (l.state === 'failed') return t('transfer.link.failed', r) + why;
+    if (l.state === 'declined') return t('transfer.link.declined', r) + why;
+    return t('transfer.link.none', { route: currentLanguage() === 'en' ? r.route.toLowerCase() : r.route }) + why;
   };
-  const SETTING = { off: 'off', relay: 'mumpeer only', direct: 'direct, or through a relay' } as const;
+  const SETTING = $derived({ off: t('transfer.setting.off'), relay: t('transfer.setting.relay'), direct: t('transfer.setting.direct') });
   const nameOf = (id: number) => { const u = session.user(id); return u ? store.displayName(u) : `#${id}`; };
 
-  const downloading = $derived(!!t?.started);
-  const count = $derived(t?.count || pieceCount(meta));
-  const elapsed = $derived(t?.started ? (t.ended || now) - t.started : 0);
-  const from = $derived((t?.peers ?? []).filter(p => p.dir === 'from'));
-  const to = $derived((t?.peers ?? []).filter(p => p.dir === 'to'));
+  const downloading = $derived(!!transfer?.started);
+  const count = $derived(transfer?.count || pieceCount(meta));
+  const elapsed = $derived(transfer?.started ? (transfer.ended || now) - transfer.started : 0);
+  const from = $derived((transfer?.peers ?? []).filter(p => p.dir === 'from'));
+  const to = $derived((transfer?.peers ?? []).filter(p => p.dir === 'to'));
 </script>
 
-<div class="details" role="region" aria-label="Transfer details">
+<div class="details" role="region" aria-label={t('file.details')}>
   <dl>
     {#if downloading}
-      <dt>Pieces</dt><dd>{t!.state === 'ready' ? count : t!.pieces} of {count}, {formatBytes(meta.c)} each</dd>
-      <dt>Speed</dt><dd>{t!.state === 'loading' ? `${rate(t!.rate)} now, ` : ''}{elapsed > 0 ? `${rate((t!.state === 'ready' ? meta.s : t!.got) / (elapsed / 1000))} on average` : '...'}</dd>
-      <dt>Time</dt><dd>{secs(elapsed)}{t!.state === 'loading' && t!.rate > 0 ? `, about ${secs(((meta.s - t!.got) / t!.rate) * 1000)} left` : ''}</dd>
+      <dt>{t('transfer.pieces')}</dt><dd>{t('transfer.piecesOf', { n: transfer!.state === 'ready' ? count : transfer!.pieces, total: count, size: formatBytes(meta.c) })}</dd>
+      <dt>{t('transfer.speed')}</dt><dd>{transfer!.state === 'loading' ? `${t('transfer.now', { rate: rate(transfer!.rate) })}, ` : ''}{elapsed > 0 ? t('transfer.average', { rate: rate((transfer!.state === 'ready' ? meta.s : transfer!.got) / (elapsed / 1000)) }) : '...'}</dd>
+      <dt>{t('stats.time')}</dt><dd>{secs(elapsed)}{transfer!.state === 'loading' && transfer!.rate > 0 ? `, ${t('transfer.remaining', { time: secs(((meta.s - transfer!.got) / transfer!.rate) * 1000) })}` : ''}</dd>
     {:else}
-      <dt>Pieces</dt><dd>{count}, {formatBytes(meta.c)} each</dd>
+      <dt>{t('transfer.pieces')}</dt><dd>{t('transfer.piecesEach', { n: count, size: formatBytes(meta.c) })}</dd>
     {/if}
-    <dt>Check</dt><dd title="SHA-256 over the SHA-256 of every piece, from the announcement">{meta.h.slice(0, 16)}...{t?.state === 'ready' && downloading ? ', matched' : downloading ? ', checked when complete' : ''}</dd>
-    {#if serverRtt != null}<dt>Server round trip</dt><dd>{serverRtt} ms</dd>{/if}
-    <dt>Links here</dt><dd>{SETTING[store.settings.fileLink] ?? 'off'}</dd>
-    {#if store.settings.fileLink !== 'off'}<dt>Mumpeer for files</dt><dd>{session.mumpeer.fileStatus}</dd>{/if}
+    <dt>{t('channel.check')}</dt><dd title={t('transfer.hashHint')}>{meta.h.slice(0, 16)}...{transfer?.state === 'ready' && downloading ? `, ${t('transfer.matched')}` : downloading ? `, ${t('transfer.checkedLater')}` : ''}</dd>
+    {#if serverRtt != null}<dt>{t('transfer.rtt')}</dt><dd>{serverRtt} ms</dd>{/if}
+    <dt>{t('transfer.linksHere')}</dt><dd>{SETTING[store.settings.fileLink] ?? SETTING.off}</dd>
+    {#if store.settings.fileLink !== 'off'}<dt>{t('transfer.mumpeer')}</dt><dd>{session.mumpeer.fileStatus}</dd>{/if}
   </dl>
 
   {#snippet people(title: string, list: PeerStat[])}
@@ -78,16 +83,16 @@
           <span class="who">{nameOf(p.session)}</span>
           <span class="what">{ROUTE[p.route]}, {stateOf(p)}</span>
           <!-- What we got from someone counts each piece once; what we sent can include pieces sent again -->
-          <span class="num">{p.dir === 'from' ? `${formatBytes(p.bytes)} (${Math.min(100, Math.round((p.bytes / meta.s) * 100))}%)` : `${formatBytes(p.bytes)} sent`}, {p.pieces} {p.pieces === 1 ? 'piece' : 'pieces'}{mix(p)}{p.rate > 0 ? `, ${rate(p.rate)}` : ''}</span>
+          <span class="num">{p.dir === 'from' ? `${formatBytes(p.bytes)} (${Math.min(100, Math.round((p.bytes / meta.s) * 100))}%)` : t('transfer.sent', { size: formatBytes(p.bytes) })}, {tn('transfer.pieceCount', p.pieces)}{mix(p)}{p.rate > 0 ? `, ${rate(p.rate)}` : ''}</span>
           {#if p.link}<span class="link" class:bad={p.link.state === 'failed' || p.link.state === 'declined' || p.link.state === 'none'}>{linkLine(p)}</span>{/if}
           {#if p.path}<span class="path">{p.path}</span>{/if}
         </li>
       {/each}
     </ul>
   {/snippet}
-  {#if from.length}{@render people('From', from)}{/if}
-  {#if to.length}{@render people('To', to)}{/if}
-  {#if !from.length && !to.length}<p>Nobody has asked for it yet.</p>{/if}
+  {#if from.length}{@render people(t('transfer.from'), from)}{/if}
+  {#if to.length}{@render people(t('transfer.to'), to)}{/if}
+  {#if !from.length && !to.length}<p>{t('transfer.nobody')}</p>{/if}
 </div>
 
 <style>
