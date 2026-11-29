@@ -45,8 +45,8 @@ export const en = {
   'settings.tab.files': 'Chat and files',
   'settings.tab.identities': 'Identities',
   'settings.tab.about': 'About',
-  'settings.shareRouteHelp': 'When both clients use Automatic, the app prefers a relay announced on the Mumble server’s own host. If the relay fails, the app tries the usual connection. The relay operator can see your IP address. Changing this setting ends active screen shares.',
-  'settings.shareRouteHelpWeb': 'When both clients use Automatic, the app prefers a relay announced on the Mumble server’s own host. If the relay fails, the app tries the usual connection. The site you are on keeps the link to the relay for you, so the relay sees that site’s address, not yours, and the site sees the traffic between you and the relay. Changing this setting ends active screen shares.',
+  'settings.shareRouteHelp': 'When both clients use Automatic, the app prefers a relay announced on the Mumble server’s own host. If the relay fails, the app tries the usual connection. The relay operator can see your IP address. Cameras never use mumpeer: under Mumpeer only they use only the relay below, under Direct only no relay of yours. Changing this setting ends active screen shares, and cameras when their route changes.',
+  'settings.shareRouteHelpWeb': 'When both clients use Automatic, the app prefers a relay announced on the Mumble server’s own host. If the relay fails, the app tries the usual connection. The site you are on keeps the link to the relay for you, so the relay sees that site’s address, not yours, and the site sees the traffic between you and the relay. Cameras never use mumpeer: under Mumpeer only they use only the relay below, under Direct only no relay of yours. Changing this setting ends active screen shares, and cameras when their route changes.',
   'settings.language': 'Language',
   'settings.languageAuto': 'Automatic',
   'settings.languageHelp': 'Follows your browser or system language. Text not translated yet stays in English.',
@@ -83,6 +83,12 @@ export const en = {
   'userBar.configure': 'Configure',
   'userBar.collapseAll': 'Collapse all channels',
   'userBar.expandAll': 'Expand all channels',
+  'user.mutedForMe': 'Muted for me',
+  'user.muted': 'Muted',
+  'user.mutedByServer': 'Muted by server',
+  'user.suppressed': 'Suppressed',
+  'user.deafened': 'Deafened',
+  'user.deafenedByServer': 'Deafened by server',
   'player.loop': 'Loop'
 };
 

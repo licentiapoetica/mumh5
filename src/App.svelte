@@ -32,7 +32,7 @@
   import { identities } from './lib/identities.svelte.ts';
   import { session, sessions } from './lib/session.svelte.ts';
   import { ui } from './lib/ui.svelte.ts';
-  import { desktop } from './lib/native.ts';
+  import { desktop, mumpeerSupported } from './lib/native.ts';
   import { store, type SavedServer } from './lib/settings.svelte.ts';
   import { applyThemeStyle } from './lib/custom-themes.ts';
   import { studio } from './lib/theme-studio.svelte.ts';
@@ -50,7 +50,8 @@
   let lastShareRoute = store.settings.screenShareRoute;
   $effect(() => {
     const route = store.settings.screenShareRoute;
-    if (!desktop || route === lastShareRoute) return;
+    // The browser build has mumpeer too when its proxy offers it
+    if (!mumpeerSupported() || route === lastShareRoute) return;
     lastShareRoute = route;
     untrack(() => {
       share.screenPolicyChanged();

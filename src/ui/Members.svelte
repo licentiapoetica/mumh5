@@ -5,7 +5,7 @@
   import RoleBadges from './RoleBadges.svelte';
   import { session } from '../lib/session.svelte.ts';
   import { menu } from '../lib/menu.svelte.ts';
-  import { userMenu, openProfile } from '../lib/actions.ts';
+  import { userMenu, openProfile, voiceMark } from '../lib/actions.ts';
   import { voice } from '../lib/audio/voice.svelte.ts';
   import { store } from '../lib/settings.svelte.ts';
   import { selectUser, SELECT_HINT } from '../lib/user-selection.svelte.ts';
@@ -24,6 +24,7 @@
       <ul>
         {#each users as u (u.session)}
           {@const isSelf = u.session === session.self?.session}
+          {@const mark = voiceMark(u)}
           <li>
             <button data-menu-row use:selectUser={{ id: u.session }} draggable="true" aria-pressed={session.selectedUsers.includes(u.session)}
               onclick={e => openProfile(u.session, e.currentTarget)} title={isSelf ? `You. ${SELECT_HINT}` : `${store.displayName(u)}. Double-click to message, ${SELECT_HINT.toLowerCase()}`}
@@ -36,7 +37,7 @@
                 <span class="sub">{session.roleLabel(u)}{title !== 'In channel' ? ` in ${session.channel(u.channelId)?.name || 'Root'}` : ''}</span>
               </span>
               <RoleBadges user={u} />
-              {#if u.selfDeaf || u.deaf}<Icon name="headphones-off" size={14} />{:else if u.selfMute || u.mute}<Icon name="mic-off" size={14} />{/if}
+              {#if mark}<span class="state" title={mark.title}><Icon name={mark.icon} size={14} /></span>{/if}
             </button>
           </li>
         {/each}
@@ -54,6 +55,7 @@
   ul { list-style: none; margin: 0; padding: 0; }
   button { display: flex; align-items: center; gap: 10px; width: 100%; padding: 5px 8px; text-align: left; color: var(--text-dim); transition: background 100ms var(--ease), color 100ms var(--ease); }
   button:hover { background: var(--bg-hover); color: var(--text); }
+  .state { flex: none; display: inline-flex; }
   .who { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.2; }
   .name { color: var(--text); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .sub { font-size: 12px; color: var(--text-faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

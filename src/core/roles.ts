@@ -154,6 +154,17 @@ export function setMember(acl: ChannelAcl, group: string, userId: number, on: bo
   };
 }
 
+// The server does this itself when a registration is removed; an ACL read earlier has to follow,
+// or saving it would hand the roles to whoever gets the id next
+export function forgetUser(acl: ChannelAcl, userId: number): ChannelAcl {
+  const without = (ids: number[]) => ids.filter(id => id !== userId);
+  return {
+    ...acl,
+    groups: acl.groups.map(g => ({ ...g, add: without(g.add), remove: without(g.remove), inheritedMembers: without(g.inheritedMembers) })),
+    acls: acl.acls.filter(r => r.userId !== userId)
+  };
+}
+
 // Later rules win, so the highest role's rules go last. Rules that belong to no role keep their
 // place: only the slots role rules already occupy are refilled.
 export function orderRoleRules(acl: ChannelAcl, topFirst: RoleInfo[]): ChannelAcl {

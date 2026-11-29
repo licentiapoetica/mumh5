@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { decodeBot, decodePair, encodePair, requestPair, sameRelayHost } from '../src/core/mumpeer-signal.ts';
+import { decodeBot, decodePair, encodePair, pairUses, requestPair, sameRelayHost } from '../src/core/mumpeer-signal.ts';
 import { SHARE, decodeShareFlow, decodeWatchRequest, encodeShare, ShareAssembler } from '../src/core/share-signal.ts';
 
 const encoder = new TextEncoder();
@@ -78,4 +78,13 @@ test('relay preference and regular retry are optional on the wire', () => {
   const relay = { t: 'relay', id: rid };
   assert.deepEqual(decodeShareFlow(JSON.stringify({ v: 1, ...relay })), relay);
   assert.deepEqual(decodeShareFlow(JSON.stringify({ v: 1, ...relay, retryStandard: true })), { ...relay, retryStandard: true });
+});
+
+test('screen sharing asks for a pair only on a route that names mumpeer, whatever files do', () => {
+  for (const route of ['standard', 'direct-only', 'off']) {
+    assert.deepEqual(pairUses(route, 'relay'), { scr: false, file: true }, route);
+    assert.deepEqual(pairUses(route, 'off'), { scr: false, file: false }, route);
+  }
+  for (const route of ['automatic', 'fallback', 'relay-only']) assert.deepEqual(pairUses(route, 'off'), { scr: true, file: false }, route);
+  assert.deepEqual(pairUses('automatic', 'direct'), { scr: true, file: true });
 });

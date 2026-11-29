@@ -597,6 +597,51 @@ try {
   console.log(`ok: cameras of several people at once, in the tiles, through the relay (${camStats.match(/Picture \| [^|]+/)?.[0]})`);
   void liveCams;
 
+  // Mumpeer only hides the address from the other person, also for cameras: they have no mumpeer
+  // route, so both sides offer nothing but the relay, and without one there is no camera
+  const shareRoute = async (p: Page, route: string, relayAddress?: string) => {
+    await p.getByTitle('Settings').click();
+    await p.getByRole('tab', { name: 'Screen sharing' }).click();
+    await p.getByLabel('Screen sharing connection').selectOption(route);
+    if (relayAddress != null) {
+      await p.getByLabel('Relay').fill(relayAddress);
+      await p.getByLabel('Relay').blur();
+    }
+    await p.getByRole('button', { name: 'Done', exact: true }).click();
+  };
+  for (const p of [alice.page, bob.page]) {
+    await p.evaluate(() => {
+      const Real = window.RTCPeerConnection;
+      const made = (window as any).__camPcs = [] as RTCPeerConnection[];
+      window.RTCPeerConnection = class extends Real {
+        constructor(c?: RTCConfiguration) { super(c); made.push(this); }
+      } as typeof RTCPeerConnection;
+    });
+    await shareRoute(p, 'relay-only');
+  }
+  await alice.page.locator('.me').getByRole('button', { name: 'Turn on your camera' }).click();
+  await camsShown(bob.page, 1);
+  for (const p of [alice.page, bob.page]) {
+    const pcs = await p.evaluate(() => ((window as any).__camPcs as RTCPeerConnection[]).filter(pc => pc.connectionState !== 'closed')
+      .map(pc => ({ policy: pc.getConfiguration().iceTransportPolicy, sdp: pc.localDescription?.sdp ?? '' })));
+    assert.equal(pcs.length, 1, 'one camera connection');
+    assert.equal(pcs[0].policy, 'relay');
+    assert.match(pcs[0].sdp, / typ relay /, 'offers the relay');
+    assert.doesNotMatch(pcs[0].sdp, / typ (host|srflx|prflx) /, 'offers no address of its own');
+    // A relayed candidate may name the address it was reached from; only the empty one is allowed
+    assert.doesNotMatch(pcs[0].sdp, / raddr (?!0\.0\.0\.0 |:: )/, 'no related address either');
+  }
+  await alice.page.locator('.me').getByRole('button', { name: 'Turn off your camera' }).click();
+  await cam.waitFor({ state: 'detached' });
+  await shareRoute(alice.page, 'relay-only', '');
+  await alice.page.locator('.me').getByRole('button', { name: 'Turn on your camera' }).click();
+  await alice.page.getByRole('alert').getByText('Mumpeer only needs a relay for cameras').waitFor();
+  assert.equal(await alice.page.locator('.me').getByRole('button', { name: 'Turn on your camera' }).count(), 1, 'the camera stayed off');
+  await alice.page.getByRole('alert').getByRole('button', { name: 'Dismiss' }).click();
+  await shareRoute(alice.page, 'automatic', `http://127.0.0.1:${relayPort}`);
+  await shareRoute(bob.page, 'automatic');
+  console.log('ok: under Mumpeer only, cameras use nothing but the relay, and none without one');
+
   // Files directly between two people who both turned it on, much faster than through the server
   for (const p of [alice.page, bob.page]) {
     await p.getByTitle('Settings').click();

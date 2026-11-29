@@ -10,7 +10,7 @@ import { requestId } from '../core/mumpeer-signal.ts';
 import type { RelayLease } from './mumpeer.svelte.ts';
 import type { User } from '../core/client.ts';
 import type { Session } from './session.svelte.ts';
-import { desktop, mumpeerSupported } from './native.ts';
+import { desktop, isWeb, mumpeerSupported } from './native.ts';
 import { gathered, iceServers } from './ice.ts';
 import { store, type ScreenShareRoute } from './settings.svelte.ts';
 import { ui } from './ui.svelte.ts';
@@ -78,6 +78,15 @@ interface WatchAttempt {
 }
 
 const screenRoute = (): ScreenShareRoute => mumpeerSupported() ? store.settings.screenShareRoute : 'standard';
+// Cameras have no mumpeer route but keep the privacy part of the choice: under Mumpeer only they
+// use nothing but the configured relay, so neither side learns the other's address, and under
+// Direct only no relay of ours (a camera cannot ask the other side for the same). Off is about screens.
+type CameraRoute = 'standard' | 'direct' | 'relay';
+const cameraRoute = (): CameraRoute => {
+  const route = screenRoute();
+  return route === 'relay-only' ? 'relay' : route === 'direct-only' ? 'direct' : 'standard';
+};
+const NO_CAMERA_RELAY = 'Mumpeer only needs a relay for cameras, and none is available. Check the relay in Settings, Screen sharing.';
 const DIRECT_TIMEOUT = 20000;
 const RELAY_TIMEOUT = 25000;
 
@@ -118,6 +127,8 @@ class ScreenShare {
   private live = new Set<number>();
   // When we entered the channel: streams already running there are not announced with a sound
   private enteredAt = new WeakMap<Session, number>();
+  // The route each camera connection was made on
+  private camRoutes = new WeakMap<RTCPeerConnection, CameraRoute>();
 
   get cameraOn(): boolean { return !!this.stream && this.kind === 'camera'; }
   get screenOn(): boolean { return !!this.stream && this.kind === 'screen'; }
@@ -137,13 +148,22 @@ class ScreenShare {
 
   // For testing the relay: localStorage mumh5.iceDebug = "relay" uses only relayed routes,
   // "relay-tcp" only the relay reached over TCP (what a browser without direct UDP is left with)
-  private async rtcConfig(route: ShareRoute): Promise<RTCConfiguration> {
+  // relayOnly: a camera under Mumpeer only, which fails rather than use anything but a relay
+  private async rtcConfig(route: ShareRoute, relayOnly = false): Promise<RTCConfiguration> {
     const iceServers = await this.iceServers(route === 'direct');
     let debug = '';
     try { debug = localStorage.getItem('mumh5.iceDebug') ?? ''; } catch { /* storage unavailable */ }
-    if (route === 'direct' || !debug.startsWith('relay')) return { iceServers };
+    if (route === 'direct' || (!relayOnly && !debug.startsWith('relay'))) return { iceServers };
     const tcpOnly = (urls: string | string[]) => [urls].flat().filter(u => !u.startsWith('turn') || u.includes('transport=tcp'));
-    return { iceTransportPolicy: 'relay', iceServers: debug === 'relay-tcp' ? iceServers.map(s => ({ ...s, urls: tcpOnly(s.urls) })) : iceServers };
+    // Only the relay itself: no STUN server learns the address either
+    const relays = relayOnly ? iceServers.filter(s => [s.urls].flat().some(u => /^turns?:/.test(u))) : iceServers;
+    if (relayOnly && !relays.length) throw new Error(NO_CAMERA_RELAY);
+    return { iceTransportPolicy: 'relay', iceServers: debug === 'relay-tcp' ? relays.map(s => ({ ...s, urls: tcpOnly(s.urls) })) : relays };
+  }
+
+  // Known without asking the relay: the desktop app has none unless one is set
+  private cameraRelayMissing(): boolean {
+    return cameraRoute() === 'relay' && !isWeb && !store.settings.relayServer.trim();
   }
 
   private others(s: Session): number[] {
@@ -162,7 +182,8 @@ class ScreenShare {
     if (!client || !to.length) return;
     const packets = await encodeShare(type, text);
     if (s.client !== client) return;
-    for (const packet of packets) client.sendPluginData(to, SHARE_DATA_ID, packet);
+    // Someone is waiting for these to connect
+    for (const packet of packets) client.sendPluginData(to, SHARE_DATA_ID, packet, true);
   }
 
   private flow(s: Session, peer: number, msg: ShareFlow): Promise<void> {
@@ -192,20 +213,41 @@ class ScreenShare {
     this.dialog = s;
   }
 
+  // The connection setting changed: screens end, and cameras connected on another route
   screenPolicyChanged(): void {
     this.dialog = null;
     if (this.screenOn) this.stop();
-    for (const watch of this.watches) if (watch.kind === 'screen') this.unwatch(watch.session);
+    const route = cameraRoute();
+    const stale = (pc: RTCPeerConnection | undefined) => !!pc && (this.camRoutes.get(pc) ?? route) !== route;
+    if (this.cameraOn && [...this.peers.values()].some(stale)) this.stop();
+    const again = new Set<Session>();
+    for (const watch of this.watches) {
+      // A camera that failed (no relay, say) gets another try on the new route
+      if (watch.kind === 'camera' && watch.state !== 'failed' && !stale(this.watchPcs.get(watch.session))) continue;
+      if (watch.kind === 'camera') again.add(watch.host);
+      this.unwatch(watch.session);
+    }
+    // Cameras come back by themselves on the new route
+    for (const s of again) for (const id of Object.keys(s.sharing)) if (Number(id) !== s.client?.session) this.autoWatch(s, Number(id));
   }
 
   // The camera button: on with the choices from Settings, Video, without a dialog
   async toggleCamera(s: Session): Promise<void> {
     if (this.cameraOn) return this.stop();
-    if (this.stream || this.dialog || this.opening || !this.supported(s) || !(await this.confirmDirectShare())) return;
+    const route = cameraRoute();
+    if (this.stream || this.dialog || this.opening || !this.supported(s) || (route !== 'relay' && !(await this.confirmDirectShare()))) return;
     // Something else may have started while the note was open
-    if (this.stream || this.dialog || this.opening) return;
+    if (this.stream || this.dialog || this.opening || cameraRoute() !== route) return;
     this.opening = true;
     this.error = '';
+    try {
+      // Without a relay nobody could watch; say so before the camera turns on
+      if (route === 'relay') await this.rtcConfig('standard', true);
+    } catch (e) {
+      this.error = (e as Error).message;
+      this.opening = false;
+      return;
+    }
     try {
       this.go(s, await openCamera(), false, 'camera');
     } catch (e) {
@@ -460,14 +502,16 @@ class ScreenShare {
     else { delete this.hidden[key]; this.watch(s, session); }
   }
   private autoWatch(s: Session, session: number): void {
-    if (this.cams && store.settings.shareNoticeSeen && s.sharing[session] === 'camera' && !this.isHidden(s, session)) this.watch(s, session);
+    // Under Mumpeer only there is no note about addresses, but there has to be a relay
+    const ready = cameraRoute() === 'relay' ? !this.cameraRelayMissing() : store.settings.shareNoticeSeen;
+    if (this.cams && ready && s.sharing[session] === 'camera' && !this.isHidden(s, session)) this.watch(s, session);
   }
 
   async watch(s: Session, session: number): Promise<void> {
     const kind = s.sharing[session];
-    const policy = kind === 'screen' ? screenRoute() : 'standard';
-    if (policy === 'off' || !this.supported(s) || !kind || this.watchOf(session) || (policy !== 'relay-only' && !(await this.confirmDirectShare()))) return;
-    if (kind === 'screen' && screenRoute() !== policy) return;
+    const policy = screenRoute();
+    if ((kind === 'screen' && policy === 'off') || !this.supported(s) || !kind || this.watchOf(session) || (policy !== 'relay-only' && !(await this.confirmDirectShare()))) return;
+    if (screenRoute() !== policy) return;
     // Streams from another server, and another screen, make way
     for (const w of this.watches) if (w.host !== s || (kind === 'screen' && w.kind === 'screen')) this.unwatch(w.session);
     if (kind === 'camera' && this.watches.filter(w => w.kind === 'camera').length >= MAX_CAMERAS) return;
@@ -487,6 +531,16 @@ class ScreenShare {
       this.watchAttempts.set(session, { session: s, sharer: session, request });
       this.send(s, [session], SHARE.watch, JSON.stringify({ v: 1, ...request }));
     } else {
+      if (cameraRoute() === 'relay') {
+        try {
+          await this.rtcConfig('standard', true);
+        } catch (e) {
+          this.setWatchState(session, 'failed', undefined, { error: (e as Error).message });
+          return;
+        }
+        // Closed or replaced while the relay was asked
+        if (this.watchOf(session)?.host !== s || this.watchOf(session)?.state !== 'connecting') return;
+      }
       this.send(s, [session], SHARE.watch);
     }
     this.timeWatch(session);
@@ -568,7 +622,7 @@ class ScreenShare {
   // All cameras on or off, remembered
   async setCams(s: Session, on: boolean): Promise<void> {
     // Also a setting while not connected, where there is nobody to connect to yet
-    if (on && !store.settings.autoCameras && this.supported(s) && !(await this.confirmDirectShare())) return;
+    if (on && !store.settings.autoCameras && this.supported(s) && screenRoute() !== 'relay-only' && !(await this.confirmDirectShare())) return;
     store.settings.autoCameras = on;
     store.saveSettings();
     if (!on) {
@@ -610,7 +664,7 @@ class ScreenShare {
     if (this.offers.size >= MAX_VIEWERS) return;
     const matchingRelay = !!request?.relay && request.relay === s.mumpeer.capability(viewer);
     const only = policy === 'relay-only' || request?.only;
-    const direct = policy === 'direct-only' || request?.direct;
+    const direct = policy === 'direct-only' || request?.direct || (this.kind === 'camera' && cameraRoute() === 'direct');
     const prefer = policy === 'automatic' && request?.preferRelay && matchingRelay && !direct && !only;
     const attempt: OfferAttempt = { session: s, viewer, request, route: direct ? 'direct' : 'standard' };
     this.offers.set(viewer, attempt);
@@ -643,12 +697,14 @@ class ScreenShare {
     const { session: s, viewer, request, route } = a;
     if (!this.offerCurrent(a)) return;
     try {
-      const config = await (a.lease?.config ?? this.rtcConfig(route));
+      const camRoute = cameraRoute();
+      const config = await (a.lease?.config ?? this.rtcConfig(route, this.kind === 'camera' && camRoute === 'relay'));
       // Read after waiting: the source may have changed meanwhile
       const stream = this.stream;
       if (!stream || !this.offerCurrent(a) || a.route !== route) return;
       const pc = new RTCPeerConnection(config);
       this.peers.set(viewer, pc);
+      if (this.kind === 'camera') this.camRoutes.set(pc, camRoute);
       recordHistory(pc, true);
       this.viewers = this.peers.size;
       const current = () => this.offerCurrent(a) && this.peers.get(viewer) === pc;
@@ -686,12 +742,15 @@ class ScreenShare {
     };
     if (!mine()) return;
     try {
-      const config = await (attempt?.lease?.config ?? this.rtcConfig(route));
+      const camRoute = cameraRoute();
+      const config = await (attempt?.lease?.config ?? this.rtcConfig(route, this.watchOf(sharer)?.kind === 'camera' && camRoute === 'relay'));
       if (!mine()) return;
-      if (route === 'direct' && / typ relay(?: |\r|$)/m.test(sdp)) throw new Error('The other client offered a relay in direct-only mode.');
+      // A camera cannot ask the other side for direct only, so only our own side keeps to it
+      if (route === 'direct' && this.watchOf(sharer)?.kind !== 'camera' && / typ relay(?: |\r|$)/m.test(sdp)) throw new Error('The other client offered a relay in direct-only mode.');
       this.closeWatchConnection(sharer);
       const pc = new RTCPeerConnection(config);
       this.watchPcs.set(sharer, pc);
+      if (this.watchOf(sharer)?.kind === 'camera') this.camRoutes.set(pc, camRoute);
       recordHistory(pc, false);
       const current = () => mine() && this.watchPcs.get(sharer) === pc;
       pc.addEventListener('track', e => {
@@ -790,7 +849,8 @@ class ScreenShare {
     }
     if (attempt?.route) return;
     if (attempt) this.watchAttempts.delete(sender);
-    void this.answerTo(s, sender, sdp, attempt?.request.direct ? 'direct' : 'standard');
+    const direct = attempt?.request.direct || (this.watchOf(sender)?.kind === 'camera' && cameraRoute() === 'direct');
+    void this.answerTo(s, sender, sdp, direct ? 'direct' : 'standard');
   }
 
   // Raw WebRTC statistics for the overlay: of a stream we watch, or one per viewer of ours
@@ -831,7 +891,7 @@ class ScreenShare {
         const offer = this.offers.get(sender);
         const pc = this.peers.get(sender);
         if (offer?.session === s && !offer.request && msg.text && pc?.signalingState === 'have-local-offer') {
-          if (offer.route === 'direct' && / typ relay(?: |\r|$)/m.test(msg.text)) return this.failOffer(offer, 'The viewer offered a relay in direct-only mode.');
+          if (offer.route === 'direct' && this.kind !== 'camera' && / typ relay(?: |\r|$)/m.test(msg.text)) return this.failOffer(offer, 'The viewer offered a relay in direct-only mode.');
           void pc.setRemoteDescription({ type: 'answer', sdp: msg.text }).catch(() => {
             if (this.peers.get(sender) === pc) this.dropPeer(sender);
           });
@@ -864,10 +924,8 @@ class ScreenShare {
   // Someone else connected, moved or left
   userMoved(s: Session, user: User, gone = false): void {
     if (!s.client?.self || user.session === s.client.session) return;
-    if (!gone && this.inMyChannel(s, user.session)) {
-      if (this.host === s) this.send(s, [user.session], SHARE.on, this.kind);
-      return;
-    }
+    // Someone who came in asks who is sharing (entered), and the answer tells them about ours
+    if (!gone && this.inMyChannel(s, user.session)) return;
     // A sharer who left or disconnected: their stream is over for us
     if (s.sharing[user.session]) sounds.play('shareStopped');
     s.setSharing(user.session, false);

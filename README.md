@@ -70,7 +70,7 @@ Screenshots use scripted conversations and fresh test clients connected to a loc
 
 File transfers and text channels require Mumble 1.4 or newer; text channels also require HTML messages. Text channels are visible to all mumh5 users on the server, with no private text channels yet. Chat history is opt-in and stored locally; the Mumble server does not retain messages or shared files.
 
-System-wide push to talk, whisper/shout, positional audio, the in-game overlay, recording, and dedicated ban-list and registered-user editors are not implemented. See the [feature reference and roadmap](docs/features.md) for details.
+System-wide push to talk, whisper/shout, positional audio, the in-game overlay, recording, and dedicated ban-list and registered-user editors are not implemented (Roles and members can remove a registration, but not rename one). See the [feature reference and roadmap](docs/features.md) for details.
 
 ## Use it in a browser
 

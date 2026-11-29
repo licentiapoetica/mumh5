@@ -3,6 +3,7 @@ import { FrameReader, frame, type Codec, type MessageName } from './proto.ts';
 import type { Transport } from './transport.ts';
 import { LinkMeter } from './link-quality.ts';
 import { BulkPace } from './bulk-pace.ts';
+import { PluginPace } from './plugin-pace.ts';
 import { labelNames, parseDisplayName } from './display-name.ts';
 
 export const CLIENT_RELEASE = 'mumh5 0.2.0';
@@ -105,6 +106,8 @@ export interface Denial {
   session: number | null;
   name: string;
 }
+
+const NO_USER_ID = 0xffffffff;
 
 // ACL permission bits, as used in PermissionDenied.permission
 export const PERMISSIONS: Record<number, string> = {
@@ -232,6 +235,10 @@ export class MumbleClient extends Emitter<ClientEvents> {
   private lastLimited = 0;     // when the last rate-limited message was sent
   private queue: Uint8Array[] = [];
   private queueTimer: ReturnType<typeof setTimeout> | null = null;
+  // Plugin data waiting for Murmur's plugin limit (see PluginPace); urgent ones first
+  private plugins: { urgent: boolean; receivers: number[]; dataId: string; data: Uint8Array }[] = [];
+  private pluginTimer: ReturnType<typeof setTimeout> | null = null;
+  private pluginPace = new PluginPace();
   private bulkLast = 0;        // when the last bulk message was sent
   private pingWaiters: { at: number; resolve: () => void }[] = [];
   // The bulk message being written. Mumble frames cannot interleave, so whatever is sent
@@ -411,6 +418,7 @@ export class MumbleClient extends Emitter<ClientEvents> {
     for (const b of this.held.splice(0)) this.transport.send(b);
     if (this.probeDue) { this.probeDue = false; this.probe(); }
     this.drain();
+    this.drainPlugins();
   }
 
   // Resolves once the server has read everything sent before (a ping and its answer), so a
@@ -547,6 +555,13 @@ export class MumbleClient extends Emitter<ClientEvents> {
     this.send('UserList', {});
   }
 
+  // Deletes a registration: a UserList entry without a name (needs Register on root). Murmur also
+  // drops the id from every group and rule, and hands it to the next person who registers.
+  removeRegistration(id: number): void {
+    this.registeredNames.delete(id);
+    this.send('UserList', { users: [{ user_id: id }] });
+  }
+
   // Connection details of a user; the server decides how much we may see
   requestUserStats(session: number, statsOnly = false): void {
     this.send('UserStats', { session, stats_only: statsOnly });
@@ -561,14 +576,37 @@ export class MumbleClient extends Emitter<ClientEvents> {
     });
   }
 
-  sendPluginData(receivers: number[], dataId: string, data: Uint8Array): void {
-    if (this.session == null || !receivers.length) return;
-    this.send('PluginDataTransmission', {
-      senderSession: this.session,
-      receiverSessions: receivers,
-      data,
-      dataID: dataId
-    });
+  // Queued under the server's limit instead of being dropped by it. Urgent: someone is waiting
+  // for it to set up a connection, so it goes before chat history, file requests and reactions.
+  sendPluginData(receivers: number[], dataId: string, data: Uint8Array, urgent = false): void {
+    if (this.session == null || !receivers.length || !this.transport || this.closed) return;
+    const item = { urgent, receivers, dataId, data };
+    const at = urgent ? this.plugins.findIndex(p => !p.urgent) : -1;
+    if (at < 0) this.plugins.push(item);
+    else this.plugins.splice(at, 0, item);
+    this.drainPlugins();
+  }
+
+  // Plugin data waiting for the server's limit
+  get pluginsQueued(): number {
+    return this.plugins.length;
+  }
+
+  private drainPlugins(): void {
+    // Messages held behind a bulk message would arrive together, closer than counted
+    if (this.pluginTimer || this.closed || this.writing) return;
+    const now = Date.now();
+    while (this.plugins.length && this.pluginPace.room(now) > 0) {
+      const p = this.plugins.shift()!;
+      // Some may have left while it waited
+      const receivers = p.receivers.filter(id => this.users.has(id));
+      if (!receivers.length) continue;
+      this.pluginPace.sent(now);
+      this.send('PluginDataTransmission', { senderSession: this.session, receiverSessions: receivers, data: p.data, dataID: p.dataId });
+    }
+    if (!this.plugins.length) return;
+    const wait = this.pluginPace.wait(now, this.plugins.length);
+    this.pluginTimer = setTimeout(() => { this.pluginTimer = null; this.drainPlugins(); }, Math.max(5, wait + 5));
   }
 
   // Voice over UDP when it works, else through the TCP tunnel
@@ -645,9 +683,12 @@ export class MumbleClient extends Emitter<ClientEvents> {
     this.closed = true;
     this.stopPings?.();
     if (this.queueTimer) clearTimeout(this.queueTimer);
+    if (this.pluginTimer) clearTimeout(this.pluginTimer);
     this.stopPings = null;
     this.queueTimer = null;
     this.queue = [];
+    this.pluginTimer = null;
+    this.plugins = [];
     this.writing?.stop();
     this.writing = null;
     this.held = [];
@@ -861,12 +902,18 @@ export class MumbleClient extends Emitter<ClientEvents> {
     // A new hash without text means the text changed and must be fetched (RequestBlob)
     if (msg.comment_hash != null && msg.comment == null) user.comment = '';
     if (msg.texture_hash != null && msg.texture == null) user.texture = null;
+    const registeredAs = user.userId;
     const changed: string[] = [];
     for (const [src, dst] of fields) {
       if (msg[src] != null) {
         (user as any)[dst] = msg[src];
         changed.push(dst);
       }
+    }
+    // Someone connected whose registration was removed arrives as -1 in an unsigned field
+    if (msg.user_id === NO_USER_ID) {
+      if (registeredAs != null) this.registeredNames.delete(registeredAs);
+      user.userId = null;
     }
     // An emptied comment comes without a hash; the old one would mean text is still to fetch
     if (msg.comment === '' && msg.comment_hash == null) user.commentHash = null;
