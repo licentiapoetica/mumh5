@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { exportWords, reasonText } from '../lib/error-text.ts';
   import Modal from './Modal.svelte';
   import Icon from './Icon.svelte';
   import { native, isWeb, type IdentitySummary } from '../lib/native.ts';
@@ -40,7 +41,7 @@
       await identities.refresh();
       step = next;
     } catch (e) {
-      error = (e as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
+      error = reasonText((e as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, ''));
     } finally {
       busy = false;
     }
@@ -76,13 +77,13 @@
     busy = true;
     error = '';
     try {
-      const path = await native!.identities.exportP12(result.id, backupPassword);
+      const path = await native!.identities.exportP12(result.id, backupPassword, exportWords());
       if (path) {
         savedTo = path;
         step = 'done';
       }
     } catch (e) {
-      error = (e as Error).message;
+      error = reasonText((e as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, ''));
     } finally {
       busy = false;
     }

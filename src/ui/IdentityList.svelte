@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { exportWords, reasonText } from '../lib/error-text.ts';
   import { native, isWeb, type IdentitySummary } from '../lib/native.ts';
   import { identities } from '../lib/identities.svelte.ts';
   import { store } from '../lib/settings.svelte.ts';
@@ -15,7 +16,7 @@
       await task();
       await identities.refresh();
     } catch (e) {
-      message = (e as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
+      message = reasonText((e as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, ''));
     }
   }
 
@@ -24,7 +25,7 @@
       title: t('identity.backupTitle', { name: i.name }), label: t('identity.backupPassword'), confirm: isWeb ? t('common.download') : t('identity.chooseLocation'), input: 'password',
       text: t('identity.backupText'),
       onsubmit: pw => act(async () => {
-        const path = await native!.identities.exportP12(i.id, pw);
+        const path = await native!.identities.exportP12(i.id, pw, exportWords());
         if (path) message = t('identity.savedTo', { path });
       })
     };

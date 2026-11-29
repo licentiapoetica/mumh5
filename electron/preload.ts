@@ -60,7 +60,7 @@ contextBridge.exposeInMainWorld('mumh5Native', {
     importP12: (bytes: Uint8Array, password: string, name: string) => ipcRenderer.invoke('identities:import', bytes, password, name),
     findMumble: () => ipcRenderer.invoke('identities:findMumble'),
     importMumble: (name: string) => ipcRenderer.invoke('identities:importMumble', name),
-    exportP12: (id: string, password: string) => ipcRenderer.invoke('identities:export', id, password),
+    exportP12: (id: string, password: string, words?: { title: string; filter: string }) => ipcRenderer.invoke('identities:export', id, password, words),
     setDefault: (id: string) => ipcRenderer.invoke('identities:setDefault', id),
     rename: (id: string, name: string) => ipcRenderer.invoke('identities:rename', id, name),
     remove: (id: string) => ipcRenderer.invoke('identities:remove', id),

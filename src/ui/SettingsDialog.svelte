@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { reasonText } from '../lib/error-text.ts';
   import { onDestroy, untrack } from 'svelte';
   import { historyHours } from '../core/chat-retention.ts';
   import Icon from './Icon.svelte';
@@ -312,7 +313,7 @@
       <div class="row kept">
         <p class="help" role="status">
           {#if updates.checking}{t('about.checking')}
-          {:else if updates.error}{t('about.checkFailed', { error: updates.error })}
+          {:else if updates.error}{t('about.checkFailed', { error: reasonText(updates.error) })}
           {:else if updates.info?.newer && updates.web}{t('about.siteNewer')} <button class="link" onclick={() => updates.reload()}>{t('common.reload')}</button>
           {:else if updates.info?.newer}{tn('about.newer', updates.info.changes)} <a href={updates.info.url} target="_blank" rel="noreferrer">{t('common.download')}</a>
           {:else if updates.info}{checkedAt ? t('about.upToDateAt', { time: checkedAt }) : t('about.upToDate')}

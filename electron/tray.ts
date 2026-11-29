@@ -12,7 +12,15 @@ export interface TrayState {
   muted: boolean;
   deafened: boolean;
   mode: 'vad' | 'ptt' | 'continuous';
+  labels?: Partial<TrayLabels>; // the menu in the app's language; English without one
 }
+
+const ENGLISH = {
+  show: 'Show mumh5', hide: 'Hide mumh5', connected: '', notConnected: 'Not connected', mute: 'Mute', deafen: 'Deafen',
+  transmit: 'Transmit', vad: 'Voice activity', ptt: 'Push to talk', continuous: 'Always on', voiceSettings: 'Voice settings...',
+  disconnect: 'Disconnect', closeToTray: 'Close to tray', quit: 'Quit mumh5'
+};
+type TrayLabels = typeof ENGLISH;
 
 let tray: Tray | null = null;
 let state: TrayState | null = null;
@@ -43,29 +51,30 @@ export async function setupTray(getWindow: () => BrowserWindow | null, send: (ac
     if (!tray || !state) return;
     const win = getWindow();
     const s = state;
+    const l: TrayLabels = { ...ENGLISH, ...s.labels };
     const menu = Menu.buildFromTemplate([
-      { label: win?.isVisible() && !win.isMinimized() ? 'Hide mumh5' : 'Show mumh5', click: toggle },
+      { label: win?.isVisible() && !win.isMinimized() ? l.hide : l.show, click: toggle },
       { type: 'separator' },
-      { label: s.connected ? `Connected: ${s.server}` : 'Not connected', enabled: false },
-      { label: 'Mute', type: 'checkbox', checked: s.muted, enabled: s.connected, click: () => send('toggle-mute') },
-      { label: 'Deafen', type: 'checkbox', checked: s.deafened, enabled: s.connected, click: () => send('toggle-deafen') },
+      { label: s.connected ? l.connected || `Connected: ${s.server}` : l.notConnected, enabled: false },
+      { label: l.mute, type: 'checkbox', checked: s.muted, enabled: s.connected, click: () => send('toggle-mute') },
+      { label: l.deafen, type: 'checkbox', checked: s.deafened, enabled: s.connected, click: () => send('toggle-deafen') },
       {
-        label: 'Transmit', submenu: [
-          { label: 'Voice activity', type: 'radio', checked: s.mode === 'vad', click: () => send('mode:vad') },
-          { label: 'Push to talk', type: 'radio', checked: s.mode === 'ptt', click: () => send('mode:ptt') },
-          { label: 'Always on', type: 'radio', checked: s.mode === 'continuous', click: () => send('mode:continuous') }
+        label: l.transmit, submenu: [
+          { label: l.vad, type: 'radio', checked: s.mode === 'vad', click: () => send('mode:vad') },
+          { label: l.ptt, type: 'radio', checked: s.mode === 'ptt', click: () => send('mode:ptt') },
+          { label: l.continuous, type: 'radio', checked: s.mode === 'continuous', click: () => send('mode:continuous') }
         ]
       },
-      { label: 'Voice settings...', click: () => { show(); send('settings'); } },
-      { label: 'Disconnect', enabled: s.connected, click: () => send('disconnect') },
+      { label: l.voiceSettings, click: () => { show(); send('settings'); } },
+      { label: l.disconnect, enabled: s.connected, click: () => send('disconnect') },
       { type: 'separator' },
       {
-        label: 'Close to tray', type: 'checkbox', checked: closeToTray, click: item => {
+        label: l.closeToTray, type: 'checkbox', checked: closeToTray, click: item => {
           closeToTray = item.checked;
           fs.writeFile(prefsFile(), JSON.stringify({ closeToTray })).catch(() => {});
         }
       },
-      { label: 'Quit mumh5', click: () => { quitting = true; app.quit(); } }
+      { label: l.quit, click: () => { quitting = true; app.quit(); } }
     ]);
     tray.setContextMenu(menu);
     // Inspection hook for the end-to-end tests (tray menus cannot be clicked by automation)

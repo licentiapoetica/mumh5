@@ -127,6 +127,13 @@ export function startTray(): void {
         icon: drawIcon(look, accent),
         alertIcon: drawIcon(look, accent, true),
         tooltip: server ? t('tray.tooltip', { state, server }) : t('tray.tooltipOffline'),
+        labels: {
+          show: t('tray.show'), hide: t('tray.hide'),
+          connected: t('tray.connectedTo', { server }), notConnected: t('userBar.notConnected'),
+          mute: t('userBar.mute'), deafen: t('userBar.deafen'), transmit: t('voice.transmit'), vad: t('voice.mode.vad'),
+          ptt: t('voice.mode.ptt'), continuous: t('voice.mode.continuous'), voiceSettings: t('quickAudio.voiceSettings'),
+          disconnect: t('menu.disconnect'), closeToTray: t('tray.close'), quit: t('tray.quit')
+        },
         connected: !!(voiceSession?.status === 'connected' || connected),
         server,
         muted,

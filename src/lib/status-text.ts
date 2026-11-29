@@ -1,6 +1,7 @@
 // Why a file transfer, a direct link or mumpeer is in the state it is. These are kept in English
 // (some come from the other client, some are compared in code) and translated where shown.
 import { shareReason } from './share-reasons.ts';
+import { reasonText } from './error-text.ts';
 import { t } from './i18n.svelte.ts';
 
 const texts: Record<string, () => string> = {
@@ -82,5 +83,5 @@ export function statusText(status: string): string {
   const there = 'Mumpeer on their side: ', here = 'Mumpeer: ';
   if (status.startsWith(there)) return t('fileLink.mumpeerThere', { reason: statusText(status.slice(there.length)) });
   if (status.startsWith(here)) return `Mumpeer: ${statusText(status.slice(here.length))}`;
-  return shareReason(status);
+  return reasonText(shareReason(status));
 }

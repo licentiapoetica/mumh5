@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { reasonText } from '../lib/error-text.ts';
   import { currentLanguage, t, tn } from '../lib/i18n.svelte.ts';
   import { onDestroy } from 'svelte';
   import Modal from './Modal.svelte';
@@ -45,7 +46,7 @@
       list = (await native?.publicServers(store.settings.publicListUrl)) ?? [];
       if (!native) failed = t('public.needsDesktop');
     } catch (e) {
-      failed = (e as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
+      failed = reasonText((e as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, ''));
     }
     if (round !== generation || !alive) return;
     servers = list;
@@ -167,7 +168,7 @@
               <span class="addr">{s.host}{s.port !== 64738 ? `:${s.port}` : ''}</span>
               {#if s.url}<a class="site" href={s.url} target="_blank" rel="noopener noreferrer">{t('public.website')}</a>{/if}
             </td>
-            <td>{s.country}</td>
+            <td>{s.country === 'Unknown' ? t('common.unknown') : s.country}</td>
             <td class="num">{p ? `${p.users} / ${p.maxUsers}` : key(s) in pings && p === null ? '...' : ''}</td>
             <td class="num" class:good={p && p.ping < 60} class:bad={p && p.ping > 180}>{p ? `${Math.round(p.ping)} ms` : ''}</td>
             <td class="act">

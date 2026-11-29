@@ -38,7 +38,71 @@ const reasons: Record<string, () => string> = {
   'Login timed out': () => t('reason.loginTimeout'),
   'Rejected': () => t('reason.rejected'),
   'The connection is closed': () => t('reason.closed'),
-  'Could not reach the proxy.': () => t('reason.noProxy')
+  'Could not reach the proxy.': () => t('reason.noProxy'),
+  // The TLS connection (electron/tls-transport.ts) and the web proxy (server/proxy.ts)
+  'Connection closed': () => t('reason.connectionClosed'),
+  'Connection too slow': () => t('reason.slow'),
+  'Expected a connection request': () => t('reason.expected'),
+  'Invalid connection request': () => t('reason.invalidRequest'),
+  'This proxy does not connect to private addresses': () => t('reason.private'),
+  // Identities
+  'Could not open the file. Wrong password, or not a PKCS#12 certificate.': () => t('reason.badP12'),
+  'The file does not contain both a certificate and its private key.': () => t('reason.noKey'),
+  'No certificate from the desktop Mumble client was found.': () => t('reason.noMumbleCert'),
+  'Identity not found.': () => t('web.notFound'),
+  // Mumpeer links (electron/mumpeer.ts and the proxy)
+  'Mumpeer failed': () => t('peer.failed'),
+  'Mumpeer setup timed out': () => t('peer.timeout'),
+  'Mumpeer certificate or protocol did not match': () => t('peer.mismatch'),
+  'Could not connect to mumpeer over TLS': () => t('peer.tls'),
+  'Could not connect to mumpeer': () => t('peer.connect'),
+  'The mumpeer link closed': () => t('peer.closed'),
+  'Invalid mumpeer frame': () => t('peer.frame'),
+  'Invalid mumpeer control message': () => t('peer.control'),
+  'The mumpeer allocation closed': () => t('peer.allocationClosed'),
+  'The mumpeer allocation is unavailable': () => t('peer.allocation'),
+  'The mumpeer link is unavailable': () => t('peer.link'),
+  'Mumpeer is unavailable on this proxy': () => t('peer.proxy'),
+  'Invalid mumpeer connection': () => t('peer.invalid'),
+  'That mumpeer connection is already open': () => t('peer.open'),
+  'Too many mumpeer connections': () => t('peer.many'),
+  'Too many mumpeer connections, try again in a minute': () => t('peer.manyWait'),
+  'This proxy only allows a relay on the Mumble server host': () => t('peer.sameHost'),
+  'This proxy does not allow that relay port': () => t('peer.port'),
+  'Unknown mumpeer request': () => t('peer.unknown'),
+  // Update check (src/core/update-check.ts)
+  'No build commit to compare': () => t('updateError.noCommit'),
+  'GitHub does not know this build': () => t('updateError.unknown'),
+  'No build id to compare': () => t('updateError.noId'),
+  'The site sent no build id': () => t('updateError.siteNoId')
 };
 
-export const reasonText = (reason: string): string => reasons[reason]?.() ?? reason;
+// Reasons with a value in them
+const patterns: [RegExp, (a: string, b: string) => string][] = [
+  [/^This proxy does not allow connecting to (.*)$/, target => t('reason.notAllowed', { target })],
+  [/^Connection closed \(code (\d+), unclean\)$/, code => t('reason.closedUnclean', { code })],
+  [/^Connection closed \(code (\d+)\)$/, code => t('reason.closedCode', { code })],
+  [/^Could not reach the proxy \(code (\d+)\)$/, code => t('reason.noProxyCode', { code })],
+  [/^This certificate is already stored as "(.*)"\.$/, name => t('web.alreadyStored', { name })],
+  [/^Could not reach the list server \((.*)\)$/, error => t('reason.listUnreachable', { error })],
+  [/^The list server answered with HTTP (\d+)$/, status => t('reason.listStatus', { status })],
+  [/^Mumpeer refused the link \((.*)\)$/, code => t('peer.refused', { code })],
+  [/^GitHub answered (\d+)$/, status => t('updateError.github', { status })],
+  [/^The site answered (\d+)$/, status => t('updateError.site', { status })]
+];
+
+export function reasonText(reason: string): string {
+  const known = reasons[reason];
+  if (known) return known();
+  for (const [pattern, say] of patterns) {
+    const found = pattern.exec(reason);
+    if (found) return say(found[1], found[2] ?? '');
+  }
+  return reason;
+}
+
+// The save dialog for an identity backup belongs to the desktop's main process
+export const exportWords = () => ({
+  title: t('identity.saveDialog'),
+  filter: t('identity.fileType')
+});
