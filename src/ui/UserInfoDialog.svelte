@@ -7,6 +7,7 @@
   import { native } from '../lib/native.ts';
   import { formatBytes } from '../lib/html.ts';
   import type { CertDetails } from '../core/transport.ts';
+  import { t } from '../lib/i18n.svelte.ts';
 
   let { target, onclose }: { target: number; onclose: () => void } = $props();
   // The dialog is remounted per user ({#key} in App), so the session is fixed for its lifetime
@@ -45,9 +46,9 @@
   const since = $derived(updated ? Math.max(0, Math.floor((now - updated) / 1000)) : 0);
 
   function duration(secs?: number): string {
-    if (secs == null) return 'unknown';
+    if (secs == null) return t('common.unknown');
     const d = Math.floor(secs / 86400), h = Math.floor(secs / 3600) % 24, m = Math.floor(secs / 60) % 60, s = secs % 60;
-    return [d && `${d}d`, (d || h) && `${h}h`, (d || h || m) && `${m}m`, `${s}s`].filter(Boolean).join(' ');
+    return [d && t('time.d', { n: d }), (d || h) && t('time.h', { n: h }), (d || h || m) && t('time.m', { n: m }), t('time.s', { n: s })].filter(Boolean).join(' ');
   }
 
   function address(bytes?: Uint8Array): string {
@@ -66,81 +67,81 @@
     const n = v.version_v2 ? Number(v.version_v2) : 0;
     const num = n ? `${Math.floor(n / 2 ** 48)}.${Math.floor(n / 2 ** 32) % 65536}.${Math.floor(n / 2 ** 16) % 65536}`
       : v.version_v1 ? `${v.version_v1 >> 16}.${(v.version_v1 >> 8) & 255}.${v.version_v1 & 255}` : '';
-    return [v.release, num && !String(v.release ?? '').includes(num) ? `(protocol ${num})` : ''].filter(Boolean).join(' ');
+    return [v.release, num && !String(v.release ?? '').includes(num) ? t('userInfo.protocol', { version: num }) : ''].filter(Boolean).join(' ');
   });
 
-  const ping = (avg?: number, v?: number) => avg ? `${avg.toFixed(1)} ms${v ? ` (variance ${Math.sqrt(v).toFixed(1)})` : ''}` : 'n/a';
+  const ping = (avg?: number, v?: number) => avg ? `${avg.toFixed(1)} ms${v ? ` ${t('userInfo.variance', { n: Math.sqrt(v).toFixed(1) })}` : ''}` : t('common.na');
   const loss = (s: any) => {
     const total = (s?.good ?? 0) + (s?.late ?? 0) + (s?.lost ?? 0);
     return total ? `${(((s?.lost ?? 0) / total) * 100).toFixed(1)}%` : '-';
   };
 </script>
 
-<Modal title="Information: {user ? store.displayName(user) : `#${target}`}" {onclose} width={560}>
+<Modal title={t('userInfo.title', { name: user ? store.displayName(user) : `#${target}` })} {onclose} width={560}>
   {#if !stats}
-    <p class="dim">Asking the server...</p>
+    <p class="dim">{t('userInfo.asking')}</p>
   {:else}
-    <h3>Connection</h3>
+    <h3>{t('stats.connection')}</h3>
     <dl>
-      <dt>Online for</dt><dd>{duration(stats.onlinesecs != null ? stats.onlinesecs + since : undefined)}</dd>
-      {#if stats.idlesecs != null}<dt>Idle for</dt><dd>{duration(stats.idlesecs + since)}</dd>{/if}
+      <dt>{t('userInfo.online')}</dt><dd>{duration(stats.onlinesecs != null ? stats.onlinesecs + since : undefined)}</dd>
+      {#if stats.idlesecs != null}<dt>{t('userInfo.idle')}</dt><dd>{duration(stats.idlesecs + since)}</dd>{/if}
       <!-- The server counts the client's ping messages, not voice; clients that never ping (many bots) show none -->
-      <dt>Ping (TCP)</dt><dd>{stats.tcp_packets ? ping(stats.tcp_ping_avg, stats.tcp_ping_var) : 'n/a (this client sends no pings)'}</dd>
-      <dt>Ping (UDP)</dt><dd>{stats.udp_packets ? ping(stats.udp_ping_avg, stats.udp_ping_var) : 'n/a'}</dd>
-      <dt>Pings received</dt><dd>{stats.tcp_packets ?? 0} over TCP, {stats.udp_packets ?? 0} over UDP</dd>
-      {#if stats.bandwidth != null}<dt>Bandwidth</dt><dd>{formatBytes(stats.bandwidth)}/s</dd>{/if}
+      <dt>Ping (TCP)</dt><dd>{stats.tcp_packets ? ping(stats.tcp_ping_avg, stats.tcp_ping_var) : t('userInfo.noPings')}</dd>
+      <dt>Ping (UDP)</dt><dd>{stats.udp_packets ? ping(stats.udp_ping_avg, stats.udp_ping_var) : t('common.na')}</dd>
+      <dt>{t('userInfo.received')}</dt><dd>{t('userInfo.receivedCounts', { tcp: stats.tcp_packets ?? 0, udp: stats.udp_packets ?? 0 })}</dd>
+      {#if stats.bandwidth != null}<dt>{t('userInfo.bandwidth')}</dt><dd>{formatBytes(stats.bandwidth)}/s</dd>{/if}
       {#if isSelf && ownAddress}
         <!-- Through the web proxy the server only knows the proxy's address -->
-        <dt>Address</dt><dd class="mono">{ownAddress}</dd>
-        {#if stats.address?.length && address(stats.address) !== ownAddress}<dt>Seen by the server</dt><dd><span class="mono">{address(stats.address)}</span> (the web proxy)</dd>{/if}
+        <dt>{t('common.address')}</dt><dd class="mono">{ownAddress}</dd>
+        {#if stats.address?.length && address(stats.address) !== ownAddress}<dt>{t('userInfo.seen')}</dt><dd><span class="mono">{address(stats.address)}</span> {t('userInfo.webProxy')}</dd>{/if}
       {:else if stats.address?.length}
-        <dt>Address</dt><dd class="mono">{address(stats.address)}</dd>
+        <dt>{t('common.address')}</dt><dd class="mono">{address(stats.address)}</dd>
       {/if}
     </dl>
 
     {#if stats.version}
-      <h3>Client</h3>
+      <h3>{t('userInfo.client')}</h3>
       <dl>
-        <dt>Version</dt><dd>{version || 'unknown'}</dd>
-        {#if stats.version.os}<dt>System</dt><dd>{stats.version.os} {stats.version.os_version ?? ''}</dd>{/if}
-        <dt>Opus</dt><dd>{stats.opus ? 'supported' : 'no (legacy codecs only)'}</dd>
+        <dt>{t('common.version')}</dt><dd>{version || t('common.unknown')}</dd>
+        {#if stats.version.os}<dt>{t('font.system')}</dt><dd>{stats.version.os} {stats.version.os_version ?? ''}</dd>{/if}
+        <dt>Opus</dt><dd>{stats.opus ? t('userInfo.supported') : t('userInfo.legacy')}</dd>
       </dl>
     {/if}
 
     {#if stats.from_client || stats.from_server}
-      <h3>Voice packets</h3>
+      <h3>{t('userInfo.packets')}</h3>
       <table>
-        <thead><tr><th></th><th>Good</th><th>Late</th><th>Lost</th><th>Resync</th><th>Loss</th></tr></thead>
+        <thead><tr><th></th><th>{t('userInfo.good')}</th><th>{t('userInfo.late')}</th><th>{t('stats.lost')}</th><th>{t('userInfo.resync')}</th><th>{t('userInfo.loss')}</th></tr></thead>
         <tbody>
-          <tr><th>From client</th><td>{stats.from_client?.good ?? 0}</td><td>{stats.from_client?.late ?? 0}</td><td>{stats.from_client?.lost ?? 0}</td><td>{stats.from_client?.resync ?? 0}</td><td>{loss(stats.from_client)}</td></tr>
-          <tr><th>To client</th><td>{stats.from_server?.good ?? 0}</td><td>{stats.from_server?.late ?? 0}</td><td>{stats.from_server?.lost ?? 0}</td><td>{stats.from_server?.resync ?? 0}</td><td>{loss(stats.from_server)}</td></tr>
+          <tr><th>{t('userInfo.fromClient')}</th><td>{stats.from_client?.good ?? 0}</td><td>{stats.from_client?.late ?? 0}</td><td>{stats.from_client?.lost ?? 0}</td><td>{stats.from_client?.resync ?? 0}</td><td>{loss(stats.from_client)}</td></tr>
+          <tr><th>{t('userInfo.toClient')}</th><td>{stats.from_server?.good ?? 0}</td><td>{stats.from_server?.late ?? 0}</td><td>{stats.from_server?.lost ?? 0}</td><td>{stats.from_server?.resync ?? 0}</td><td>{loss(stats.from_server)}</td></tr>
         </tbody>
       </table>
-      <p class="dim small">Counted on the encrypted UDP channel; clients sending voice over TCP show zeros.</p>
+      <p class="dim small">{t('userInfo.udpNote')}</p>
     {/if}
 
     {#if stats.certificates?.length}
-      <h3>Certificate</h3>
+      <h3>{t('cert.certificate')}</h3>
       <dl>
-        <dt>Subject</dt><dd>{certs[0]?.subject.replace(/\n/g, ', ') ?? '...'}</dd>
-        <dt>Verified</dt><dd>{stats.strong_certificate ? 'yes, signed by a trusted authority' : 'no, self-signed'}</dd>
+        <dt>{t('cert.subject')}</dt><dd>{certs[0]?.subject.replace(/\n/g, ', ') ?? '...'}</dd>
+        <dt>{t('userInfo.verified')}</dt><dd>{stats.strong_certificate ? t('userInfo.yes') : t('userInfo.no')}</dd>
       </dl>
       {#if certs.length}
-        <button class="btn cert" onclick={() => (ui.cert = { title: `Certificate of ${user?.name ?? target}`, chain: certs })}>View certificate</button>
+        <button class="btn cert" onclick={() => (ui.cert = { title: t('channel.certOf', { name: user?.name ?? target }), chain: certs })}>{t('identity.viewCert')}</button>
       {/if}
     {:else if user?.hash}
-      <h3>Certificate</h3>
+      <h3>{t('cert.certificate')}</h3>
       <dl><dt>SHA-1</dt><dd class="mono">{user.hash}</dd></dl>
-      <p class="dim small">Only admins and the user themselves can see the full certificate.</p>
+      <p class="dim small">{t('userInfo.certHidden')}</p>
     {/if}
 
     {#if !stats.version}
-      <p class="dim small note">Client details, address and certificate are only shown to admins and to the user themselves.</p>
+      <p class="dim small note">{t('userInfo.hidden')}</p>
     {/if}
   {/if}
 
   {#snippet footer()}
-    <button class="btn primary" onclick={onclose}>Close</button>
+    <button class="btn primary" onclick={onclose}>{t('common.close')}</button>
   {/snippet}
 </Modal>
 

@@ -1,6 +1,7 @@
 <script lang="ts">
   import Modal from './Modal.svelte';
   import type { CertDetails } from '../core/transport.ts';
+  import { t } from '../lib/i18n.svelte.ts';
 
   let { title, chain, status, onclose }:
     { title: string; chain: CertDetails[]; status?: { ok: boolean; text: string }; onclose: () => void } = $props();
@@ -13,7 +14,7 @@
     const i = l.indexOf('=');
     return [l.slice(0, i), l.slice(i + 1)];
   });
-  const names: Record<string, string> = { CN: 'Common name', O: 'Organization', OU: 'Unit', C: 'Country', ST: 'State', L: 'Locality', emailAddress: 'Email' };
+  const names: Record<string, string> = $derived({ CN: t('cert.cn'), O: t('cert.o'), OU: t('cert.ou'), C: t('cert.c'), ST: t('cert.st'), L: t('cert.l'), emailAddress: t('wizard.email') });
   const date = (iso: string) => new Date(iso).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
   const expired = $derived(cert ? new Date(cert.validTo) < new Date() : false);
 
@@ -26,33 +27,33 @@
     <div class="tabs" role="tablist">
       {#each chain as c, i (c.fingerprint256)}
         <button role="tab" aria-selected={i === index} class:active={i === index} onclick={() => (index = i)}>
-          {parts(c.subject).find(p => p[0] === 'CN')?.[1] ?? `Certificate ${i + 1}`}
+          {parts(c.subject).find(p => p[0] === 'CN')?.[1] ?? t('cert.number', { n: i + 1 })}
         </button>
       {/each}
     </div>
   {/if}
   {#if cert}
-    <h3>Subject</h3>
+    <h3>{t('cert.subject')}</h3>
     <dl>{#each parts(cert.subject) as [k, v] (k + v)}<dt>{names[k] ?? k}</dt><dd>{v}</dd>{/each}</dl>
-    <h3>Issuer {#if cert.selfSigned}<span class="tag">self-signed</span>{/if}</h3>
+    <h3>{t('cert.issuer')} {#if cert.selfSigned}<span class="tag">{t('cert.selfSigned')}</span>{/if}</h3>
     <dl>{#each parts(cert.issuer) as [k, v] (k + v)}<dt>{names[k] ?? k}</dt><dd>{v}</dd>{/each}</dl>
-    <h3>Validity {#if expired}<span class="tag bad">expired</span>{/if}</h3>
+    <h3>{t('cert.validity')} {#if expired}<span class="tag bad">{t('cert.expired')}</span>{/if}</h3>
     <dl>
-      <dt>Not before</dt><dd>{date(cert.validFrom)}</dd>
-      <dt>Not after</dt><dd>{date(cert.validTo)}</dd>
+      <dt>{t('cert.notBefore')}</dt><dd>{date(cert.validFrom)}</dd>
+      <dt>{t('cert.notAfter')}</dt><dd>{date(cert.validTo)}</dd>
     </dl>
-    <h3>Details</h3>
+    <h3>{t('common.details')}</h3>
     <dl>
-      <dt>Public key</dt><dd>{cert.keyType.toUpperCase()}{cert.keyBits ? ` ${cert.keyBits} bit` : ''}</dd>
-      {#if cert.subjectAltName}<dt>Alt names</dt><dd>{cert.subjectAltName}</dd>{/if}
-      <dt>Serial</dt><dd class="mono">{cert.serialNumber}</dd>
+      <dt>{t('cert.publicKey')}</dt><dd>{cert.keyType.toUpperCase()}{cert.keyBits ? ` ${cert.keyBits} bit` : ''}</dd>
+      {#if cert.subjectAltName}<dt>{t('cert.altNames')}</dt><dd>{cert.subjectAltName}</dd>{/if}
+      <dt>{t('cert.serial')}</dt><dd class="mono">{cert.serialNumber}</dd>
       <dt>SHA-1</dt><dd class="mono">{cert.fingerprint}</dd>
       <dt>SHA-256</dt><dd class="mono">{cert.fingerprint256}</dd>
     </dl>
   {/if}
   {#snippet footer()}
-    <button class="btn" onclick={copyPem}>Copy PEM</button>
-    <button class="btn primary" onclick={onclose}>Close</button>
+    <button class="btn" onclick={copyPem}>{t('cert.copyPem')}</button>
+    <button class="btn primary" onclick={onclose}>{t('common.close')}</button>
   {/snippet}
 </Modal>
 
