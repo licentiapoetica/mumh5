@@ -11,6 +11,9 @@ const START = FRAME + 128;
 const WINDOW_FRAMES = 100;
 const MAX_BUSY_MS = 700;
 const MAX_SLOW_WINDOWS = 3;
+// Output lags input by this many frames (look-ahead and window overlap, measured). After a pause
+// these frames still hold audio from before it, so they are dropped.
+const DELAY_FRAMES = 4;
 
 interface DfExports {
   memory: WebAssembly.Memory;
@@ -26,7 +29,7 @@ interface Df {
   free(): void;
 }
 
-function createDf(module: WebAssembly.Module, model: ArrayBuffer): Df {
+function createDf(module: WebAssembly.Module, model: ArrayBuffer, limitDb: number): Df {
   let w: DfExports;
   // wasm-bindgen's table of JavaScript values; the first 132 entries are reserved
   const heap: unknown[] = new Array(128).fill(undefined);
@@ -105,7 +108,7 @@ function createDf(module: WebAssembly.Module, model: ArrayBuffer): Df {
   const bytes = new Uint8Array(model);
   const modelPtr = w.__wbindgen_malloc(bytes.length, 1) >>> 0;
   new Uint8Array(w.memory.buffer).set(bytes, modelPtr);
-  const handle = w.df_create(modelPtr, bytes.length, 100) >>> 0;
+  const handle = w.df_create(modelPtr, bytes.length, limitDb) >>> 0;
   return {
     process(frame) {
       const ptr = w.__wbindgen_malloc(frame.length * 4, 4) >>> 0;
@@ -128,12 +131,23 @@ class DenoiseProcessor extends AudioWorkletProcessor {
   private busyMs = 0;
   private frames = 0;
   private slowWindows = 0;
+  // While nothing of the microphone is sent (muted or deafened), the model is the largest idle cost
+  // of a connection; the signal then passes unfiltered
+  private paused = false;
+  private stale = 0;
 
   constructor(options: AudioWorkletNodeOptions) {
     super();
-    this.port.onmessage = e => { if (e.data?.close) this.close(); };
+    this.port.onmessage = e => {
+      if (e.data?.close) this.close();
+      else if (e.data?.paused !== undefined && e.data.paused !== this.paused) {
+        this.paused = e.data.paused;
+        this.reset();
+        if (!this.paused) this.stale = DELAY_FRAMES;
+      }
+    };
     try {
-      this.df = createDf(options.processorOptions.module, options.processorOptions.model);
+      this.df = createDf(options.processorOptions.module, options.processorOptions.model, options.processorOptions.limit ?? 100);
       this.port.postMessage({ ready: true });
     } catch (e) {
       this.port.postMessage({ failed: (e as Error).message });
@@ -153,12 +167,17 @@ class DenoiseProcessor extends AudioWorkletProcessor {
   private reset(): void {
     this.fill = this.readPos = this.queued = 0;
     this.started = false;
+    this.frames = this.busyMs = 0;
   }
 
   private runFrame(df: Df): void {
     const begin = Date.now();
-    const out = df.process(this.frame);
+    let out = df.process(this.frame);
     this.busyMs += Date.now() - begin;
+    if (this.stale > 0) {
+      this.stale--;
+      out = new Float32Array(out.length);
+    }
     let pos = (this.readPos + this.queued) % RING;
     for (let i = 0; i < out.length; i++) {
       this.ring[pos] = out[i];
@@ -181,7 +200,7 @@ class DenoiseProcessor extends AudioWorkletProcessor {
     if (!output) return true;
     // No microphone connected: start clean when it comes back
     if (!input) { this.reset(); return true; }
-    if (!this.df) { output.set(input); return true; }
+    if (!this.df || this.paused) { output.set(input); return true; }
 
     for (let i = 0; i < input.length && this.df; i++) {
       this.frame[this.fill++] = input[i];

@@ -13,6 +13,7 @@ const openText = $state<Record<string, number[]>>({});
   import Avatar from './Avatar.svelte';
   import { session } from '../lib/session.svelte.ts';
   import { menu } from '../lib/menu.svelte.ts';
+  import { t } from '../lib/i18n.svelte.ts';
 
   let { always = false }: { always?: boolean } = $props();
   let strip = $state<HTMLElement>();
@@ -105,8 +106,8 @@ const openText = $state<Record<string, number[]>>({});
   });
 
   const dmMenu = (e: MouseEvent, key: `dm:${number}`) => menu.show(e, [
-    { label: 'Close conversation', action: () => session.closeDm(key) },
-    { label: 'Delete history', action: () => session.deleteDm(key) }
+    { label: t('chat.closeDm'), action: () => session.closeDm(key) },
+    { label: t('chat.deleteHistory'), action: () => session.deleteDm(key) }
   ]);
 </script>
 
@@ -114,7 +115,7 @@ const openText = $state<Record<string, number[]>>({});
 {#if session.status === 'connected' && (always || dms.length || texts.length)}
   <div class="tabs-wrap" class:clear={mode === 'chat'} class:own={mode === 'tree'} class:seam data-background bind:this={bar}>
   {#if mode === 'tree'}<Background area="tree" reach={seam ? undefined : listH || undefined} />{/if}
-  <div class="chat-tabs" role="tablist" aria-label="Open chats" bind:this={strip}>
+  <div class="chat-tabs" role="tablist" aria-label={t('chat.openChats')} bind:this={strip}>
     <div class="chat-tab" class:active={session.view === channelKey}>
       <button role="tab" aria-selected={session.view === channelKey} onclick={() => session.selectView(channelKey)}>
         <Icon name="volume" size={16} />
@@ -122,15 +123,15 @@ const openText = $state<Record<string, number[]>>({});
         {#if session.unread[channelKey]}<span class="badge">{session.unread[channelKey]}</span>{/if}
       </button>
     </div>
-    {#each texts as t (t.key)}
-      <div class="chat-tab" class:active={session.view === t.key} role="presentation"
-        onauxclick={e => { if (e.button === 1) closeText(t.id); }}>
-        <button role="tab" aria-selected={session.view === t.key} title="Text channel: {t.name}" onclick={() => session.selectView(t.key)}>
+    {#each texts as tab (tab.key)}
+      <div class="chat-tab" class:active={session.view === tab.key} role="presentation"
+        onauxclick={e => { if (e.button === 1) closeText(tab.id); }}>
+        <button role="tab" aria-selected={session.view === tab.key} title={t('chat.textChannel', { name: tab.name })} onclick={() => session.selectView(tab.key)}>
           <Icon name="hash" size={16} />
-          <span class="name">{t.name}</span>
-          {#if session.unread[t.key]}<span class="badge">{session.unread[t.key]}</span>{/if}
+          <span class="name">{tab.name}</span>
+          {#if session.unread[tab.key]}<span class="badge">{session.unread[tab.key]}</span>{/if}
         </button>
-        <button class="close" title="Close tab" aria-label="Close tab for {t.name}" onclick={() => closeText(t.id)}><Icon name="x" size={14} /></button>
+        <button class="close" title={t('chat.closeTab')} aria-label={t('chat.closeTabFor', { name: tab.name })} onclick={() => closeText(tab.id)}><Icon name="x" size={14} /></button>
       </div>
     {/each}
     {#each dms as dm (dm.key)}
@@ -142,7 +143,7 @@ const openText = $state<Record<string, number[]>>({});
           <span class="name" class:offline={!dm.user}>{dm.name}</span>
           {#if session.unread[dm.key]}<span class="badge">{session.unread[dm.key]}</span>{/if}
         </button>
-        <button class="close" title="Close conversation" aria-label="Close conversation with {dm.name}"
+        <button class="close" title={t('chat.closeDm')} aria-label={t('chat.closeDmWith', { name: dm.name })}
           onclick={() => session.closeDm(dm.key)}><Icon name="x" size={14} /></button>
       </div>
     {/each}
@@ -151,8 +152,10 @@ const openText = $state<Record<string, number[]>>({});
 {/if}
 
 <style>
-  /* Only when the bar sits right under the list, with no stream between */
-  :global(.stack.tabs-under-list:has(> .chat > .tabs-wrap.seam) > .tree) { border-bottom-width: 0; --tree-line: 0px; }
+  /* Right under the list, with no stream between, the list has no lower line: each tab draws its
+     own top line instead (the active one its accent), and the bar beside them stays open */
+  :global(.stack.tabs-under-list > .tree) { border-bottom-width: 0; --tree-line: 0px; }
+  :global(.stack.tabs-under-list) .chat-tab { background-image: linear-gradient(var(--line), var(--line)); background-size: 100% 1px; background-repeat: no-repeat; background-origin: border-box; }
   /* The handle's line replaces the bar's lower border; its grab area lies below, clear of the tabs and their scrollbar */
   :global(.stack.tabs-under-list > .tree > .resize.bottom) { bottom: calc(-7px - var(--tree-line, 1px) - var(--tab-bar, 0px)); --line-at: 0px; }
   :global(.stack:has(.tabs-wrap.seam) .tree-bg) { overflow: hidden; }
@@ -163,8 +166,9 @@ const openText = $state<Record<string, number[]>>({});
   .tabs-wrap.clear { background: none; }
   .tabs-wrap.clear .chat-tabs, .tabs-wrap.own .chat-tabs { background: none; }
   .chat-tabs { position: relative; flex: none; display: flex; overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; background: var(--bg-1); border-bottom: 1px solid var(--line); }
-  .chat-tab { flex: none; display: flex; max-width: 200px; border-right: 1px solid var(--line); border-top: 2px solid transparent; color: var(--text-dim); transition: background 100ms var(--ease), color 100ms var(--ease); }
-  .chat-tab:hover { background: var(--bg-hover); color: var(--text); }
+  .chat-tab { flex: none; display: flex; max-width: 200px; border-right: 1px solid var(--line); border-top: 2px solid transparent; color: var(--text-dim); transition: background 260ms var(--ease), color 260ms var(--ease); }
+  /* The same see-through accent tint and timing as a hovered channel row: quick in, slow out */
+  .chat-tab:hover { background: color-mix(in srgb, var(--accent) 9%, transparent); color: var(--text); transition-duration: 70ms; }
   .chat-tab.active { background: var(--bg-2); color: var(--text); border-top-color: var(--accent); }
   [role='tab'] { min-width: 0; height: var(--control-h); display: flex; align-items: center; gap: 6px; padding: 0 10px; color: inherit; font-size: 13px; }
   [role='tab'] :global(svg) { flex: none; }

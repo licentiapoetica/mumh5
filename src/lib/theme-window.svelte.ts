@@ -1,21 +1,23 @@
 import { mount, unmount } from 'svelte';
 import ThemeCreator from '../ui/ThemeCreator.svelte';
 import { startHints } from './hints.ts';
+import { followLook, raiseWindow } from './popup-look.ts';
 import { desktop } from './native.ts';
 import { studio } from './theme-studio.svelte.ts';
+import { t } from './i18n.svelte.ts';
 
 // The creator in a window of its own, an empty page that runs on this page's state, so the app
 // behind it keeps its layout and shows every change at once.
 class ThemeWindow {
   private win: Window | null = null;
   private view: ReturnType<typeof mount> | null = null;
-  private look: MutationObserver | null = null;
+  private unfollow: (() => void) | null = null;
   private listeners: AbortController | null = null;
 
   /** from: the window of the button, which needs the click to be allowed to open another. */
   show(from: Window = window) {
     if (this.win && !this.win.closed) {
-      this.win.focus();
+      raiseWindow(this.win, 'mumh5-themes');
       return;
     }
     // The desktop app only allows this window from its main page. A phone has no windows.
@@ -27,21 +29,8 @@ class ThemeWindow {
     }
     const doc = w.document;
     doc.head.replaceChildren();
-    doc.title = 'Theme creator';
-    for (const el of document.querySelectorAll<HTMLLinkElement | HTMLStyleElement>('link[rel="stylesheet"], style')) {
-      const copy = el.cloneNode(true) as HTMLElement;
-      // The empty page has no address of its own to resolve a relative one against
-      if (el instanceof HTMLLinkElement) copy.setAttribute('href', el.href);
-      doc.head.append(copy);
-    }
-    // The theme being edited is on the app's root element
-    const follow = () => {
-      for (const a of [...doc.documentElement.attributes]) doc.documentElement.removeAttribute(a.name);
-      for (const a of document.documentElement.attributes) doc.documentElement.setAttribute(a.name, a.value);
-    };
-    follow();
-    this.look = new MutationObserver(follow);
-    this.look.observe(document.documentElement, { attributes: true });
+    doc.title = t('creator.title');
+    this.unfollow = followLook(doc);
 
     const box = doc.createElement('div');
     box.style.height = '100%';
@@ -63,14 +52,22 @@ class ThemeWindow {
     w.focus();
   }
 
+  /** Starts something in the creator from a button; reads the button's window first, since
+   *  starting closes a Settings dialog and with it the button. */
+  openFrom(button: HTMLElement, start: () => void) {
+    const from = button.ownerDocument.defaultView ?? window;
+    start();
+    this.show(from);
+  }
+
   close() {
     const w = this.win;
     if (!w) return;
     this.win = null;
     this.listeners?.abort();
     this.listeners = null;
-    this.look?.disconnect();
-    this.look = null;
+    this.unfollow?.();
+    this.unfollow = null;
     if (this.view) unmount(this.view);
     this.view = null;
     if (!w.closed) w.close();

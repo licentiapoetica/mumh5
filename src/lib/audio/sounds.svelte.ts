@@ -27,7 +27,10 @@ const AUDIO = /\.(wav|mp3|ogg|oga|opus|flac|m4a|aac|webm)$/i;
 // A clip that never starts or never reports its end must not hold the one playback slot.
 const START_LIMIT = 5000;
 const UNKNOWN_LENGTH_LIMIT = 60000;
-const STANDARD_FAILED = 'Could not load the standard pack';
+import { soundName } from '../sound-labels.ts';
+import { packError } from '../pack-errors.ts';
+import { t } from '../i18n.svelte.ts';
+const standardFailed = () => t('soundError.standard');
 const VOLUME_SAVE_DELAY = 300;
 
 function earlierInstall(): boolean {
@@ -61,7 +64,7 @@ class Sounds {
   constructor() {
     voice.onPtt = down => { void this.play(down ? 'pttDown' : 'pttUp'); };
     voice.onTalkingWhileMuted = () => { void this.play('talkingWhileMuted'); };
-    this.ready = this.initialize().catch(e => this.error(`Could not load sounds: ${e.message}`)).finally(() => { this.loaded = true; });
+    this.ready = this.initialize().catch(e => this.error(t('soundError.sounds', { error: packError(e.message) }))).finally(() => { this.loaded = true; });
     addEventListener('pagehide', () => this.flush());
   }
 
@@ -117,7 +120,7 @@ class Sounds {
         const url = URL.createObjectURL(new Blob([readPackClip(pack.bytes, path, pack.limits)], { type: 'audio/wav' }));
         pack.urls.set(path, url);
         return url;
-      } catch (e) { this.error(`Could not read ${path}: ${(e as Error).message}`); }
+      } catch (e) { this.error(t('soundError.read', { name: path, error: packError((e as Error).message) })); }
     }
     return undefined;
   }
@@ -141,14 +144,14 @@ class Sounds {
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const bytes = new Uint8Array(await response.arrayBuffer());
         this.standard = this.openPack(bytes, listAudioPack(bytes));
-        this.errors = this.errors.filter(e => !e.startsWith(STANDARD_FAILED));
-      } catch (e) { this.error(`${STANDARD_FAILED}: ${(e as Error).message}`); }
+        this.errors = this.errors.filter(e => !e.startsWith(standardFailed()));
+      } catch (e) { this.error(`${standardFailed()}: ${packError((e as Error).message)}`); }
     }
     const saved = this.settings.pack;
     if (saved && !this.userPack) {
       try {
         const blob = await this.read(saved.id ? `pack:${saved.id}` : 'pack');
-        if (!blob) throw new Error('The saved ZIP is missing.');
+        if (!blob) throw new Error(t('soundError.zipMissing'));
         const bytes = new Uint8Array(await blob.arrayBuffer());
         let names: Iterable<string>;
         if (saved.id) names = listAudioPack(bytes, this.limits);
@@ -161,7 +164,7 @@ class Sounds {
         }
         // The user may have switched packs while this one was being read
         if (!this.userPack && (!saved.id || this.settings.pack?.id === saved.id)) this.userPack = this.openPack(bytes, names, this.limits);
-      } catch (e) { this.error(`Could not load ${saved.name}: ${(e as Error).message} Using the standard pack.`); }
+      } catch (e) { this.error(t('soundError.pack', { name: saved.name, error: packError((e as Error).message) })); }
     }
     this.refreshClips();
   }
@@ -175,12 +178,12 @@ class Sounds {
           const { recovered, ...saved } = disk;
           delete this.settings.pack;
           Object.assign(this.settings, saved);
-          if (recovered) this.error('Sound settings were damaged and have been reset. Saved packs and files were kept.');
+          if (recovered) this.error(t('soundError.damaged'));
         } else migrate = true;
       } catch (e) {
         // Saving now would replace a file that may be fine with stale settings.
         this.saveBlocked = true;
-        this.error(`Could not read sound settings, so changes will not be saved: ${(e as Error).message}`);
+        this.error(t('soundError.readSettings', { error: (e as Error).message }));
       }
     }
     for (const { id } of SOUND_EVENTS) {
@@ -197,7 +200,7 @@ class Sounds {
           delete custom.data;
           this.urls.set(id, URL.createObjectURL(blob));
         } else delete this.settings.custom[id];
-      } catch (e) { this.error(`Could not load ${custom.name}: ${(e as Error).message}`); }
+      } catch (e) { this.error(t('soundError.load', { name: custom.name, error: (e as Error).message })); }
     }
     await this.persist();
   }
@@ -210,7 +213,7 @@ class Sounds {
     try {
       if (desktop) await desktop.sounds.save(snapshot);
       else save('mumh5.sounds', snapshot);
-    } catch (e) { this.error(`Could not save sound settings: ${(e as Error).message}`); }
+    } catch (e) { this.error(t('soundError.save', { error: (e as Error).message })); }
   }
 
   // Writes a change the volume slider is still holding back.
@@ -287,10 +290,10 @@ class Sounds {
 
   async setCustom(ev: SoundEvent, file: File): Promise<string | null> {
     await this.ready;
-    if (file.size > this.limits.file) return `${file.name} is larger than ${audioSize(this.limits.file)}`;
-    if (!/^audio\//.test(file.type) && !AUDIO.test(file.name)) return `${file.name} is not an audio file`;
+    if (file.size > this.limits.file) return t('soundError.larger', { name: file.name, size: audioSize(this.limits.file) });
+    if (!/^audio\//.test(file.type) && !AUDIO.test(file.name)) return t('soundError.notAudio', { name: file.name });
     try { await this.write(`sound:${ev}`, file); }
-    catch (e) { return `Could not store ${file.name}: ${(e as Error).message}`; }
+    catch (e) { return t('soundError.store', { name: file.name, error: (e as Error).message }); }
     const old = this.urls.get(ev);
     if (old) URL.revokeObjectURL(old);
     this.urls.set(ev, URL.createObjectURL(file));
@@ -302,7 +305,7 @@ class Sounds {
   async reset(ev: SoundEvent): Promise<void> {
     await this.ready;
     try { await this.remove(`sound:${ev}`); }
-    catch (e) { this.error(`Could not reset sound: ${(e as Error).message}`); return; }
+    catch (e) { this.error(t('soundError.reset', { error: (e as Error).message })); return; }
     delete this.settings.custom[ev];
     delete this.settings.clips?.[ev];
     const url = this.urls.get(ev);
@@ -356,9 +359,9 @@ class Sounds {
     if (id === (this.settings.pack?.id ?? '')) return;
     if (!id) return this.activatePack(undefined, null);
     const entry = this.settings.packs.find(p => p.id === id);
-    if (!entry) throw new Error('Sound pack is not in your library.');
+    if (!entry) throw new Error(t('soundError.notInLibrary'));
     const blob = await this.read(`pack:${id}`);
-    if (!blob) throw new Error('The saved sound pack is missing.');
+    if (!blob) throw new Error(t('soundError.packMissing'));
     const bytes = new Uint8Array(await blob.arrayBuffer());
     await this.activatePack(entry, this.openPack(bytes, listAudioPack(bytes, this.limits), this.limits));
   }
@@ -374,9 +377,11 @@ class Sounds {
 
   async importZip(file: File): Promise<PackReport> {
     await this.prepare();
-    if (file.size > this.limits.pack) throw new Error(`Sound packs must be at most ${audioSize(this.limits.pack)}.`);
+    if (file.size > this.limits.pack) throw new Error(t('soundError.packSize', { size: audioSize(this.limits.pack) }));
     const bytes = new Uint8Array(await file.arrayBuffer());
-    const clips = readAudioPack(bytes, this.limits);
+    let clips: ReturnType<typeof readAudioPack>;
+    try { clips = readAudioPack(bytes, this.limits); }
+    catch (e) { throw new Error(packError((e as Error).message)); }
     // Content IDs keep every distinct pack; importing the same archive is a no-op
     // for the library, even when its file name differs.
     const entry = await this.rememberPack(file.name, file, clips);
@@ -384,7 +389,7 @@ class Sounds {
     return {
       assigned: SOUND_EVENTS.flatMap(e => {
         const path = this.automaticClip(e.id);
-        return path && clips.has(path) ? [`${path}: ${e.name}`] : [];
+        return path && clips.has(path) ? [`${path}: ${soundName(e.id)}`] : [];
       }),
       unmatched: [],
       failed: []
@@ -400,9 +405,9 @@ class Sounds {
       // The size of the stored ZIP (file, both headers with the name, end record), known
       // before anything is read. Stored, not compressed: WAV barely shrinks and this runs on the UI thread.
       const archive = folderClips.reduce((n, f) => n + f.size + 76 + 2 * new TextEncoder().encode(inFolder(f)).length, 22);
-      if (folderClips.length > 512 || archive > this.limits.pack) throw new Error(`Sound pack folders must be at most ${audioSize(this.limits.pack)} and 512 clips.`);
+      if (folderClips.length > 512 || archive > this.limits.pack) throw new Error(t('soundError.folderSize', { size: audioSize(this.limits.pack) }));
       for (const file of folderClips.sort((a, b) => a.webkitRelativePath.localeCompare(b.webkitRelativePath))) {
-        if (file.size > this.limits.file) throw new Error(`${file.name} is larger than ${audioSize(this.limits.file)}.`);
+        if (file.size > this.limits.file) throw new Error(`${t('soundError.larger', { name: file.name, size: audioSize(this.limits.file) })}.`);
         entries[inFolder(file)] = new Uint8Array(await file.arrayBuffer());
       }
       const name = folderClips[0].webkitRelativePath.split('/')[0];
@@ -520,7 +525,7 @@ class Sounds {
     } catch (e) {
       if (generation !== this.generation) return;
       this.stop();
-      this.error(`Could not play ${SOUND_EVENTS.find(x => x.id === ev)?.name}: ${(e as Error).message}`);
+      this.error(t('soundError.play', { name: soundName(ev), error: (e as Error).message }));
     }
   }
 }

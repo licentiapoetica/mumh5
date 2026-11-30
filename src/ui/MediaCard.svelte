@@ -1,16 +1,18 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
   import Icon from './Icon.svelte';
+  import { t } from '../lib/i18n.svelte.ts';
 
   // fit: as wide as the picture inside, so an upright one has no empty space beside it
-  let { name, detail, icon = 'file', href, file = false, failed = false, fit = false, progress, actions, children }: {
+  // extra: shown under the heading (a file's transfer details); progressLabel: what the bar measures
+  let { name, detail, icon = 'file', href, file = false, failed = false, fit = false, progress, progressLabel, actions, extra, children }: {
     name: string; detail: string; icon?: string; href?: string; file?: boolean; failed?: boolean; fit?: boolean;
-    progress?: number; actions?: Snippet; children?: Snippet;
+    progress?: number; progressLabel?: string; actions?: Snippet; extra?: Snippet; children?: Snippet;
   } = $props();
 
   // Remote hosts decide whether a URL downloads; a normal link may just open the media.
   const remote = $derived(/^https?:/i.test(href ?? ''));
-  const action = $derived(`${remote ? 'Open' : 'Download'} ${name}`);
+  const action = $derived(remote ? t('media.openNamed', { name }) : t('media.downloadNamed', { name }));
 </script>
 
 <div class="media-card" class:file class:failed class:fit>
@@ -27,9 +29,10 @@
       {@render actions?.()}
     </div>
   </div>
+  {@render extra?.()}
   {#if children}<div class="media-body">{@render children()}</div>{/if}
   {#if progress !== undefined}
-    <div class="progress" role="progressbar" aria-label="Downloading {name}" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(progress)}>
+    <div class="progress" role="progressbar" aria-label={progressLabel ?? t('media.downloading', { name })} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(progress)}>
       <span style:width="{Math.max(0, Math.min(100, progress))}%"></span>
     </div>
   {/if}

@@ -1,17 +1,19 @@
 <script lang="ts">
   import Modal from './Modal.svelte';
   import { session } from '../lib/session.svelte.ts';
+  import { t } from '../lib/i18n.svelte.ts';
 
   const p = $derived(session.certPrompt!);
+  const changed = $derived(t('cert.changedText', { server: '\0' }).split('\0'));
 </script>
 
-<Modal title="Server certificate changed" onclose={() => (session.certPrompt = null)} width={520}>
-  <p>The certificate of <strong>{p.hostPort}</strong> is different from the one it had before. This happens when a server is reinstalled, but it can also mean someone is intercepting the connection. Your password has not been sent.</p>
-  <p class="k">Previous</p><code>{p.previous}</code>
-  <p class="k">Now</p><code>{p.fingerprint}</code>
+<Modal title={t('cert.changed')} onclose={() => (session.certPrompt = null)} width={520}>
+  <p>{changed[0]}<strong>{p.hostPort}</strong>{changed[1]}</p>
+  <p class="k">{t('cert.previous')}</p><code>{p.previous}</code>
+  <p class="k">{t('cert.now')}</p><code>{p.fingerprint}</code>
   {#snippet footer()}
-    <button class="btn" onclick={() => (session.certPrompt = null)}>Cancel</button>
-    <button class="btn danger" onclick={() => session.acceptCertificate()}>Trust new certificate</button>
+    <button class="btn" onclick={() => (session.certPrompt = null)}>{t('common.cancel')}</button>
+    <button class="btn danger" onclick={() => session.acceptCertificate()}>{t('cert.trust')}</button>
   {/snippet}
 </Modal>
 

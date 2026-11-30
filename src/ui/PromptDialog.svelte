@@ -1,5 +1,6 @@
 <script lang="ts">
   import Modal from './Modal.svelte';
+  import { t } from '../lib/i18n.svelte.ts';
 
   let { title, label, confirm, danger = false, input = 'text', initial = '', maxlength, text = '', onsubmit, onclose }:
     { title: string; label: string; confirm: string; danger?: boolean; input?: 'text' | 'password' | 'none'; initial?: string; maxlength?: number;
@@ -19,7 +20,7 @@
     {/if}
   </form>
   {#snippet footer()}
-    <button class="btn" onclick={onclose}>Cancel</button>
+    <button class="btn" onclick={onclose}>{t('common.cancel')}</button>
     <button class="btn" class:primary={!danger} class:danger type="submit" form="prompt">{confirm}</button>
   {/snippet}
 </Modal>

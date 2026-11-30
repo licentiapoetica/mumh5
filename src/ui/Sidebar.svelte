@@ -9,12 +9,13 @@
   import { showServerCert } from '../lib/actions.ts';
   import { menu } from '../lib/menu.svelte.ts';
   import { PERM } from '../core/client.ts';
-  import { describeLink } from '../core/link-quality.ts';
+  import { linkLabel } from '../lib/link-label.ts';
   import ResizeHandle from './ResizeHandle.svelte';
   import UserBar from './UserBar.svelte';
   import ServerButton from './ServerButton.svelte';
   import UserSelection from './UserSelection.svelte';
   import ConnectionWave from './ConnectionWave.svelte';
+  import { t } from '../lib/i18n.svelte.ts';
 
   // resizable: false in the phone drawer, which keeps a fixed width
   // handleEdge: which side the resize handle sits on (left when the list is on the right, classic layout)
@@ -51,14 +52,14 @@
   function listMenu(e: MouseEvent) {
     if (session.status !== 'connected') return;
     const here = session.self?.channelId ?? 0;
-    const hereName = session.channel(here)?.name || 'Root';
+    const hereName = session.channel(here)?.name || t('userBar.root');
     const noMake = (id: number) => session.can(id, PERM.MakeChannel) === false && session.can(id, PERM.MakeTempChannel) === false;
     menu.show(e, [
-      { label: 'Create channel...', disabled: noMake(0), action: () => (ui.channelDialog = { mode: 'create', parent: 0 }) },
-      ...(here !== 0 ? [{ label: `Create channel in ${hereName}...`, disabled: noMake(here), action: () => (ui.channelDialog = { mode: 'create', parent: here }) }] : []),
+      { label: t('menu.createChannel'), disabled: noMake(0), action: () => (ui.channelDialog = { mode: 'create', parent: 0 }) },
+      ...(here !== 0 ? [{ label: t('menu.createChannelIn', { name: hereName }), disabled: noMake(here), action: () => (ui.channelDialog = { mode: 'create', parent: here }) }] : []),
       { separator: true, label: '' },
-      { label: 'Expand all', action: () => session.setAllExpanded(true) },
-      { label: 'Collapse all', action: () => session.setAllExpanded(false) }
+      { label: t('menu.expandAll'), action: () => session.setAllExpanded(true) },
+      { label: t('menu.collapseAll'), action: () => session.setAllExpanded(false) }
     ]);
   }
 
@@ -68,27 +69,27 @@
 </script>
 
 <aside class="sidebar" class:fill style:width={resizable && !fill ? `${width}px` : undefined}>
-  {#if resizable && !fill}<ResizeHandle bind:width edge={handleEdge} min={MIN_W} max={maxW} initial={DEFAULT_W} storageKey="mumh5.sidebarWidth" label="Resize channel list" />{/if}
+  {#if resizable && !fill}<ResizeHandle bind:width edge={handleEdge} min={MIN_W} max={maxW} initial={DEFAULT_W} storageKey="mumh5.sidebarWidth" label={t('sidebar.resize')} />{/if}
   <header class:with-server={serverButton}>
     {#if session.status === 'connected'}<ConnectionWave />{/if}
     {#if serverButton}<ServerButton />{/if}
-    <button class="title" onclick={showServerCert} disabled={!cert} title={cert ? (trusted ? 'Valid certificate. Click to view' : 'Self-signed or untrusted certificate. Click to view') : ''}>
+    <button class="title" onclick={showServerCert} disabled={!cert} title={cert ? (trusted ? t('sidebar.certValid') : t('sidebar.certUntrusted')) : ''}>
       <strong>
         {#if marked}<span class="mark">{#if cert}<Icon name={trusted ? 'lock' : 'shield'} size={12} />{/if}</span>{/if}
         <span class="server-name">{session.server?.label ?? 'mumh5'}</span>
       </strong>
-      <span class="status" role="status" onpointerenter={e => (e.currentTarget.title = describeLink(session.client?.link.read(Date.now())))}>
+      <span class="status" role="status" onpointerenter={e => (e.currentTarget.title = linkLabel(session.client?.link.read(Date.now())))}>
         {#if marked}<span class="mark">{#if session.status === 'connected'}<span class="dot"></span>{/if}</span>{/if}
         {#if session.status === 'connected'}
-          Connected{#if session.rtt} , {session.rtt} ms{/if}
-          {#if voice.error}<span class="voice-bad" role="alert" title={voice.error}>Voice not working</span>{/if}
-        {:else if session.status === 'connecting'}Connecting...
-        {:else if session.reconnectDelay != null}Waiting to reconnect
-        {:else}Not connected{/if}
+          {t('creator.sampleConnected')}{#if session.rtt} , {session.rtt} ms{/if}
+          {#if voice.error}<span class="voice-bad" role="alert" title={voice.error}>{t('sidebar.voiceBad')}</span>{/if}
+        {:else if session.status === 'connecting'}{t('userBar.connecting')}
+        {:else if session.reconnectDelay != null}{t('sidebar.waiting')}
+        {:else}{t('userBar.notConnected')}{/if}
       </span>
     </button>
     {#if session.status !== 'idle' || session.reconnectDelay != null}
-      <button class="icon-btn" title="Disconnect" aria-label="Disconnect" onclick={() => session.server && sessions.close(session.server.id)}><Icon name="power" size={18} /></button>
+      <button class="icon-btn" title={t('menu.disconnect')} aria-label={t('menu.disconnect')} onclick={() => session.server && sessions.close(session.server.id)}><Icon name="power" size={18} /></button>
     {/if}
   </header>
 
@@ -101,18 +102,18 @@
           {#each roots as c (c.id)}<ChannelNode channel={c} {onnavigate} />{/each}
         </ul>
         {#if chats && dms.length}
-          <h3>Direct messages</h3>
+          <h3>{t('sidebar.dms')}</h3>
           <ul class="tree">
             {#each dms as dm (dm.key)}
               <li class="dm-row" data-menu-row class:viewing={session.view === dm.key}
-                oncontextmenu={e => { e.stopPropagation(); menu.show(e, [{ label: 'Close conversation', action: () => session.closeDm(dm.key) }, { label: 'Delete history', action: () => session.deleteDm(dm.key) }]); }}>
+                oncontextmenu={e => { e.stopPropagation(); menu.show(e, [{ label: t('chat.closeDm'), action: () => session.closeDm(dm.key) }, { label: t('chat.deleteHistory'), action: () => session.deleteDm(dm.key) }]); }}>
                 <button class="dm"
                   onclick={() => { session.selectView(dm.key); onnavigate(); }}>
                   <Avatar name={dm.name} size={22} src={session.avatar(dm.user?.session)} />
                   <span class="label" class:offline={!dm.user}>{dm.name}</span>
                   {#if session.unread[dm.key]}<span class="badge">{session.unread[dm.key]}</span>{/if}
                 </button>
-                <button class="close" title="Close conversation" aria-label="Close conversation with {dm.name}"
+                <button class="close" title={t('chat.closeDm')} aria-label={t('chat.closeDmWith', { name: dm.name })}
                   onclick={() => session.closeDm(dm.key)}><Icon name="x" size={14} /></button>
               </li>
             {/each}
@@ -125,8 +126,8 @@
 
   {#if self && sessions.voiceSession && sessions.voiceSession !== sessions.active}
     <div class="elsewhere">
-      <span>Voice is on <strong>{sessions.voiceSession.server?.label}</strong>, deafened here</span>
-      <button class="btn" onclick={() => sessions.setVoice(sessions.active)}>Talk here</button>
+      <span>{t('sidebar.voiceElsewhere', { server: sessions.voiceSession.server?.label ?? '' })}</span>
+      <button class="btn" onclick={() => sessions.setVoice(sessions.active)}>{t('sidebar.talkHere')}</button>
     </div>
   {/if}
   <UserBar toolbar={fill} />
@@ -135,7 +136,8 @@
 <style>
   .sidebar { position: relative; width: 260px; flex: none; display: flex; flex-direction: column; background: var(--bg-1); min-height: 0; }
   .sidebar.fill { width: 100%; height: 100%; }
-  header { position: relative; isolation: isolate; height: var(--header-h); flex: none; display: flex; align-items: center; gap: 8px; padding: 0 10px 0 0; border-bottom: 1px solid var(--line); }
+  /* Like the toolbar above it, unless a theme gives it a color of its own */
+  header { position: relative; isolation: isolate; height: var(--header-h); flex: none; display: flex; align-items: center; gap: 8px; padding: 0 10px 0 0; border-bottom: 1px solid var(--line); background: var(--server-header, var(--bg-0)); }
   header.with-server { padding-left: 8px; }
   /* Reaches the server button, so no dead gap between the two */
   header.with-server .title { margin-left: -8px; padding-left: 10px; }

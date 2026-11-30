@@ -50,6 +50,9 @@ export function androidVoiceListen(fn: (action: string) => void): boolean {
 }
 
 // What the notification shows; ignored by the shell while voice is not running
-export function androidVoiceUpdate(state: { text: string; muted: boolean; deafened: boolean }): void {
+export function androidVoiceUpdate(state: {
+  text: string; muted: boolean; deafened: boolean;
+  mute: string; unmute: string; deafen: string; undeafen: string; leave: string;
+}): void {
   call('update', state)?.catch(() => {});
 }

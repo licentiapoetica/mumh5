@@ -6,6 +6,7 @@
   import { makeServerIcon } from '../lib/images.ts';
   import { isWeb } from '../lib/native.ts';
   import { proxyInfo } from '../lib/web.svelte.ts';
+  import { t } from '../lib/i18n.svelte.ts';
 
   // prefill: values for a new server, e.g. picked from the public list
   let { server, prefill, onclose }: { server: SavedServer | null; prefill?: { host?: string; port?: number; label?: string }; onclose: () => void } = $props();
@@ -59,7 +60,7 @@
     iconPicker.value = '';
     if (!file) return;
     iconError = '';
-    try { icon = await makeServerIcon(file); } catch { iconError = 'Could not read this image.'; }
+    try { icon = await makeServerIcon(file); } catch { iconError = t('common.badImage'); }
   }
 
   const valid = $derived(host.trim() && username.trim() && port > 0 && port < 65536);
@@ -91,53 +92,53 @@
   }
 </script>
 
-<Modal title={initial ? 'Edit server' : 'Add a server'} {onclose}>
+<Modal title={initial ? t('connect.edit') : t('home.addServer')} {onclose}>
   <form id="connect" onsubmit={saveAndConnect}>
     {#if listed}
-      <label for="c-host">Server</label>
+      <label for="c-host">{t('access.group.server')}</label>
       <select id="c-host" value={pick} onchange={e => choose(e.currentTarget.value)}>
         {#each listed as s (`${s.host}:${s.port}`)}<option value={`${s.host}:${s.port}`}>{s.label === s.host ? '' : `${s.label} - `}{s.host}{s.port !== 64738 ? `:${s.port}` : ''}</option>{/each}
       </select>
-      <p class="note">This proxy connects to the servers listed here.</p>
+      <p class="note">{t('connect.proxyList')}</p>
     {:else}
-      <label for="c-host">Address</label>
+      <label for="c-host">{t('common.address')}</label>
       <div class="row">
         <input id="c-host" bind:value={host} placeholder="mumble.example.com" autocomplete="off" required />
-        <input class="port" type="number" bind:value={port} min="1" max="65535" aria-label="Port" />
+        <input class="port" type="number" bind:value={port} min="1" max="65535" aria-label={t('connect.port')} />
       </div>
     {/if}
     {#if isWeb && proxyInfo.error}<p class="err">{proxyInfo.error}</p>{/if}
-    <label for="c-user">Username</label>
+    <label for="c-user">{t('connect.username')}</label>
     <input id="c-user" bind:value={username} autocomplete="username" required />
-    <label for="c-pass">Password <span class="opt">(optional)</span></label>
+    <label for="c-pass">{t('common.password')} <span class="opt">{t('settings.optional')}</span></label>
     <input id="c-pass" type="password" bind:value={password} autocomplete="current-password" />
-    <label class="check"><input type="checkbox" bind:checked={autoConnect} /> Connect when mumh5 starts</label>
-    <label class="check"><input type="checkbox" bind:checked={autoReconnect} /> Automatically reconnect</label>
-    <p class="note">Retry connection loss and kicks after 5 seconds, backing off to 30 seconds. Disconnecting yourself, bans, login rejections and certificate changes stop retries.</p>
+    <label class="check"><input type="checkbox" bind:checked={autoConnect} /> {t('connect.autoConnect')}</label>
+    <label class="check"><input type="checkbox" bind:checked={autoReconnect} /> {t('connect.autoReconnect')}</label>
+    <p class="note">{t('connect.reconnectHelp')}</p>
     {#if identities.list.length > 1}
-      <label for="c-id">Identity</label>
+      <label for="c-id">{t('connect.identity')}</label>
       <select id="c-id" bind:value={identityId} onchange={identityChanged}>
-        <option value="">Default ({identities.default?.name})</option>
+        <option value="">{t('connect.defaultIdentity', { name: identities.default?.name ?? '' })}</option>
         {#each identities.list as i (i.id)}<option value={i.id}>{i.name}</option>{/each}
       </select>
     {/if}
-    <label for="c-label">Label <span class="opt">(optional)</span></label>
-    <input id="c-label" bind:value={label} placeholder={host || 'My server'} />
-    <label for="c-icon">Icon <span class="opt">(optional)</span></label>
+    <label for="c-label">{t('connect.label')} <span class="opt">{t('settings.optional')}</span></label>
+    <input id="c-label" bind:value={label} placeholder={host || t('connect.myServer')} />
+    <label for="c-icon">{t('roles.icon')} <span class="opt">{t('settings.optional')}</span></label>
     <div class="icon-row">
       <span class="preview">
         {#if icon}<img src={icon} alt="" />{:else}{(label || host || '?').trim().slice(0, 2).toUpperCase()}{/if}
       </span>
-      <button id="c-icon" type="button" class="btn" onclick={() => iconPicker.click()}>{icon ? 'Change image' : 'Choose image'}</button>
-      {#if icon}<button type="button" class="btn" onclick={() => (icon = '')}>Remove</button>{/if}
+      <button id="c-icon" type="button" class="btn" onclick={() => iconPicker.click()}>{icon ? t('background.change') : t('background.choose')}</button>
+      {#if icon}<button type="button" class="btn" onclick={() => (icon = '')}>{t('common.remove')}</button>{/if}
       <input bind:this={iconPicker} type="file" accept="image/*" hidden onchange={pickIcon} />
     </div>
     {#if iconError}<p class="err">{iconError}</p>{/if}
   </form>
   {#snippet footer()}
-    {#if initial}<button class="btn danger" onclick={remove}>Remove</button><span style="flex:1"></span>{/if}
-    <button class="btn" onclick={onclose}>Cancel</button>
-    <button class="btn primary" type="submit" form="connect" disabled={!valid}>Save and connect</button>
+    {#if initial}<button class="btn danger" onclick={remove}>{t('common.remove')}</button><span style="flex:1"></span>{/if}
+    <button class="btn" onclick={onclose}>{t('common.cancel')}</button>
+    <button class="btn primary" type="submit" form="connect" disabled={!valid}>{t('connect.saveConnect')}</button>
   {/snippet}
 </Modal>
 

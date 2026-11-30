@@ -1,10 +1,11 @@
 // Drives the browser build through the web proxy against a real Mumble server.
 //   npm run build:web && MUMBLE_TEST_HOST=localhost:64739 npm run test:e2e:web
-// The page runs in a plain Chromium window (Electron without the preload), served by the bundled proxy.
+// The page runs in a plain Chromium window (Electron without the preload), served by the Rust gateway (test/e2e/gateway.ts).
+import './english.ts';
 import { _electron as electron } from 'playwright-core';
 import electronPath from 'electron';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { startGateway } from './gateway.ts';
 import { mkdtempSync, existsSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -41,18 +42,15 @@ function within<T>(p: Promise<T>, label: string, ms = 10000): Promise<T> {
   return Promise.race([p, new Promise<T>((_, rej) => setTimeout(() => rej(new Error(`Timed out waiting for: ${label}`)), ms))]);
 }
 
-// The bundled proxy, as it would be deployed: one allowed server, serving dist-web
+// The gateway, as it would be deployed: one allowed server, serving dist-web
 const proxyPort = 18000 + Math.floor(Math.random() * 1000);
 const { ELECTRON_RUN_AS_NODE, ...env } = process.env;
-const proxy = spawn(process.execPath, [path.join(root, 'dist-proxy/proxy.mjs')], {
-  env: { ...env, MUMH5_PORT: String(proxyPort), MUMH5_SERVERS: `${target}=Test Server`, MUMH5_DEFAULT_SERVER: target, MUMH5_STUN_PORT: String(proxyPort + 1000), MUMH5_STUN_BIND: '127.0.0.1',
-    // Everything is on this machine, so the relay has to be allowed to reach loopback
-    MUMH5_ALLOW_PRIVATE: '1', MUMH5_TURN_IP: '127.0.0.1' }, stdio: ['ignore', 'pipe', 'inherit']
-});
-await within(new Promise<void>((res, rej) => {
-  proxy.stdout.on('data', d => { if (String(d).includes('listening')) res(); });
-  proxy.on('exit', code => rej(new Error(`proxy exited with ${code}`)));
-}), 'proxy start');
+const { process: proxy } = await within(startGateway({
+  ...env, MUMH5_PORT: String(proxyPort), MUMH5_SERVERS: `${target}=Test Server`, MUMH5_DEFAULT_SERVER: target, MUMH5_STUN_PORT: String(proxyPort + 1000), MUMH5_STUN_BIND: '127.0.0.1',
+  // Everything is on this machine. The relay announces loopback and may always reach its own
+  // address; MUMH5_ALLOW_PRIVATE does not open it to other private peers (it did in the Node proxy)
+  MUMH5_ALLOW_PRIVATE: '1', MUMH5_TURN_IP: '127.0.0.1'
+}), 'gateway start', 600000);
 
 const downloads = mkdtempSync(path.join(tmpdir(), 'mumh5-e2e-dl-'));
 const browser = () => electron.launch({
@@ -69,6 +67,8 @@ try {
   const page = await app.firstWindow();
   page.on('console', m => { if (m.type() === 'error') console.log('[page]', m.text()); });
   await page.setViewportSize({ width: 1280, height: 800 });
+  // Settings in the page, where the steps look for it, not in a window of its own
+  await page.evaluate(() => localStorage.setItem('mumh5.settingsInline', '1'));
   assert.equal(await page.evaluate(() => 'mumh5Native' in window), false, 'no desktop API in the page');
 
   // Identity: created through the proxy, kept in the browser
@@ -275,6 +275,7 @@ try {
   const page2 = await second.firstWindow();
   page2.on('console', m => { if (m.type() === 'error') console.log('[page2]', m.text()); });
   await page2.setViewportSize({ width: 1280, height: 800 });
+  await page2.evaluate(() => localStorage.setItem('mumh5.settingsInline', '1'));
   await page2.getByRole('button', { name: /Create a new identity/ }).click();
   const carol = `webcarol${Date.now() % 100000}`;
   // This browser is made to use the built-in Opus codec, as one without WebCodecs audio would

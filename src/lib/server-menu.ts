@@ -5,6 +5,7 @@ import { sessions } from './session.svelte.ts';
 import { store, type SavedServer } from './settings.svelte.ts';
 import { ui } from './ui.svelte.ts';
 import { PERM } from '../core/client.ts';
+import { t } from './i18n.svelte.ts';
 
 // Waiting for an automatic reconnect counts as connecting, so it shows and can be stopped
 export function serverState(id: string): string {
@@ -32,32 +33,32 @@ function connectionItems(s: SavedServer): MenuItem[] {
   const state = serverState(s.id);
   return [
     state === 'idle'
-      ? { label: 'Connect', action: () => sessions.open(s) }
-      : { label: 'Disconnect', action: () => sessions.close(s.id) },
+      ? { label: t('home.connect'), action: () => sessions.open(s) }
+      : { label: t('menu.disconnect'), action: () => sessions.close(s.id) },
     ...(state === 'connected' && sessions.voiceId !== s.id
-      ? [{ label: 'Talk here', action: () => { sessions.select(s.id); sessions.setVoice(sessions.byServer(s.id)!); } }]
+      ? [{ label: t('sidebar.talkHere'), action: () => { sessions.select(s.id); sessions.setVoice(sessions.byServer(s.id)!); } }]
       : [])
   ];
 }
 
-function editItems(s: SavedServer, onedit = (server: SavedServer) => { ui.editServer = server; }): MenuItem[] {
+function editItems(s: SavedServer): MenuItem[] {
   return [
-    { label: 'Change icon...', action: () => pickIcon(s.id) },
-    ...(s.icon ? [{ label: 'Remove icon', action: () => store.setServerIcon(s.id, undefined) }] : []),
-    { label: 'Edit...', action: () => onedit(s) }
+    { label: t('menu.changeIcon'), action: () => pickIcon(s.id) },
+    ...(s.icon ? [{ label: t('menu.removeIcon'), action: () => store.setServerIcon(s.id, undefined) }] : []),
+    { label: t('menu.edit'), action: () => { ui.editServer = s; } }
   ];
 }
 
 // A tile in the server list
-export function railMenu(s: SavedServer, i: number, options: { horizontal?: boolean; onedit?: (server: SavedServer) => void } = {}): MenuItem[] {
+export function railMenu(s: SavedServer, i: number): MenuItem[] {
   return [
     { header: true, label: s.label },
     ...connectionItems(s),
     { separator: true, label: '' },
-    { label: options.horizontal ? 'Move left' : 'Move up', disabled: i === 0, action: () => store.moveServer(s.id, i - 1) },
-    { label: options.horizontal ? 'Move right' : 'Move down', disabled: i === store.servers.length - 1, action: () => store.moveServer(s.id, i + 1) },
+    { label: t('common.moveUp'), disabled: i === 0, action: () => store.moveServer(s.id, i - 1) },
+    { label: t('common.moveDown'), disabled: i === store.servers.length - 1, action: () => store.moveServer(s.id, i + 1) },
     { separator: true, label: '' },
-    ...editItems(s, options.onedit)
+    ...editItems(s)
   ];
 }
 
@@ -67,7 +68,7 @@ export function currentServerMenu(s: SavedServer | undefined): MenuItem[] {
   return [
     ...(s ? [{ header: true, label: s.label }, ...connectionItems(s), { separator: true, label: '' }, ...editItems(s), { separator: true, label: '' }] : []),
     ...(others.length ? [
-      { header: true, label: 'Switch to' },
+      { header: true, label: t('menu.switchTo') },
       ...others.map(o => {
         const unread = serverUnread(o.id);
         return { label: unread ? `${o.label} (${unread > 99 ? '99+' : unread})` : o.label, action: () => sessions.open(o) };
@@ -76,15 +77,15 @@ export function currentServerMenu(s: SavedServer | undefined): MenuItem[] {
     ] : []),
     ...(sessions.active.status !== 'idle'
       ? [sessions.homeShown
-        ? { label: 'Back to server', action: () => (sessions.homeShown = false) }
-        : { label: 'Go to home screen', action: () => (sessions.homeShown = true) }]
+        ? { label: t('rail.back'), action: () => (sessions.homeShown = false) }
+        : { label: t('rail.home'), action: () => (sessions.homeShown = true) }]
       : []),
     ...(sessions.active.status === 'connected'
-      ? [{ label: 'Roles and members...', disabled: sessions.active.can(0, PERM.Write) !== true, action: () => (ui.rolesDialog = {}) }]
+      ? [{ label: t('menu.roles'), disabled: sessions.active.can(0, PERM.Write) !== true, action: () => (ui.rolesDialog = {}) }]
       : []),
-    { label: 'Add a server...', action: () => (ui.addServer = {}) },
+    { label: t('menu.addServer'), action: () => (ui.addServer = {}) },
     // The public list and its pings need the desktop app
-    ...(desktop ? [{ label: 'Browse public servers...', action: () => (ui.publicServers = true) }] : []),
-    { label: 'Show server list', action: () => { store.settings.railHidden = false; store.saveSettings(); } }
+    ...(desktop ? [{ label: t('menu.browsePublic'), action: () => (ui.publicServers = true) }] : []),
+    { label: t('menu.showServers'), action: () => { store.settings.railHidden = false; store.saveSettings(); } }
   ];
 }

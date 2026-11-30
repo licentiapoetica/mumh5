@@ -1,6 +1,6 @@
 <script lang="ts">
   import { stripMark } from '../core/text-signal.ts';
-  import { stripDisplayName } from '../core/display-name.ts';
+  import { stripProfileMarks } from '../core/banner.ts';
   import Icon from './Icon.svelte';
   import Avatar from './Avatar.svelte';
   import Members from './Members.svelte';
@@ -16,6 +16,7 @@
   import { renderIncoming } from '../lib/html.ts';
   import { share } from '../lib/share.svelte.ts';
   import { sessions } from '../lib/session.svelte.ts';
+  import { t } from '../lib/i18n.svelte.ts';
 
   let { onnavigate, onclose }: { onnavigate: () => void; onclose: () => void } = $props();
 
@@ -30,7 +31,7 @@
   $effect(() => { if (user?.commentHash && !user.comment) session.loadComment(user.session); });
 
   const description = $derived(channel?.description ? renderIncoming(stripMark(channel.description), store.trustedHosts).html : '');
-  const comment = $derived(user?.comment ? renderIncoming(stripDisplayName(user.comment), store.trustedHosts).html : '');
+  const comment = $derived(user?.comment ? renderIncoming(stripProfileMarks(user.comment), store.trustedHosts).html : '');
   const pendingDescription = $derived(!!channel?.descriptionHash && !channel.description);
   const pendingComment = $derived(!!user?.commentHash && !user.comment);
 
@@ -42,20 +43,20 @@
 
 </script>
 
-<aside class="panel" aria-label="Details" style:width="{width}px">
-  <ResizeHandle bind:width edge="left" min={MIN_W} max={maxW} initial={DEFAULT_W} storageKey="mumh5.panelWidth" label="Resize panel" />
+<aside class="panel" aria-label={t('common.details')} style:width="{width}px">
+  <ResizeHandle bind:width edge="left" min={MIN_W} max={maxW} initial={DEFAULT_W} storageKey="mumh5.panelWidth" label={t('panel.resize')} />
   {#if panel.kind === 'members' || (!channel && !user)}
-    <header><h2>Members</h2><button class="icon-btn" onclick={onclose} aria-label="Close"><Icon name="x" size={18} /></button></header>
+    <header><h2>{t('roles.members')}</h2><button class="icon-btn" onclick={onclose} aria-label={t('common.close')}><Icon name="x" size={18} /></button></header>
     <Members {onnavigate} />
   {:else if channel && panel.kind === 'channel'}
     <header>
-      <h2>{channel.name || 'Root'}</h2>
-      <button class="icon-btn" onclick={() => session.closePanel()} aria-label="Close"><Icon name="x" size={18} /></button>
+      <h2>{channel.name || t('userBar.root')}</h2>
+      <button class="icon-btn" onclick={() => session.closePanel()} aria-label={t('common.close')}><Icon name="x" size={18} /></button>
     </header>
     <div class="tabs" role="tablist">
-      <button role="tab" aria-selected={panel.tab === 'info'} class:active={panel.tab === 'info'} onclick={() => session.showChannel(channel.id, 'info')}>Info</button>
+      <button role="tab" aria-selected={panel.tab === 'info'} class:active={panel.tab === 'info'} onclick={() => session.showChannel(channel.id, 'info')}>{t('panel.info')}</button>
       <button role="tab" aria-selected={panel.tab === 'chat'} class:active={panel.tab === 'chat'} onclick={() => session.showChannel(channel.id, 'chat')}>
-        Chat{#if session.unread[`ch:${channel.id}`]}<span class="badge">{session.unread[`ch:${channel.id}`]}</span>{/if}
+        {t('sound.group.chat')}{#if session.unread[`ch:${channel.id}`]}<span class="badge">{session.unread[`ch:${channel.id}`]}</span>{/if}
       </button>
     </div>
     {#if panel.tab === 'info'}
@@ -63,47 +64,47 @@
         {#if description}
           <div class="html">{@html description}</div>
         {:else if pendingDescription}
-          <p class="dim">Loading description...</p>
+          <p class="dim">{t('channel.loadingDescription')}</p>
         {:else}
-          <p class="dim">This channel has no description.</p>
+          <p class="dim">{t('panel.noChannelDescription')}</p>
         {/if}
-        <p class="dim small">{session.usersIn(channel.id).length} here, {session.subtreeUserCount(channel.id)} including subchannels{channel.maxUsers ? `, limit ${channel.maxUsers}` : ''}{channel.temporary ? ', temporary' : ''}</p>
+        <p class="dim small">{t('panel.count', { here: session.usersIn(channel.id).length, all: session.subtreeUserCount(channel.id) })}{channel.maxUsers ? `, ${t('panel.limit', { n: channel.maxUsers })}` : ''}{channel.temporary ? `, ${t('panel.temporary')}` : ''}</p>
         <div class="actions">
           {#if session.isText(channel.id)}
-            <button class="btn primary" onclick={() => { session.selectView(`ch:${channel.id}`); onnavigate(); }}>Open text channel</button>
+            <button class="btn primary" onclick={() => { session.selectView(`ch:${channel.id}`); onnavigate(); }}>{t('panel.openText')}</button>
           {:else if session.self?.channelId === channel.id}
-            <span class="here">You are in this channel</span>
+            <span class="here">{t('panel.here')}</span>
           {:else}
             <button class="btn primary" onclick={() => { session.joinChannel(channel.id); onnavigate(); }}>
-              {channel.canEnter ? 'Join channel' : 'Enter password'}
+              {channel.canEnter ? t('panel.join') : t('panel.enterPassword')}
             </button>
           {/if}
-          <button class="btn" onclick={() => session.showChannel(channel.id, 'chat')}>Open chat</button>
+          <button class="btn" onclick={() => session.showChannel(channel.id, 'chat')}>{t('panel.openChat')}</button>
         </div>
       </div>
     {:else}
       <ChatLog key={`ch:${channel.id}`}>
-        {#snippet empty()}<p class="dim pad">Messages sent here go to everyone in #{channel.name || 'Root'}, even if you are not in it.</p>{/snippet}
+        {#snippet empty()}<p class="dim pad">{t('panel.chatHelp', { name: channel.name || t('userBar.root') })}</p>{/snippet}
       </ChatLog>
-      <Composer target={`ch:${channel.id}`} placeholder={`Message #${channel.name || 'Root'}`} />
+      <Composer target={`ch:${channel.id}`} placeholder={t('chat.placeholder', { target: `#${channel.name || t('userBar.root')}` })} />
     {/if}
   {:else if user}
     <header>
-      <h2>{isSelf ? 'Your profile' : 'Profile'}</h2>
-      <button class="icon-btn" onclick={() => session.closePanel()} aria-label="Close"><Icon name="x" size={18} /></button>
+      <h2>{isSelf ? t('userBar.yourProfile') : t('panel.profile')}</h2>
+      <button class="icon-btn" onclick={() => session.closePanel()} aria-label={t('common.close')}><Icon name="x" size={18} /></button>
     </header>
     <div class="body">
       <div class="who" role="presentation" oncontextmenu={e => menu.show(e, userMenu(user))}>
         <Avatar name={store.displayName(user)} size={56} speaking={voice.talking[user.session] || (isSelf && voice.transmitting)} src={session.avatar(user.session)} keep />
         <div class="who-text">
           <h3>{store.displayName(user)}</h3>
-          <p class="where" title="Current channel"><Icon name="channel" size={14} /><span>{session.channel(user.channelId)?.name || 'Root'}</span></p>
-          {#if store.displayName(user) !== user.name}<p class="dim small">Account: {user.name}</p>{/if}
+          <p class="where" title={t('panel.currentChannel')}><Icon name="channel" size={14} /><span>{session.channel(user.channelId)?.name || t('userBar.root')}</span></p>
+          {#if store.displayName(user) !== user.name}<p class="dim small">{t('panel.account', { name: user.name })}</p>{/if}
           <p class="flags">
-            {#if user.selfMute || user.mute}<span>{user.mute ? 'server muted' : 'muted'}</span>{/if}
-            {#if user.selfDeaf || user.deaf}<span>{user.deaf ? 'server deafened' : 'deafened'}</span>{/if}
-            {#if user.prioritySpeaker}<span>priority speaker</span>{/if}
-            {#if user.recording}<span class="bad">recording</span>{/if}
+            {#if user.selfMute || user.mute}<span>{user.mute ? t('panel.flag.serverMuted') : t('panel.flag.muted')}</span>{/if}
+            {#if user.selfDeaf || user.deaf}<span>{user.deaf ? t('panel.flag.serverDeafened') : t('panel.flag.deafened')}</span>{/if}
+            {#if user.prioritySpeaker}<span>{t('panel.flag.priority')}</span>{/if}
+            {#if user.recording}<span class="bad">{t('panel.flag.recording')}</span>{/if}
           </p>
         </div>
       </div>
@@ -111,32 +112,32 @@
       {#if session.sharing[user.session]}
         <div class="sharing">
           <Icon name={session.sharing[user.session]} size={16} />
-          <span>{isSelf ? `You are sharing your ${session.sharing[user.session]}` : `Sharing their ${session.sharing[user.session]}`}</span>
-          {#if isSelf}<button class="btn" onclick={() => share.stop()}>Stop sharing</button>
-          {:else if share.watchOf(user.session)}<button class="btn" onclick={() => share.unwatch(user.session)}>Stop watching</button>
-          {:else}<button class="btn primary" disabled={session.sharing[user.session] === 'screen' && !share.screenSupported(sessions.active)} onclick={() => share.watch(sessions.active, user.session)}>Watch</button>{/if}
+          <span>{isSelf ? (session.sharing[user.session] === 'camera' ? t('share.yourCamera') : t('share.yourScreen')) : session.sharing[user.session] === 'camera' ? t('profile.theirCamera') : t('profile.theirScreen')}</span>
+          {#if isSelf}<button class="btn" onclick={() => share.stop()}>{t('stage.stopSharing')}</button>
+          {:else if share.watchOf(user.session)}<button class="btn" onclick={() => share.unwatch(user.session)}>{t('stage.stopWatching')}</button>
+          {:else}<button class="btn primary" disabled={session.sharing[user.session] === 'screen' && !share.screenSupported(sessions.active)} onclick={() => share.watch(sessions.active, user.session)}>{t('profile.watch')}</button>{/if}
         </div>
       {/if}
 
       {#if isSelf}
-        <div class="actions"><button class="btn" onclick={() => changeNamePrompt(user)}>Change name</button></div>
+        <div class="actions"><button class="btn" onclick={() => changeNamePrompt(user)}>{t('profile.changeName')}</button></div>
       {/if}
 
-      <h4>Description</h4>
+      <h4>{t('common.description')}</h4>
       {#if comment}
         <div class="html">{@html comment}</div>
       {:else if pendingComment}
-        <p class="dim">Loading description...</p>
+        <p class="dim">{t('channel.loadingDescription')}</p>
       {:else}
-        <p class="dim">{isSelf ? 'You have no description yet.' : 'No description.'}</p>
+        <p class="dim">{isSelf ? t('profile.noOwnDescription') : t('profile.noDescription')}</p>
       {/if}
-      {#if isSelf}<div class="actions"><button class="btn" onclick={() => (ui.profileEdit = true)}>Edit profile</button></div>{/if}
+      {#if isSelf}<div class="actions"><button class="btn" onclick={() => (ui.profileEdit = true)}>{t('profile.edit')}</button></div>{/if}
 
 
       {#if !isSelf}
         <div class="actions">
-          <button class="btn primary" onclick={() => { session.selectView(`dm:${user.session}`); onnavigate(); }}>Send message</button>
-          <button class="btn" onclick={e => menu.show(e, userMenu(user))}>More</button>
+          <button class="btn primary" onclick={() => { session.selectView(`dm:${user.session}`); onnavigate(); }}>{t('profile.message')}</button>
+          <button class="btn" onclick={e => menu.show(e, userMenu(user))}>{t('common.more')}</button>
         </div>
       {/if}
     </div>

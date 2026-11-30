@@ -2,6 +2,7 @@
   import { voice, type TransmitMode } from '../lib/audio/voice.svelte.ts';
   import { ui } from '../lib/ui.svelte.ts';
   import { settingsWindow } from '../lib/settings-window.svelte.ts';
+  import { t } from '../lib/i18n.svelte.ts';
 
   const q = $derived(ui.quickAudio!);
   const s = voice.settings;
@@ -31,41 +32,41 @@
   const close = () => (ui.quickAudio = null);
   const METER_MIN = -80;
   const pct = (db: number) => Math.max(0, Math.min(100, ((db - METER_MIN) / -METER_MIN) * 100));
-  const modes: { id: TransmitMode; label: string }[] = [
-    { id: 'vad', label: 'Activity' }, { id: 'ptt', label: 'Push to talk' }, { id: 'continuous', label: 'Always on' }
-  ];
+  const modes: { id: TransmitMode; label: string }[] = $derived([
+    { id: 'vad', label: t('voice.mode.activity') }, { id: 'ptt', label: t('voice.mode.ptt') }, { id: 'continuous', label: t('voice.mode.continuous') }
+  ]);
 </script>
 
 <svelte:window onkeydown={e => { if (e.key === 'Escape') close(); }} onresize={close} />
 
 <div class="catcher" role="presentation" onmousedown={close} oncontextmenu={e => { e.preventDefault(); close(); }}></div>
-<div class="pop" role="dialog" aria-label={q.kind === 'input' ? 'Microphone' : 'Output'} bind:this={el} style:left="{pos.x}px" style:top="{pos.y}px">
+<div class="pop" role="dialog" aria-label={q.kind === 'input' ? t('common.microphone') : t('quickAudio.output')} bind:this={el} style:left="{pos.x}px" style:top="{pos.y}px">
   {#if q.kind === 'input'}
-    <label for="qa-in">Microphone</label>
+    <label for="qa-in">{t('common.microphone')}</label>
     <select id="qa-in" value={s.inputDevice} onchange={e => voice.update({ inputDevice: e.currentTarget.value })}>
-      {#each voice.inputDevices as d (d.id)}<option value={d.id}>{d.label}</option>{:else}<option value="default">System default</option>{/each}
+      {#each voice.inputDevices as d (d.id)}<option value={d.id}>{d.label}</option>{:else}<option value="default">{t('common.systemDefault')}</option>{/each}
     </select>
-    <label for="qa-gain">Input volume: {Math.round(s.inputGain * 100)}%</label>
+    <label for="qa-gain">{t('quickAudio.inputVolume', { percent: Math.round(s.inputGain * 100) })}</label>
     <input id="qa-gain" type="range" min="0" max="3" step="0.05" value={s.inputGain}
       oninput={e => voice.update({ inputGain: Number(e.currentTarget.value) })} />
     <div class="meter" aria-hidden="true"><div class="fill" class:open={s.mode !== 'vad' || voice.level > s.vadThreshold} style:width="{pct(voice.level)}%"></div></div>
-    <div class="modes" role="radiogroup" aria-label="Transmit mode">
+    <div class="modes" role="radiogroup" aria-label={t('voice.transmitMode')}>
       {#each modes as m (m.id)}
         <button role="radio" aria-checked={s.mode === m.id} class:active={s.mode === m.id} onclick={() => voice.update({ mode: m.id })}>{m.label}</button>
       {/each}
     </div>
-    <label class="check"><input type="checkbox" checked={s.noiseSuppression} onchange={e => voice.update({ noiseSuppression: e.currentTarget.checked })} /> Noise suppression</label>
+    <label class="check"><input type="checkbox" checked={s.noiseSuppression} onchange={e => voice.update({ noiseSuppression: e.currentTarget.checked })} /> {t('voice.noise')}</label>
   {:else}
-    <label for="qa-out">Output device</label>
+    <label for="qa-out">{t('quickAudio.outputDevice')}</label>
     <select id="qa-out" value={s.outputDevice} onchange={e => voice.update({ outputDevice: e.currentTarget.value })}>
-      {#each voice.outputDevices as d (d.id)}<option value={d.id}>{d.label}</option>{:else}<option value="default">System default</option>{/each}
+      {#each voice.outputDevices as d (d.id)}<option value={d.id}>{d.label}</option>{:else}<option value="default">{t('common.systemDefault')}</option>{/each}
     </select>
-    <label for="qa-vol">Output volume: {Math.round(s.outputVolume * 100)}%</label>
+    <label for="qa-vol">{t('voice.outputVolume', { percent: Math.round(s.outputVolume * 100) })}</label>
     <input id="qa-vol" type="range" min="0" max="2" step="0.05" value={s.outputVolume}
       oninput={e => voice.update({ outputVolume: Number(e.currentTarget.value) })} />
   {/if}
-  <button class="more" onclick={() => { close(); settingsWindow.show('voice'); ui.settingsTab = 'voice'; ui.settingsOpen = true; }}>Voice settings...</button>
-  {#if q.tools}<button class="more" onclick={() => { const tools = q.tools!; close(); ui.toolbarEdit = tools; }}>Customize toolbar...</button>{/if}
+  <button class="more" onclick={() => { close(); settingsWindow.show('voice'); ui.settingsTab = 'voice'; ui.settingsOpen = true; }}>{t('quickAudio.voiceSettings')}</button>
+  {#if q.tools}<button class="more" onclick={() => { const tools = q.tools!; close(); ui.toolbarEdit = tools; }}>{t('common.customizeToolbar')}</button>{/if}
 </div>
 
 <style>

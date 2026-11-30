@@ -1,8 +1,19 @@
 node_modules/
 dist/
 dist-web/
-dist-proxy/
+target/
+.e2e-home/
 dist-electron/
 release/
 *.log
 .env
+
+# Local tool caches (bun and friends)
+.tooling/
+
+# Leftovers from the Rust/Tauri branches, which git keeps when switching back
+/frontend/
+/tools/
+/src-tauri/
+target/
+*.rs.bk

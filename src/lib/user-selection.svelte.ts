@@ -1,8 +1,14 @@
 import { session } from './session.svelte.ts';
 import { drag } from './drag.svelte.ts';
 import { ui } from './ui.svelte.ts';
+import { t } from './i18n.svelte.ts';
 
-export const SELECT_HINT = /Mac/.test(navigator.userAgent) ? 'Shift- or Cmd-click to select' : 'Shift- or Ctrl-click to select';
+// The hint where it continues a sentence
+export const selectHintMid = (): string => { const h = selectHint(); return h.charAt(0).toLowerCase() + h.slice(1); };
+
+export const selectHint = (): string => /Mac/.test(navigator.userAgent)
+  ? t('members.selectMac')
+  : t('members.select');
 
 // Lists of people that are on screen, by their data-user-list name, and the one used last.
 // Only one of them shows the selection bar.

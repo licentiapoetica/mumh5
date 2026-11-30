@@ -4,6 +4,7 @@ import { session, sessions } from './session.svelte.ts';
 import { share } from './share.svelte.ts';
 import { ui } from './ui.svelte.ts';
 import { store } from './settings.svelte.ts';
+import { t } from './i18n.svelte.ts';
 import { voice, userKey } from './audio/voice.svelte.ts';
 import { sounds } from './audio/sounds.svelte.ts';
 import { menu, type MenuItem } from './menu.svelte.ts';
@@ -11,26 +12,38 @@ import { PERM, type Channel, type User } from '../core/client.ts';
 import { POKE_MAX } from '../core/poke.ts';
 import { moderationAllowed, resetContentState } from '../core/moderation.ts';
 import { roleSubmenu } from './quick-roles.svelte.ts';
-import { makeAvatar } from './images.ts';
+import { makeAnimatedAvatar } from './images.ts';
 
 // Sets your picture from a file; returns what went wrong, if anything
 export async function setPictureFromFile(file: Blob): Promise<string | null> {
   try {
     const limit = session.htmlLimit > 0 ? Math.min(session.htmlLimit, 131072) : 131072;
-    const bytes = await makeAvatar(file, limit);
-    if (!bytes) return 'This picture does not get small enough for the server.';
-    await sessions.setAvatar(bytes);
-    return null;
+    const made = await makeAnimatedAvatar(file, limit);
+    if (!made) return t('avatar.tooBig');
+    await sessions.setAvatar(made.bytes);
+    return made.still ? t('avatar.still') : null;
   } catch {
-    return 'This file could not be read as a picture.';
+    return t('banner.unreadable');
   }
 }
 
-// The icon for someone muted or deafened; deafened comes first, since it includes muted
-export function voiceMark(u: User): { icon: 'headphones-off' | 'mic-off'; admin: boolean; title: string } | null {
-  if (u.deaf || u.selfDeaf) return { icon: 'headphones-off', admin: !!u.deaf, title: u.deaf ? 'Deafened by server' : 'Deafened' };
-  if (u.mute || u.selfMute || u.suppress) return { icon: 'mic-off', admin: !!(u.mute || u.suppress), title: u.mute ? 'Muted by server' : u.suppress ? 'Suppressed' : 'Muted' };
-  return null;
+// Someone you cannot hear by your own choice: "Mute for me" or a volume of 0. Only this client knows.
+export function mutedForMe(u: User): boolean {
+  if (u.session === session.self?.session) return false;
+  const key = userKey(u);
+  return !!voice.settings.localMutes[key] || (voice.settings.userVolumes[key] ?? 1) <= 0;
+}
+
+// The icon for someone muted or deafened. Your own mute comes first, since it is the one you can
+// undo, then deafened, since it includes muted
+export function voiceMark(u: User): { icon: 'volume-off' | 'headphones-off' | 'mic-off'; admin: boolean; title: string } | null {
+  const theirs = u.deaf || u.selfDeaf
+    ? { icon: 'headphones-off' as const, admin: !!u.deaf, title: u.deaf ? t('user.deafenedByServer') : t('user.deafened') }
+    : u.mute || u.selfMute || u.suppress
+      ? { icon: 'mic-off' as const, admin: !!(u.mute || u.suppress), title: u.mute ? t('user.mutedByServer') : u.suppress ? t('user.suppressed') : t('user.muted') }
+      : null;
+  if (!mutedForMe(u)) return theirs;
+  return { icon: 'volume-off', admin: false, title: [t('user.mutedForMe'), theirs?.title].filter(Boolean).join(', ') };
 }
 
 // A person's profile card, next to the element that was clicked (or at a point, from a menu)
@@ -46,10 +59,10 @@ export function showServerCert(): void {
   const cert = session.serverCert;
   if (!cert?.chain.length) return;
   ui.cert = {
-    title: `Certificate of ${session.server?.host}`, chain: cert.chain,
+    title: t('channel.certOf', { name: session.server?.host ?? '' }), chain: cert.chain,
     status: cert.authorized
-      ? { ok: true, text: 'Valid certificate, signed by a trusted authority.' }
-      : { ok: false, text: `Not signed by a trusted authority (${cert.authError ?? 'unknown reason'}). mumh5 pinned this certificate the first time you connected and warns you if it changes.` }
+      ? { ok: true, text: t('serverCert.valid') }
+      : { ok: false, text: t('serverCert.untrusted', { reason: cert.authError ?? t('serverCert.unknownReason') }) }
   };
 }
 
@@ -62,51 +75,47 @@ export function channelMenu(c: Channel): MenuItem[] {
   const linked = c.links.has(mine);
   const manage: MenuItem[] = [
     { separator: true, label: '' },
-    { label: 'Create channel...', disabled: no(PERM.MakeChannel) && no(PERM.MakeTempChannel), action: () => (ui.channelDialog = { mode: 'create', parent: c.id }) },
-    { label: 'Edit channel...', disabled: no(PERM.Write), action: () => (ui.channelDialog = { mode: 'edit', id: c.id }) },
-    { label: 'Permissions...', disabled: no(PERM.Write), action: () => (ui.channelDialog = { mode: 'edit', id: c.id, tab: 'permissions' }) },
-    { label: 'Roles and members...', disabled: session.can(0, PERM.Write) !== true, action: () => (ui.rolesDialog = {}) }
+    { label: t('menu.createChannel'), disabled: no(PERM.MakeChannel) && no(PERM.MakeTempChannel), action: () => (ui.channelDialog = { mode: 'create', parent: c.id }) },
+    { label: t('menu.editChannel'), disabled: no(PERM.Write), action: () => (ui.channelDialog = { mode: 'edit', id: c.id }) },
+    { label: t('menu.permissions'), disabled: no(PERM.Write), action: () => (ui.channelDialog = { mode: 'edit', id: c.id, tab: 'permissions' }) },
+    { label: t('menu.roles'), disabled: session.can(0, PERM.Write) !== true, action: () => (ui.rolesDialog = {}) }
   ];
   if (!here) {
     manage.push(linked
-      ? { label: 'Unlink from my channel', disabled: no(PERM.LinkChannel), action: () => session.client?.setLinks(c.id, [], [mine]) }
-      : { label: 'Link to my channel', disabled: no(PERM.LinkChannel), action: () => session.client?.setLinks(c.id, [mine], []) });
+      ? { label: t('menu.unlinkMine'), disabled: no(PERM.LinkChannel), action: () => session.client?.setLinks(c.id, [], [mine]) }
+      : { label: t('menu.linkMine'), disabled: no(PERM.LinkChannel), action: () => session.client?.setLinks(c.id, [mine], []) });
   }
-  if (c.links.size) manage.push({ label: 'Unlink all', disabled: no(PERM.LinkChannel), action: () => session.client?.setLinks(c.id, [], [...c.links]) });
+  if (c.links.size) manage.push({ label: t('menu.unlinkAll'), disabled: no(PERM.LinkChannel), action: () => session.client?.setLinks(c.id, [], [...c.links]) });
   if (c.id !== 0) {
     manage.push({
-      label: 'Delete channel...', danger: true, disabled: no(PERM.Write),
+      label: t('menu.deleteChannel'), danger: true, disabled: no(PERM.Write),
       action: () => (ui.prompt = {
-        title: `Delete ${c.name}?`, label: '', confirm: 'Delete channel', danger: true, input: 'none',
-        text: 'The channel, its subchannels and their permissions are removed for everyone. People inside are moved out.',
+        title: t('common.deleteQuestion', { name: c.name }), label: '', confirm: t('menu.deleteChannelConfirm'), danger: true, input: 'none',
+        text: t('menu.deleteChannelText'),
         onsubmit: () => { session.client?.removeChannel(c.id); sounds.play('channelDeleted'); }
       })
     });
   }
   // A text channel is opened, not joined
   const open: MenuItem[] = session.isText(c.id)
-    ? [{ label: 'Open text channel', action: () => session.selectView(`ch:${c.id}`) }]
+    ? [{ label: t('panel.openText'), action: () => session.selectView(`ch:${c.id}`) }]
     : [
-      { label: here ? 'You are here' : c.canEnter ? 'Join channel' : 'Join with password...', action: () => session.joinChannel(c.id), disabled: here },
+      { label: here ? t('menu.youAreHere') : c.canEnter ? t('panel.join') : t('menu.joinPassword'), action: () => session.joinChannel(c.id), disabled: here },
       // Opens the channel's chat in the side panel, ready to type, without joining it
-      { label: 'Send message to channel', action: () => { session.showChannel(c.id, 'chat'); ui.panelOpen = true; } }
+      { label: t('menu.messageChannel'), action: () => { session.showChannel(c.id, 'chat'); ui.panelOpen = true; } }
     ];
   return [
-    { header: true, label: c.name || 'Root' },
+    { header: true, label: c.name || t('userBar.root') },
     ...open,
-    ...(!session.isText(c.id) ? [{ label: 'Select people in this channel', disabled: session.movingUsers || !session.usersIn(c.id).length,
-      action: () => { userLists.last = store.settings.interface === 'rooms' ? 'rooms' : 'tree'; session.selectChannelUsers(c.id); } }] : []),
-    // The tree shows it next to the channel; the Rooms interface has no tree and uses its panel
-    { label: 'Show description', action: () => {
-      if (store.settings.interface === 'rooms') { session.showChannel(c.id, 'info'); ui.panelOpen = true; }
-      else ui.channelPreview = { id: c.id, ...menu.last };
-    } },
+    ...(!session.isText(c.id) ? [{ label: t('menu.selectPeople'), disabled: session.movingUsers || !session.usersIn(c.id).length,
+      action: () => { userLists.last = 'tree'; session.selectChannelUsers(c.id); } }] : []),
+    { label: t('tree.showDescription'), action: () => { ui.channelPreview = { id: c.id, ...menu.last }; } },
     { separator: true, label: '' },
-    { label: session.isExpanded(c.id) ? 'Collapse' : 'Expand', action: () => session.toggleExpanded(c.id), disabled: c.id === 0 },
-    { label: 'Expand all', action: () => session.setAllExpanded(true) },
-    { label: 'Collapse all', action: () => session.setAllExpanded(false) },
+    { label: session.isExpanded(c.id) ? t('tree.collapse') : t('tree.expand'), action: () => session.toggleExpanded(c.id), disabled: c.id === 0 },
+    { label: t('menu.expandAll'), action: () => session.setAllExpanded(true) },
+    { label: t('menu.collapseAll'), action: () => session.setAllExpanded(false) },
     { separator: true, label: '' },
-    { label: 'Copy channel name', action: () => navigator.clipboard.writeText(c.name || 'Root') },
+    { label: t('menu.copyChannelName'), action: () => navigator.clipboard.writeText(c.name || t('userBar.root')) },
     ...manage
   ];
 }
@@ -119,88 +128,88 @@ export function userMenu(u: User): MenuItem[] {
   const items: MenuItem[] = [
     { header: true, label: store.displayName(u) },
     isSelf
-      ? { label: 'Edit profile', action: () => { ui.profile = null; ui.profileEdit = true; } }
-      : { label: 'View profile', action: () => openProfile(u.session, menu.last, menu.lastRow) },
-    { label: session.selectedUsers.includes(u.session) ? 'Remove from selection' : 'Select person', disabled: session.movingUsers,
+      ? { label: t('profile.edit'), action: () => { ui.profile = null; ui.profileEdit = true; } }
+      : { label: t('menu.viewProfile'), action: () => openProfile(u.session, menu.last, menu.lastRow) },
+    { label: session.selectedUsers.includes(u.session) ? t('menu.unselect') : t('menu.select'), disabled: session.movingUsers,
       action: () => session.toggleUser(u.session) }
   ];
   if (isSelf) {
     items.push(
-      { label: 'Mute', checked: u.selfMute, action: () => session.setSelfMute(!u.selfMute) },
-      { label: 'Deafen', checked: u.selfDeaf, action: () => session.setSelfDeaf(!u.selfDeaf) },
-      { label: 'Change name...', action: () => changeNamePrompt(u) }
+      { label: t('userBar.mute'), checked: u.selfMute, action: () => session.setSelfMute(!u.selfMute) },
+      { label: t('userBar.deafen'), checked: u.selfDeaf, action: () => session.setSelfDeaf(!u.selfDeaf) },
+      { label: t('menu.changeName'), action: () => changeNamePrompt(u) }
     );
-    if (u.userId == null) items.push({ label: 'Register on this server', action: () => session.register(u.session) });
-    items.push({ label: 'Use an access key...', action: accessKeyPrompt });
+    if (u.userId == null) items.push({ label: t('menu.registerSelf'), action: () => session.register(u.session) });
+    items.push({ label: t('menu.useKey'), action: accessKeyPrompt });
   } else {
     const sharing = session.sharing[u.session];
     if (sharing === 'camera') {
       // Cameras show by themselves; this is the per-person switch
       const hidden = share.isHidden(sessions.active, u.session) || !share.watchOf(u.session);
-      items.push({ label: hidden ? 'Show camera' : 'Hide camera', action: () => share.hideCamera(sessions.active, u.session, !hidden) });
-    } else if (sharing) items.push({ label: `Watch ${sharing}`, action: () => share.watch(sessions.active, u.session) });
+      items.push({ label: hidden ? t('menu.showCamera') : t('menu.hideCamera'), action: () => share.hideCamera(sessions.active, u.session, !hidden) });
+    } else if (sharing) items.push({ label: t('menu.watchScreen'), action: () => share.watch(sessions.active, u.session) });
     items.push(
-      { label: 'Send message', action: () => session.selectView(`dm:${u.session}`) },
-      { label: 'Poke...', action: () => pokePrompt(u) },
-      { label: 'Mute for me', checked: !!voice.settings.localMutes[userKey(u)], action: () => voice.setLocalMute(u, !voice.settings.localMutes[userKey(u)]) },
+      { label: t('profile.message'), action: () => session.selectView(`dm:${u.session}`) },
+      { label: t('menu.poke'), action: () => pokePrompt(u) },
+      { label: t('menu.muteForMe'), checked: !!voice.settings.localMutes[userKey(u)], action: () => voice.setLocalMute(u, !voice.settings.localMutes[userKey(u)]) },
       {
-        label: 'Volume',
+        label: t('menu.volume'),
         slider: {
           value: voice.settings.userVolumes[userKey(u)] ?? 1, min: 0, max: 3, step: 0.05,
           format: v => `${Math.round(v * 100)}%`,
           oninput: v => voice.setUserVolume(u, v)
         }
       },
-      { label: 'Set nickname...', action: () => nicknamePrompt(u) }
+      { label: t('menu.nickname'), action: () => nicknamePrompt(u) }
     );
     if (self && u.channelId !== self.channelId) {
-      items.push({ label: 'Move to my channel', action: () => session.moveUser(u.session, self.channelId) });
+      items.push({ label: t('menu.moveToMine'), action: () => session.moveUser(u.session, self.channelId) });
     }
   }
   // Greyed out only when the server said no; unknown permissions stay enabled
   const allowed = moderationAllowed((c, b) => session.can(c, b), u, isSelf);
-  const denied = (ok: boolean) => ok ? undefined : 'You do not have permission';
+  const denied = (ok: boolean) => ok ? undefined : t('menu.noPermission');
   items.push(
     { separator: true, label: '' },
-    { label: 'Server mute', checked: u.mute, disabled: !allowed.mute, title: denied(allowed.mute), action: () => session.setServerMute(u.session, !u.mute) },
-    { label: 'Server deafen', checked: u.deaf, disabled: !allowed.deafen, title: denied(allowed.deafen), action: () => session.setServerDeaf(u.session, !u.deaf) },
-    { label: 'Priority speaker', checked: u.prioritySpeaker, disabled: !allowed.priority, title: denied(allowed.priority), action: () => session.setPrioritySpeaker(u.session, !u.prioritySpeaker) }
+    { label: t('menu.serverMute'), checked: u.mute, disabled: !allowed.mute, title: denied(allowed.mute), action: () => session.setServerMute(u.session, !u.mute) },
+    { label: t('menu.serverDeafen'), checked: u.deaf, disabled: !allowed.deafen, title: denied(allowed.deafen), action: () => session.setServerDeaf(u.session, !u.deaf) },
+    { label: t('profile.priority'), checked: u.prioritySpeaker, disabled: !allowed.priority, title: denied(allowed.priority), action: () => session.setPrioritySpeaker(u.session, !u.prioritySpeaker) }
   );
-  if (u.suppress) items.push({ label: 'Lift suppression', disabled: !allowed.liftSuppress, title: denied(allowed.liftSuppress) ?? 'Let this person speak where they are suppressed', action: () => session.liftSuppress(u.session) });
+  if (u.suppress) items.push({ label: t('menu.liftSuppression'), disabled: !allowed.liftSuppress, title: denied(allowed.liftSuppress) ?? t('menu.liftSuppressionHelp'), action: () => session.liftSuppress(u.session) });
   if (!isSelf && resetContentState(u)) {
     items.push({
-      label: 'Remove comment and picture...', danger: true, disabled: !allowed.resetContent, title: denied(allowed.resetContent),
+      label: t('menu.removeContent'), danger: true, disabled: !allowed.resetContent, title: denied(allowed.resetContent),
       action: () => (ui.prompt = {
-        title: `Remove content of ${withAccount(u)}`, label: '', confirm: 'Remove', danger: true, input: 'none',
-        text: 'Their comment and picture are removed for everyone. This also removes their chosen name and banner.',
+        title: t('menu.removeContentTitle', { name: withAccount(u) }), label: '', confirm: t('menu.removeContentConfirm'), danger: true, input: 'none',
+        text: t('menu.removeContentText'),
         onsubmit: () => session.resetContent(u.session)
       })
     });
   }
-  if (!isSelf && u.userId == null) items.push({ label: 'Register user', disabled: !allowed.register, title: denied(allowed.register), action: () => session.register(u.session) });
-  if (u.userId == null) items.push({ label: 'Roles', disabled: true, title: 'Only registered users can hold a role' });
+  if (!isSelf && u.userId == null) items.push({ label: t('menu.registerUser'), disabled: !allowed.register, title: denied(allowed.register), action: () => session.register(u.session) });
+  if (u.userId == null) items.push({ label: t('roles.roles'), disabled: true, title: t('menu.rolesRegisteredOnly') });
   else if (u.userId !== 0) {
     items.push(session.can(0, PERM.Write) === false
-      ? { label: 'Roles', disabled: true, title: 'Needs Write on the root channel' }
-      : { label: 'Roles', submenu: roleSubmenu(u.userId) });
+      ? { label: t('roles.roles'), disabled: true, title: t('menu.rolesNeedWrite') }
+      : { label: t('roles.roles'), submenu: roleSubmenu(u.userId) });
   }
   if (!isSelf) {
     items.push(
       { separator: true, label: '' },
-      { label: 'Kick...', danger: true, disabled: !allowed.kick, title: denied(allowed.kick), action: () => (ui.prompt = { title: `Kick ${withAccount(u)}`, label: 'Reason (optional)', confirm: 'Kick', danger: true, onsubmit: r => session.kick(u.session, r) }) },
-      { label: 'Ban...', danger: true, disabled: !allowed.ban, title: denied(allowed.ban), action: () => (ui.prompt = { title: `Ban ${withAccount(u)}`, label: 'Reason (optional)', confirm: 'Ban', danger: true, onsubmit: r => session.kick(u.session, r, true) }) }
+      { label: t('menu.kick'), danger: true, disabled: !allowed.kick, title: denied(allowed.kick), action: () => (ui.prompt = { title: t('menu.kickTitle', { name: withAccount(u) }), label: t('menu.reason'), confirm: t('perm.kick'), danger: true, onsubmit: r => session.kick(u.session, r) }) },
+      { label: t('menu.ban'), danger: true, disabled: !allowed.ban, title: denied(allowed.ban), action: () => (ui.prompt = { title: t('menu.banTitle', { name: withAccount(u) }), label: t('menu.reason'), confirm: t('perm.ban'), danger: true, onsubmit: r => session.kick(u.session, r, true) }) }
     );
   }
-  items.push({ separator: true, label: '' }, { label: 'Copy name', action: () => navigator.clipboard.writeText(store.displayName(u)) });
-  if (u.hash) items.push({ label: 'Copy certificate hash', action: () => navigator.clipboard.writeText(u.hash) });
-  items.push({ separator: true, label: '' }, { label: 'Information', action: () => (ui.userInfo = u.session) });
+  items.push({ separator: true, label: '' }, { label: t('menu.copyName'), action: () => navigator.clipboard.writeText(store.displayName(u)) });
+  if (u.hash) items.push({ label: t('menu.copyHash'), action: () => navigator.clipboard.writeText(u.hash) });
+  items.push({ separator: true, label: '' }, { label: t('menu.information'), action: () => (ui.userInfo = u.session) });
   return items;
 }
 
 // A key from a server admin; kept like a channel password and sent on every connect
 function accessKeyPrompt(): void {
   ui.prompt = {
-    title: 'Use an access key', label: 'Access key', confirm: 'Use key',
+    title: t('key.title'), label: t('audience.key'), confirm: t('key.use'),
     onsubmit: key => { if (key.trim()) session.rememberChannelPassword(key.trim()); }
   };
 }
@@ -214,30 +223,30 @@ function withAccount(u: User): string {
 export function changeNamePrompt(u: User): void {
   if (!session.canChooseName) {
     ui.prompt = {
-      title: 'Change your name', label: '', confirm: 'Close', input: 'none',
-      text: 'This server does not allow HTML, so it cannot keep a chosen name.',
+      title: t('name.title'), label: '', confirm: t('common.close'), input: 'none',
+      text: t('name.notAllowed'),
       onsubmit: () => {}
     };
     return;
   }
   ui.prompt = {
-    title: 'Change your name', label: 'Display name', confirm: 'Save', initial: u.chosenName || u.name, maxlength: MAX_DISPLAY_NAME,
-    text: `Shown in mumh5. Your account stays ${u.name}, which other Mumble clients keep showing. Leave empty to use it.`,
+    title: t('name.title'), label: t('name.display'), confirm: t('common.save'), initial: u.chosenName || u.name, maxlength: MAX_DISPLAY_NAME,
+    text: t('name.help', { name: u.name }),
     onsubmit: name => session.setDisplayName(name)
   };
 }
 
 export function pokePrompt(u: User): void {
   ui.prompt = {
-    title: `Poke ${store.displayName(u)}`, label: 'Message (optional)', confirm: 'Poke', maxlength: POKE_MAX,
-    text: 'Pops up for them in mumh5. Other Mumble clients show it as a private message.',
+    title: t('poke.title', { name: store.displayName(u) }), label: t('poke.message'), confirm: t('poke.confirm'), maxlength: POKE_MAX,
+    text: t('poke.help'),
     onsubmit: note => session.poke(u.session, note)
   };
 }
 
 export function nicknamePrompt(u: User): void {
   ui.prompt = {
-    title: `Nickname for ${withAccount(u)}`, label: 'Nickname (only you see it; empty to remove)', confirm: 'Save',
+    title: t('nickname.title', { name: withAccount(u) }), label: t('nickname.label'), confirm: t('common.save'),
     initial: store.nicknames[userKey(u)] ?? '',
     onsubmit: nick => store.setNickname(userKey(u), nick)
   };

@@ -1,16 +1,18 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
   import Modal from './Modal.svelte';
-  import { share, QUALITY, type ShareKind } from '../lib/share.svelte.ts';
+  import { share, QUALITY, RESOLUTIONS, CAPTURE_FPS, type ShareKind } from '../lib/share.svelte.ts';
   import { desktop, type ScreenSource } from '../lib/native.ts';
   import { store } from '../lib/settings.svelte.ts';
   import { cameraError, openCamera } from '../lib/camera.ts';
+  import { t } from '../lib/i18n.svelte.ts';
 
   // Everything is chosen here, with a preview, before anything is sent: what to show, which
   // sound goes with it and the quality. In a browser, and on Wayland, the system's own dialog
-  // picks the screen or window.
+  // picks the screen or window. While a screen is shared, the same dialog changes that share.
   let { onclose }: { onclose: () => void } = $props();
   const target = share.dialog!;
+  const changing = share.screenOn && share.host === target;
 
   let info = $state<{ portal: boolean; audio: 'pipewire' | 'loopback' | 'browser' | 'none'; micLabel: string }>({ portal: true, audio: desktop ? 'none' : 'browser', micLabel: '' });
   // What to show: the screen (or a window), or a camera
@@ -24,15 +26,20 @@
   let preview = $state.raw<MediaStream | null>(null);
   let apps = $state<string[]>([]);
   // '' none, 'all' everything, 'app:<name>' one program
-  let audio = $state('');
-  let browserAudio = $state(false);
+  const soundBefore = changing ? share.soundChoice : '';
+  let audio = $state(soundBefore);
+  // Saved only on Start or Apply, so Cancel leaves a running share as it is
+  let quality = $state(store.settings.shareQuality);
+  let resolution = $state(store.settings.shareResolution);
+  let content = $state(store.settings.shareContent);
+  // In a browser the sound comes with the picture, so a change starts from what is shared now
+  let browserAudio = $state(changing && !!share.stream?.getAudioTracks().length);
   let busy = $state(false);
   let error = $state('');
   let handedOver = false;
   let video = $state<HTMLVideoElement>();
-  $effect(() => { if (video) video.srcObject = preview; });
-
-  const fps = () => QUALITY[store.settings.shareQuality].fps;
+  const shown = $derived(preview ?? (changing ? share.stream : null));
+  $effect(() => { if (video) video.srcObject = shown; });
 
   let listing = $state(false);
   async function loadSources() {
@@ -68,9 +75,9 @@
     selected = id;
     try {
       desktop!.pickScreenSource(id);
-      preview = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: fps() }, audio: false });
+      preview = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: CAPTURE_FPS }, audio: false });
     } catch (e) {
-      error = `Could not capture this: ${(e as Error).message}`;
+      error = t('share.captureThisFailed', { error: (e as Error).message });
     }
   }
 
@@ -113,10 +120,10 @@
         await show(picked[0].id);
       } else {
         dropPreview();
-        preview = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: fps() }, audio: browserAudio });
+        preview = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: CAPTURE_FPS }, audio: browserAudio });
       }
     } catch (e) {
-      if ((e as Error).name !== 'NotAllowedError') error = `Could not capture the screen: ${(e as Error).message}`;
+      if ((e as Error).name !== 'NotAllowedError') error = t('share.captureScreenFailed', { error: (e as Error).message });
     }
   }
 
@@ -128,12 +135,27 @@
       await new Promise(r => setTimeout(r, 150));
       device = await find();
     }
-    if (!device) throw new Error('The audio capture device did not appear.');
+    if (!device) throw new Error(t('share.noCaptureDevice'));
     const s = await navigator.mediaDevices.getUserMedia({
       audio: { deviceId: { exact: device.deviceId }, echoCancellation: false, autoGainControl: false, noiseSuppression: false, channelCount: 2 }
     });
     return s.getAudioTracks()[0];
   }
+
+  function saveChoices() {
+    Object.assign(store.settings, { shareQuality: quality, shareResolution: resolution, shareContent: content });
+    store.saveSettings();
+  }
+
+  // System sound comes with a capture request; only its audio track is kept
+  async function loopback(): Promise<MediaStreamTrack | undefined> {
+    desktop!.pickScreenSource(selected || sources[0]?.id || '');
+    const extra = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true });
+    extra.getVideoTracks().forEach(t => t.stop());
+    return extra.getAudioTracks()[0];
+  }
+
+  const virtualTarget = () => audio === 'all' ? { kind: 'all' as const } : { kind: 'app' as const, name: audio.slice(4) };
 
   async function start() {
     if (!preview) return;
@@ -147,53 +169,87 @@
       if (kind === 'camera') { /* nothing to add */ }
       else if (audio && info.audio === 'pipewire') {
         usesVirtualMic = true;
-        await desktop!.shareAudioStart(audio === 'all' ? { kind: 'all' } : { kind: 'app', name: audio.slice(4) });
+        await desktop!.shareAudioStart(virtualTarget());
         preview.addTrack(await virtualMic());
       } else if (audio && info.audio === 'loopback') {
-        // System sound comes with a capture request; only its audio track is kept
-        desktop!.pickScreenSource(selected);
-        const extra = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true });
-        extra.getVideoTracks().forEach(t => t.stop());
-        const track = extra.getAudioTracks()[0];
+        const track = await loopback();
         if (track) preview.addTrack(track);
       }
     } catch (e) {
       if (usesVirtualMic) desktop!.shareAudioStop();
-      error = `Could not capture the sound: ${(e as Error).message}`;
+      error = t('share.soundFailed', { error: (e as Error).message });
       busy = false;
       return;
     }
     handedOver = true;
-    share.go(target, preview, usesVirtualMic, kind);
+    saveChoices();
+    share.go(target, preview, usesVirtualMic, kind, kind === 'screen' ? audio : '');
+    onclose();
+  }
+
+  async function apply() {
+    busy = true;
+    error = '';
+    // undefined keeps the sound as it is, null ends it
+    let sound: MediaStreamTrack | null | undefined;
+    let usesVirtualMic = share.usesVirtualMic;
+    try {
+      if (!desktop) {
+        // The browser's picker gives sound together with the picture
+        if (preview) sound = preview.getAudioTracks()[0] ?? null;
+      } else if (audio !== soundBefore) {
+        if (!audio) { sound = null; usesVirtualMic = false; }
+        else if (info.audio === 'pipewire') {
+          // A running virtual microphone only gets other programs linked to it
+          await desktop.shareAudioStart(virtualTarget());
+          if (!soundBefore) { usesVirtualMic = true; sound = await virtualMic(); }
+        } else if (info.audio === 'loopback') sound = await loopback() ?? null;
+      }
+    } catch (e) {
+      if (!soundBefore && info.audio === 'pipewire') desktop!.shareAudioStop();
+      error = t('share.soundFailed', { error: (e as Error).message });
+      busy = false;
+      return;
+    }
+    // Cancelled while waiting: change() lets go of what was captured and the settings stay
+    if (share.dialog === target) saveChoices();
+    handedOver = true;
+    // The sound travels on its own; the picture's stream is only the picture
+    const picture = preview ? new MediaStream(preview.getVideoTracks()) : null;
+    if (preview && !desktop) preview.getAudioTracks().slice(1).forEach(t => t.stop());
+    await share.change(target, picture, sound, usesVirtualMic, audio);
     onclose();
   }
 
   onDestroy(() => { if (!handedOver) dropPreview(); });
 </script>
 
-<Modal title="Share your screen" {onclose} width={760}>
-  <p class="help">mumh5 users in your channel can watch. Nothing is sent until you press Start sharing.</p>
+<Modal title={changing ? t('share.changeTitle') : t('share.title')} {onclose} width={760}>
+  <p class="help">{changing ? t('share.changeHelp') : t('share.help')}</p>
 
-  <div class="kinds" role="tablist" aria-label="What to share">
+  {#if !changing}
+  <div class="kinds" role="tablist" aria-label={t('share.what')}>
     <button role="tab" aria-selected={kind === 'screen'} class:active={kind === 'screen'} disabled={!canScreen}
-      title={canScreen ? undefined : 'This browser cannot capture the screen'} onclick={() => setKind('screen')}>Screen or window</button>
-    <button role="tab" aria-selected={kind === 'camera'} class:active={kind === 'camera'} onclick={() => setKind('camera')}>Camera</button>
+      title={canScreen ? undefined : t('share.noScreenCapture')} onclick={() => setKind('screen')}>{t('share.screenOrWindow')}</button>
+    <button role="tab" aria-selected={kind === 'camera'} class:active={kind === 'camera'} onclick={() => setKind('camera')}>{t('common.camera')}</button>
   </div>
+  {/if}
 
-  {#if !canScreen}<p class="help">This browser cannot capture the screen (no browser on Android or iOS can), so only a camera can be shared from here. Watching other people's screens works.</p>{/if}
+  {#if !canScreen}<p class="help">{t('share.cameraOnly')}</p>{/if}
   {#if kind === 'camera'}
-    <label for="sh-cam">Camera</label>
+    <label for="sh-cam">{t('common.camera')}</label>
     <select id="sh-cam" value={camera} onchange={e => showCamera(e.currentTarget.value)} disabled={!cameras.length}>
-      {#each cameras as c, i (c.deviceId)}<option value={c.deviceId}>{c.label || `Camera ${i + 1}`}</option>{:else}<option value="">{error ? 'None' : 'Asking for the camera...'}</option>{/each}
+      {#each cameras as c, i (c.deviceId)}<option value={c.deviceId}>{c.label || t('video.cameraN', { n: i + 1 })}</option>{:else}<option value="">{error ? t('common.none') : t('share.askingCamera')}</option>{/each}
     </select>
   {:else if !desktop && info.audio === 'browser'}
-    <label class="check"><input type="checkbox" bind:checked={browserAudio} disabled={!!preview} /> Include sound (the browser offers what it can share, usually a tab's sound)</label>
+    <label class="check"><input type="checkbox" bind:checked={browserAudio} disabled={!!preview} /> {t('share.includeSound')}</label>
+    {#if changing}<p class="help">{t('share.soundChangeHelp')}</p>{/if}
   {/if}
 
   {#if kind === 'camera'}
     <!-- chosen above -->
   {:else if desktop && !info.portal}
-    <div class="row head"><label for="sh-src">Screen or window</label><button class="link" onclick={loadSources}>Refresh</button></div>
+    <div class="row head"><label for="sh-src">{t('share.screenOrWindow')}</label><button class="link" onclick={loadSources}>{t('common.refresh')}</button></div>
     <ul class="sources" id="sh-src">
       {#each sources as s (s.id)}
         <li>
@@ -203,57 +259,76 @@
           </button>
         </li>
       {:else}
-        <li class="dim">{listing ? 'Looking for screens and windows...' : 'Nothing found. Try Refresh.'}</li>
+        <li class="dim">{listing ? t('share.looking') : t('share.nothingFound')}</li>
       {/each}
     </ul>
   {:else}
-    <div class="row"><button class="btn" onclick={chooseElsewhere}>{preview ? 'Choose another screen or window...' : 'Choose a screen or window...'}</button></div>
+    <div class="row"><button class="btn" onclick={chooseElsewhere}>{shown ? t('share.chooseAnother') : t('share.choose')}</button></div>
   {/if}
 
-  <span class="label">Preview</span>
+  <span class="label">{t('common.preview')}</span>
   <div class="preview">
     <!-- svelte-ignore a11y_media_has_caption -->
     <video bind:this={video} class:mirror={kind === 'camera' && store.settings.cameraMirror && preview?.getVideoTracks()[0]?.getSettings().facingMode !== 'environment'} autoplay playsinline muted></video>
-    {#if !preview}<p>Nothing chosen yet</p>{/if}
+    {#if !shown}<p>{t('share.nothingChosen')}</p>{/if}
   </div>
 
   <div class="row two">
     {#if desktop && kind === 'screen'}
       <div>
-        <label for="sh-audio">Sound</label>
+        <label for="sh-audio">{t('share.sound')}</label>
         {#if info.audio === 'pipewire'}
           <select id="sh-audio" bind:value={audio} onfocus={loadApps}>
-            <option value="">No sound</option>
-            <option value="all">Everything except mumh5</option>
+            <option value="">{t('share.noSound')}</option>
+            <option value="all">{t('share.allButApp')}</option>
             {#each apps as a (a)}<option value={`app:${a}`}>{a}</option>{/each}
+            <!-- The program being heard may be quiet right now -->
+            {#if soundBefore.startsWith('app:') && !apps.includes(soundBefore.slice(4))}<option value={soundBefore}>{soundBefore.slice(4)}</option>{/if}
           </select>
         {:else if info.audio === 'loopback'}
           <select id="sh-audio" bind:value={audio}>
-            <option value="">No sound</option>
-            <option value="all">Whole system (viewers also hear the voice chat again)</option>
+            <option value="">{t('share.noSound')}</option>
+            <option value="all">{t('share.wholeSystem')}</option>
           </select>
         {:else}
-          <select id="sh-audio" disabled><option>Not available on this system</option></select>
+          <select id="sh-audio" disabled><option>{t('share.soundUnavailable')}</option></select>
         {/if}
       </div>
     {/if}
     {#if kind === 'screen'}
       <div>
-        <label for="sh-quality">Quality</label>
-        <select id="sh-quality" bind:value={store.settings.shareQuality} onchange={() => store.saveSettings()}>
+        <label for="sh-quality">{t('common.quality')}</label>
+        <select id="sh-quality" bind:value={quality}>
           {#each Object.entries(QUALITY) as [id, q] (id)}<option value={id}>{q.label}</option>{/each}
+        </select>
+      </div>
+      <div title={t('share.resolutionHint')}>
+        <label for="sh-resolution">{t('common.resolution')}</label>
+        <select id="sh-resolution" bind:value={resolution}>
+          {#each ['full', '1440', '1080', '720'] as const as id (id)}<option value={id}>{RESOLUTIONS[id]}</option>{/each}
+        </select>
+      </div>
+      <div title={t('share.optimizeHint')}>
+        <label for="sh-content">{t('share.optimize')}</label>
+        <select id="sh-content" bind:value={content}>
+          <option value="detail">{t('share.sharpText')}</option>
+          <option value="motion">{t('share.motion')}</option>
         </select>
       </div>
     {/if}
   </div>
-  {#if kind === 'camera'}<p class="help">Resolution and frame rate are in Settings, Video.</p>{/if}
+  {#if kind === 'camera'}<p class="help">{t('share.cameraSettingsHelp')}</p>{/if}
 
   {#if error}<p class="err">{error}</p>{/if}
-  {#if kind === 'camera' && error}<div class="row"><button class="btn" onclick={() => showCamera()}>Try the camera again</button></div>{/if}
+  {#if kind === 'camera' && error}<div class="row"><button class="btn" onclick={() => showCamera()}>{t('share.retryCamera')}</button></div>{/if}
 
   {#snippet footer()}
-    <button class="btn" onclick={onclose}>Cancel</button>
-    <button class="btn primary" disabled={!preview || busy} onclick={start}>{busy ? 'Starting...' : 'Start sharing'}</button>
+    <button class="btn" onclick={onclose}>{t('common.cancel')}</button>
+    {#if changing}
+      <button class="btn primary" disabled={busy} onclick={apply}>{busy ? t('share.applying') : t('common.apply')}</button>
+    {:else}
+      <button class="btn primary" disabled={!preview || busy} onclick={start}>{busy ? t('share.starting') : t('share.start')}</button>
+    {/if}
   {/snippet}
 </Modal>
 
@@ -264,8 +339,8 @@
   .kinds button.active { color: var(--text); box-shadow: inset 0 -2px 0 var(--accent); }
   .row { display: flex; align-items: center; gap: 8px; margin-top: 12px; }
   .row.head { justify-content: space-between; margin-top: 0; }
-  .row.two { align-items: flex-end; gap: 12px; }
-  .row.two > div { flex: 1; min-width: 0; }
+  .row.two { flex-wrap: wrap; align-items: flex-end; gap: 12px; }
+  .row.two > div { flex: 1 1 150px; min-width: 0; }
   .label { display: block; font-size: 13px; font-weight: 600; color: var(--text-dim); margin: 16px 0 6px; }
   .link { color: var(--link); font-size: 13px; margin-top: 8px; }
   .sources { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; max-height: 190px; overflow-y: auto; }

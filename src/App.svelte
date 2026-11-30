@@ -1,6 +1,6 @@
 <script lang="ts">
   import { untrack } from 'svelte';
-  import { applyLanguage } from './lib/i18n.svelte.ts';
+  import { applyLanguage, t, tn } from './lib/i18n.svelte.ts';
   import ServerRail from './ui/ServerRail.svelte';
   import Sidebar from './ui/Sidebar.svelte';
   import Chat from './ui/Chat.svelte';
@@ -27,19 +27,19 @@
   import Home from './ui/Home.svelte';
   import { share } from './lib/share.svelte.ts';
   import ResizeHandle from './ui/ResizeHandle.svelte';
-  import Shell from './ui2/Shell.svelte';
   import Icon from './ui/Icon.svelte';
   import { updates } from './lib/updates.svelte.ts';
   import { identities } from './lib/identities.svelte.ts';
   import { session, sessions } from './lib/session.svelte.ts';
   import { ui } from './lib/ui.svelte.ts';
-  import { desktop } from './lib/native.ts';
+  import { desktop, mumpeerSupported } from './lib/native.ts';
   import { store, type SavedServer } from './lib/settings.svelte.ts';
-  import { applyThemeStyle, isCustomTheme } from './lib/custom-themes.ts';
+  import { applyThemeStyle } from './lib/custom-themes.ts';
   import { studio } from './lib/theme-studio.svelte.ts';
   import ThemeCreator from './ui/ThemeCreator.svelte';
   import { applyCorners } from './lib/corners.ts';
   import { settingsWindow } from './lib/settings-window.svelte.ts';
+  import { rolesWindow } from './lib/roles-window.svelte.ts';
   import { chatHistory } from './lib/chat-history.ts';
 
   $effect(() => {
@@ -50,12 +50,22 @@
   let lastShareRoute = store.settings.screenShareRoute;
   $effect(() => {
     const route = store.settings.screenShareRoute;
-    if (!desktop || route === lastShareRoute) return;
+    // The browser build has mumpeer too when its proxy offers it
+    if (!mumpeerSupported() || route === lastShareRoute) return;
     lastShareRoute = route;
     untrack(() => {
       share.screenPolicyChanged();
       for (const server of sessions.list) server.mumpeer.policyChanged();
     });
+  });
+
+  // Mumpeer discovery also serves files sent through the relay
+  let lastFileLink = store.settings.fileLink;
+  $effect(() => {
+    const v = store.settings.fileLink;
+    if (v === lastFileLink) return;
+    lastFileLink = v;
+    untrack(() => { for (const server of sessions.list) server.mumpeer.policyChanged(); });
   });
 
   let width = $state(window.innerWidth);
@@ -110,7 +120,7 @@
     const [, host, port] = m;
     const known = store.servers.find(s => s.host === host && s.port === Number(port));
     if (known?.autoConnect && known.username) return;
-    store.upsertServer({ id: crypto.randomUUID(), label: 'Local test', username: 'tester', password: '', ...known, host, port: Number(port), autoConnect: true });
+    store.upsertServer({ id: crypto.randomUUID(), label: t('app.localTest'), username: 'tester', password: '', ...known, host, port: Number(port), autoConnect: true });
   }
   let started = false;
   $effect(() => {
@@ -125,9 +135,9 @@
   // Color scheme on the root element; dark is the stylesheet default
   $effect(() => {
     const own = studio.shown;
-    // A theme that no longer exists falls back to dark
-    const t = own ? 'custom' : isCustomTheme(store.settings.theme) ? 'dark' : store.settings.theme;
-    if (t && t !== 'dark') document.documentElement.dataset.theme = t;
+    // A theme that no longer exists falls back to dark; an edited scheme keeps its own
+    const t = studio.scheme;
+    if (t !== 'dark') document.documentElement.dataset.theme = t;
     else delete document.documentElement.dataset.theme;
     applyThemeStyle(document.documentElement.style, own);
     // Title bar of the installed web app and phone status bars
@@ -137,13 +147,21 @@
 
   $effect(() => applyCorners(document.documentElement.style, store.settings.corners));
 
-  // Settings already has its own window: bring that forward. Voice is the tab every plain
-  // Settings button asks for, so it does not move the window off the section in use.
-  $effect(() => {
-    if (!ui.settingsOpen || !settingsWindow.isOpen) return;
-    settingsWindow.show(ui.settingsTab === 'voice' ? undefined : ui.settingsTab);
+  // Settings opens in a window of its own; the dialog is only for phones and blocked pop-ups.
+  // Before the page updates, so the dialog never shows for a moment first.
+  $effect.pre(() => {
+    if (!ui.settingsOpen) return;
+    const tab = ui.settingsTab;
+    if (!untrack(() => settingsWindow.present(tab))) return;
     ui.settingsOpen = false;
     ui.settingsTab = 'voice';
+  });
+
+  // Roles and members too, the same way
+  $effect.pre(() => {
+    const request = ui.rolesDialog;
+    if (!request || !untrack(() => rolesWindow.present(request))) return;
+    ui.rolesDialog = null;
   });
 
   // The panel starts open only where it sits inline
@@ -214,18 +232,15 @@
   <div class="update-bar" role="status">
     <Icon name="download" size={16} />
     {#if updates.web}
-      <span class="msg">This site has a newer version of mumh5.</span>
-      <button class="btn primary" title="Loads the new version. Disconnects from servers until it has loaded." onclick={() => updates.reload()}>Reload</button>
+      <span class="msg">{t('update.siteNewer')}</span>
+      <button class="btn primary" title={t('update.reloadHint')} onclick={() => updates.reload()}>{t('common.reload')}</button>
     {:else}
-      <span class="msg">A newer mumh5 is available ({updates.info.changes} {updates.info.changes === 1 ? 'change' : 'changes'}).</span>
-      <a class="btn primary" href={updates.info.url} target="_blank" rel="noreferrer">Download</a>
+      <span class="msg">{tn('update.newer', updates.info.changes)}</span>
+      <a class="btn primary" href={updates.info.url} target="_blank" rel="noreferrer">{t('common.download')}</a>
     {/if}
-    <button class="icon-btn" aria-label="Not now" title="Hide until there is another update" onclick={() => updates.dismiss()}><Icon name="x" size={16} /></button>
+    <button class="icon-btn" aria-label={t('update.notNow')} title={t('update.dismissHint')} onclick={() => updates.dismiss()}><Icon name="x" size={16} /></button>
   </div>
 {/if}
-{#if store.settings.interface === 'rooms'}
-<Shell onadd={() => (editing = { server: null })} onedit={s => (editing = { server: s })} onbrowse={() => (ui.publicServers = true)} />
-{:else}
 <div class="app {layout} {arrangement}" class:home bind:this={appEl}>
   {#if home}
     {#if !railHidden}{@render rail()}{/if}
@@ -241,7 +256,7 @@
       <div class="tree" style:height="{treeHeight}px">
         <Sidebar fill chats={false} onnavigate={() => {}} />
         <ResizeHandle bind:width={treeHeight} edge="bottom" min={120} max={treeMax} initial={280}
-          storageKey="mumh5.treeHeight" label="Resize channel list" />
+          storageKey="mumh5.treeHeight" label={t('sidebar.resize')} />
       </div>
       {@render chat()}
     </div>
@@ -251,7 +266,7 @@
         {#if !railHidden || layout === 'narrow'}{@render rail()}{/if}
         <Sidebar resizable={layout !== 'narrow'} chats={!chatTabs} serverButton={railHidden && layout !== 'narrow'} onnavigate={() => { if (layout === 'narrow') navOpen = false; }} />
       </div>
-      {#if layout === 'narrow'}<button class="scrim" aria-label="Close" onclick={() => (navOpen = false)}></button>{/if}
+      {#if layout === 'narrow'}<button class="scrim" aria-label={t('common.close')} onclick={() => (navOpen = false)}></button>{/if}
     {/if}
     {@render chat()}
   {/if}
@@ -266,12 +281,11 @@
     {#if panelInline}
       <RightPanel onnavigate={() => {}} onclose={() => (ui.panelOpen = false)} />
     {:else}
-      <button class="scrim" aria-label="Close" onclick={() => (ui.panelOpen = false)}></button>
+      <button class="scrim" aria-label={t('common.close')} onclick={() => (ui.panelOpen = false)}></button>
       <div class="panel-drawer"><RightPanel onnavigate={closeOverlays} onclose={() => (ui.panelOpen = false)} /></div>
     {/if}
   {/if}
 </div>
-{/if}
 </div>
 
 {#if studio.place === 'inline'}<ThemeCreator docked />{/if}

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { currentLanguage } from '../lib/i18n.svelte.ts';
   import ResetButton from './ResetButton.svelte';
   import { store, type SettingsPart } from '../lib/settings.svelte.ts';
 
@@ -9,7 +10,7 @@
 
 <div class="head" class:first>
   <h3>{title}</h3>
-  <ResetButton small what={title.toLowerCase()} changed={!store.isDefault(part)}
+  <ResetButton small what={currentLanguage() === 'en' ? title.toLowerCase() : title} changed={!store.isDefault(part)}
     onreset={() => { store.resetSettings(part); onreset?.(); }} />
 </div>
 

@@ -4,6 +4,7 @@
   import { toMumbleHtml, formatBytes } from '../lib/html.ts';
   import { makeInlineImage } from '../lib/images.ts';
   import { ui } from '../lib/ui.svelte.ts';
+  import { t } from '../lib/i18n.svelte.ts';
 
   // Rich text in the subset Mumble clients render (Qt rich text): bold, italic, underline,
   // strikethrough, colors, lists, links and inline data: images. `limit` is the server's
@@ -44,7 +45,7 @@
     const sel = window.getSelection();
     const range = sel && sel.rangeCount && editor.contains(sel.anchorNode) ? sel.getRangeAt(0).cloneRange() : null;
     ui.prompt = {
-      title: 'Insert link', label: 'Address (https://...)', confirm: 'Insert link', initial: 'https://',
+      title: t('editor.insertLink'), label: t('editor.linkAddress'), confirm: t('editor.insertLink'), initial: 'https://',
       onsubmit: raw => {
         const url = raw.trim();
         if (!/^https?:\/\/\S+$/i.test(url)) return;
@@ -62,7 +63,7 @@
     const room = (limit || 131072) - size - 64;
     const uri = await makeInlineImage(file, room, [640, 480, 320, 200, 120]);
     if (!uri) {
-      error = room < 2000 ? 'No room left for a picture within the server limit.' : 'Could not make this picture small enough.';
+      error = room < 2000 ? t('editor.noRoom') : t('editor.tooBig');
       return;
     }
     exec('insertImage', uri);
@@ -102,15 +103,15 @@
   <input bind:this={picker} type="file" accept="image/*" hidden onchange={() => { const f = picker.files?.[0]; picker.value = ''; if (f) insertImage(f); }} />
 
   <div class="area" class:hidden={source} class:blank={!html} bind:this={editor} contenteditable="true" role="textbox" aria-multiline="true"
-    aria-label="Description" tabindex="0" data-placeholder={placeholder} oninput={sync} {onpaste} {onkeydown}></div>
+    aria-label={t('common.description')} tabindex="0" data-placeholder={placeholder} oninput={sync} {onpaste} {onkeydown}></div>
   {#if source}
-    <textarea class="area src" bind:value={sourceText} oninput={() => onchange(toMumbleHtml(sourceText))} aria-label="HTML source" spellcheck="false"></textarea>
+    <textarea class="area src" bind:value={sourceText} oninput={() => onchange(toMumbleHtml(sourceText))} aria-label={t('editor.source')} spellcheck="false"></textarea>
   {/if}
 
   <div class="foot">
     {#if error}<span class="err">{error}</span>{/if}
     <span class="grow"></span>
-    <span class="count" title="Size of the description as the server counts it">{formatBytes(source ? sourceText.length : size)}{limit ? ` / ${formatBytes(limit)}` : ''}</span>
+    <span class="count" title={t('editor.size')}>{formatBytes(source ? sourceText.length : size)}{limit ? ` / ${formatBytes(limit)}` : ''}</span>
   </div>
 </div>
 

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { reasonText } from '../lib/error-text.ts';
   import { onDestroy, untrack } from 'svelte';
   import { historyHours } from '../core/chat-retention.ts';
   import Icon from './Icon.svelte';
@@ -21,7 +22,7 @@
   import { connLog } from '../lib/conn-log.svelte.ts';
   import { formatTime } from '../core/conn-log.ts';
   const repoUrl = `https://github.com/${build.repo}`;
-  import { t } from '../lib/i18n.svelte.ts';
+  import { t, tn } from '../lib/i18n.svelte.ts';
   import { LANGUAGES } from '../core/i18n.ts';
   import { share } from '../lib/share.svelte.ts';
   import { sessions } from '../lib/session.svelte.ts';
@@ -105,35 +106,35 @@
   const reset = $derived.by((): { what: string; changed: boolean; note?: string; run: () => void } | null => {
     switch (tab) {
       case 'voice': return {
-        what: 'voice settings', changed: !voice.isDefault(), run: () => voice.reset(),
-        note: 'Back to the defaults, devices included. Volumes and mutes you set for people are kept.'
+        what: t('reset.what.voice'), changed: !voice.isDefault(), run: () => voice.reset(),
+        note: t('reset.note.voice')
       };
       case 'video': return {
-        what: 'video settings', changed: !store.isDefault('video'),
+        what: t('reset.what.video'), changed: !store.isDefault('video'),
         run: () => { store.resetSettings('video'); share.setCams(sessions.active, s.autoCameras); }
       };
       case 'sharing': return {
-        what: 'screen sharing settings', changed: !store.isDefault('sharing'),
+        what: t('reset.what.sharing'), changed: !store.isDefault('sharing'),
         run: () => { store.resetSettings('sharing'); stunCustom = false; }
       };
       case 'sounds': return {
-        what: 'sound settings', changed: !store.isDefault('sounds') || !sounds.choicesAtDefaults(),
+        what: t('reset.what.sounds'), changed: !store.isDefault('sounds') || !sounds.choicesAtDefaults(),
         run: () => { store.resetSettings('sounds'); sounds.resetChoices(); },
-        note: 'Turns sounds and poke notifications back on, sets the volume back and plays only the quiet defaults. Packs and your own files are kept; Reset all to built-in removes those.'
+        note: t('reset.note.sounds')
       };
       case 'appearance': return {
-        what: 'appearance', changed: !store.isDefault('appearance'), run: () => store.resetSettings('appearance'),
-        note: 'Back to the defaults. Background images stay on this device.'
+        what: t('reset.what.appearance'), changed: !store.isDefault('appearance'), run: () => store.resetSettings('appearance'),
+        note: t('reset.note.appearance')
       };
-      case 'accessibility': return { what: 'accessibility settings', changed: !store.isDefault('accessibility'), run: () => store.resetSettings('accessibility') };
+      case 'accessibility': return { what: t('reset.what.accessibility'), changed: !store.isDefault('accessibility'), run: () => store.resetSettings('accessibility') };
       case 'files': return {
-        what: 'chat and file settings', changed: !store.isDefault('files'),
+        what: t('reset.what.files'), changed: !store.isDefault('files'),
         run: () => { store.resetSettings('files'); embedHosts = s.embedHosts.join('\n'); },
         note: s.saveChatHistory
-          ? 'Saving chat history goes off, which deletes the saved history. Kept files stay.'
-          : 'Back to the defaults. Kept files stay.'
+          ? t('reset.note.filesHistory')
+          : t('reset.note.files')
       };
-      case 'about': return updates.possible ? { what: 'update check', changed: !store.isDefault('about'), run: () => store.resetSettings('about') } : null;
+      case 'about': return updates.possible ? { what: t('reset.what.updates'), changed: !store.isDefault('about'), run: () => store.resetSettings('about') } : null;
       default: return null;
     }
   });
@@ -186,10 +187,10 @@
   }
 </script>
 
-<Modal title="Settings" onclose={() => { saveFiles(); onclose(); }} width={880} height={760} {windowed} bind:body>
+<Modal title={t('settings.title')} onclose={() => { saveFiles(); onclose(); }} width={880} height={760} {windowed} bind:body>
   {#snippet actions()}
     {#if onpopout}
-      <button class="icon-btn pop-settings" title="Open in a new window" aria-label="Open in a new window" onclick={popOut}><Icon name="popout" /></button>
+      <button class="icon-btn pop-settings" title={t('settings.popOut')} aria-label={t('settings.popOut')} onclick={popOut}><Icon name="popout" /></button>
     {/if}
   {/snippet}
   <div class="layout">
@@ -206,31 +207,31 @@
     <VideoSettings />
   {:else if tab === 'sharing'}
     {#if mumpeerSupported()}
-      <label for="s-share-route">Screen sharing connection</label>
+      <label for="s-share-route">{t('settings.shareRoute')}</label>
       <select id="s-share-route" bind:value={s.screenShareRoute} onchange={() => store.saveSettings()}>
-        <option value="automatic">Automatic (prefer mumpeer on the Mumble host)</option>
-        <option value="standard">Configured STUN and TURN only</option>
-        <option value="fallback">Direct first, with mumpeer fallback</option>
-        <option value="relay-only">Mumpeer only (hide my IP from the other person)</option>
-        <option value="direct-only">Direct only</option>
-        <option value="off">Off</option>
+        <option value="automatic">{t('settings.route.automatic')}</option>
+        <option value="standard">{t('settings.route.standard')}</option>
+        <option value="fallback">{t('settings.route.fallback')}</option>
+        <option value="relay-only">{t('settings.route.relayOnly')}</option>
+        <option value="direct-only">{t('settings.route.directOnly')}</option>
+        <option value="off">{t('common.off')}</option>
       </select>
       <p class="help">{isWeb ? t('settings.shareRouteHelpWeb') : t('settings.shareRouteHelp')}</p>
     {/if}
-    <label for="s-stun">STUN server</label>
+    <label for="s-stun">{t('settings.stun')}</label>
     <select id="s-stun" value={stunChoice} onchange={e => chooseStun(e.currentTarget.value)}>
-      <option value="">{isWeb ? 'This site\'s own server' : 'None (same network only)'}</option>
+      <option value="">{isWeb ? t('settings.stunSite') : t('settings.stunNone')}</option>
       {#each STUN_PRESETS as p (p.url)}<option value={p.url}>{p.name} ({p.url})</option>{/each}
-      <option value="custom">Another server...</option>
+      <option value="custom">{t('settings.stunOther')}</option>
     </select>
     {#if stunChoice === 'custom'}
-      <input class="stun-custom" bind:value={s.stunServer} onchange={() => store.saveSettings()} placeholder="stun.example.com:3478" autocomplete="off" aria-label="STUN server address" />
+      <input class="stun-custom" bind:value={s.stunServer} onchange={() => store.saveSettings()} placeholder="stun.example.com:3478" autocomplete="off" aria-label={t('settings.stunAddress')} />
     {/if}
-    <label for="s-relay">Relay <span class="opt">(optional)</span></label>
+    <label for="s-relay">{t('settings.relay')} <span class="opt">{t('settings.optional')}</span></label>
     <input id="s-relay" bind:value={s.relayServer} onchange={() => { s.relayServer = s.relayServer.trim(); store.saveSettings(); }}
-      placeholder={isWeb ? 'this site (automatic)' : 'https://voice.example.com'} autocomplete="off" />
-    <p class="help">The address of a mumh5 web version. When a direct connection is not possible (mobile data, strict company networks), the stream goes through that server instead, by itself. {isWeb ? 'Empty uses the site you are on.' : 'Its operator sees your IP address and carries the stream, but cannot watch it.'}</p>
-    <p class="help">A direct connection shares your IP address with the other participant. STUN helps both sides find a direct route across the internet. The STUN server learns your IP address. {isWeb ? 'By default the site you are on provides it.' : 'Without STUN, direct connections generally work best on the same network.'} Networks that block direct connections, like many mobile ones, need more than STUN.</p>
+      placeholder={isWeb ? t('settings.relayThisSite') : 'https://voice.example.com'} autocomplete="off" />
+    <p class="help">{t('settings.relayHelp')} {isWeb ? t('settings.relayHelpWeb') : t('settings.relayHelpDesktop')}</p>
+    <p class="help">{t('settings.stunHelp')} {isWeb ? t('settings.stunHelpWeb') : t('settings.stunHelpDesktop')} {t('settings.stunHelpBlocked')}</p>
   {:else if tab === 'sounds'}
     <SoundSettings />
   {:else if tab === 'appearance'}
@@ -243,101 +244,108 @@
     </select>
     <p class="help">{t('settings.languageHelp')}</p>
     <label class="check"><input type="checkbox" bind:checked={s.hints} onchange={() => store.saveSettings()} /> {t('settings.hints')}</label>
-    <p class="help">Hints are the small labels that appear on hover. Screen readers get the names either way.</p>
+    <p class="help">{t('settings.hintsHelp')}</p>
   {:else if tab === 'files'}
-    <h3>Chat history</h3>
-    <label class="check"><input type="checkbox" bind:checked={s.saveChatHistory} onchange={() => store.saveSettings()} /> Save chat history on this device</label>
-    <p class="help">Off by default. Saved messages stay on this device and are never stored on the server. Turning this off deletes saved history and keeps the current chat visible.</p>
-    <label for="s-history-hours">Delete messages older than (hours)</label>
+    <h3>{t('settings.history')}</h3>
+    <label class="check"><input type="checkbox" bind:checked={s.saveChatHistory} onchange={() => store.saveSettings()} /> {t('settings.saveHistory')}</label>
+    <p class="help">{t('settings.historyHelp')}</p>
+    <label for="s-history-hours">{t('settings.historyHours')}</label>
     <input id="s-history-hours" type="number" min="1" max="8760" step="1" disabled={!s.saveChatHistory} bind:value={s.chatHistoryHours}
       onchange={() => { s.chatHistoryHours = historyHours(s.chatHistoryHours); store.saveSettings(); }} />
-    <p class="help">Default: 24 hours. Closing a private conversation hides it; Delete history removes its saved messages.</p>
-    <h3>Files</h3>
-    <p class="help">Files go through the Mumble server to other mumh5 users, about 12 MB a minute from each person who has the file on a server with default limits. Regular Mumble users see the name and the preview picture. Small pictures go inline for everyone.</p>
-    <label for="s-auto">Download files by themselves up to</label>
+    <p class="help">{t('settings.historyHoursHelp')}</p>
+    <h3>{t('settings.files')}</h3>
+    <p class="help">{t('settings.filesHelp')}</p>
+    <label for="s-auto">{t('settings.autoDownload')}</label>
     <select id="s-auto" value={String(s.autoDownload)} onchange={e => { s.autoDownload = Number(e.currentTarget.value); saveFiles(); }}>
-      <option value="0">Never, only when clicked</option>
+      <option value="0">{t('settings.autoDownloadNever')}</option>
       <option value="5">5 MB</option>
       <option value="20">20 MB</option>
       <option value="100">100 MB</option>
       <option value="500">500 MB</option>
     </select>
-    <label class="check"><input type="checkbox" bind:checked={s.sendThumbnails} onchange={saveFiles} /> Send a preview picture with pictures and videos</label>
+    <label class="check"><input type="checkbox" bind:checked={s.sendThumbnails} onchange={saveFiles} /> {t('settings.thumbnails')}</label>
+    <label for="s-file-link">{t('settings.fileLink')}</label>
+    <select id="s-file-link" bind:value={s.fileLink} onchange={saveFiles}>
+      <option value="off">{t('settings.fileLinkOff')}</option>
+      <option value="relay">{t('settings.fileLinkRelay')}</option>
+      <option value="direct">{t('settings.fileLinkDirect')}</option>
+    </select>
+    <p class="help">{t('settings.fileLinkHelp')}</p>
     <div class="row kept">
-      <p class="help">Files sent and received are kept on this computer, up to 2 GB, so others can get them from you later. {files.usage != null ? `In use: ${formatBytes(files.usage)}.` : ''}</p>
-      <button class="btn" disabled={!files.usage} onclick={() => files.clear()}>Delete kept files</button>
+      <p class="help">{t('settings.keptHelp')} {files.usage != null ? t('settings.keptUsage', { size: formatBytes(files.usage) }) : ''}</p>
+      <button class="btn" disabled={!files.usage} onclick={() => files.clear()}>{t('settings.deleteKept')}</button>
     </div>
 
-    <h3>Embeds</h3>
-    <label for="s-media">Links to pictures, videos and sounds</label>
+    <h3>{t('settings.embeds')}</h3>
+    <label for="s-media">{t('settings.mediaLinks')}</label>
     <select id="s-media" bind:value={s.mediaLinks} onchange={saveFiles}>
-      <option value="click">Player card, loads from the linked site when clicked</option>
-      <option value="off">Plain links</option>
+      <option value="click">{t('settings.mediaClick')}</option>
+      <option value="off">{t('settings.plainLinks')}</option>
     </select>
-    <label for="s-embed">Load media at once from these hosts</label>
-    <textarea id="s-embed" bind:value={embedHosts} onchange={saveFiles} rows="3" placeholder="one host per line, e.g. i.example.com"></textarea>
-    <p class="help">Media from other hosts waits for a click, so opening a chat never contacts servers you did not choose.</p>
-    <label for="s-lp">Link previews</label>
+    <label for="s-embed">{t('settings.embedHosts')}</label>
+    <textarea id="s-embed" bind:value={embedHosts} onchange={saveFiles} rows="3" placeholder={t('settings.embedHostsPlaceholder')}></textarea>
+    <p class="help">{t('settings.embedHostsHelp')}</p>
+    <label for="s-lp">{t('settings.linkPreviews')}</label>
     <select id="s-lp" value={previewMode()} onchange={e => { s.linkPreviews = e.currentTarget.value as typeof s.linkPreviews; saveFiles(); }}>
-      <option value="direct" disabled={!desktop}>Fetched by this computer (linked sites see your IP){desktop ? '' : ' - needs the desktop app'}</option>
-      <option value="off">Off</option>
+      <option value="direct" disabled={!desktop}>{desktop ? t('settings.previewDirect') : t('settings.previewDirectWeb')}</option>
+      <option value="off">{t('common.off')}</option>
     </select>
-    <label for="s-yt">YouTube links</label>
+    <label for="s-yt">{t('settings.youtube')}</label>
     <select id="s-yt" bind:value={s.youtube} onchange={saveFiles}>
-      <option value="off">Plain links</option>
-      <option value="click">Player card, loads from YouTube when clicked</option>
-      <option value="thumbnail">Player card with thumbnail (loads the thumbnail from YouTube)</option>
+      <option value="off">{t('settings.plainLinks')}</option>
+      <option value="click">{t('settings.youtubeClick')}</option>
+      <option value="thumbnail">{t('settings.youtubeThumb')}</option>
     </select>
   {:else if tab === 'about'}
-    <p class="about">mumh5 {build.version}{#if build.commit}, build <code>{build.commit.slice(0, 7)}</code>{/if}</p>
-    <p class="help">A Mumble client for desktop and browser, MIT licensed. Built by Kibi, with code, tests and documentation written using Claude in Claude Code.</p>
+    <p class="about">mumh5 {build.version}{#if build.commit}, {t('about.build')} <code>{build.commit.slice(0, 7)}</code>{/if}</p>
+    <p class="help">{t('about.intro')}</p>
     <p class="links">
-      <a href={repoUrl} target="_blank" rel="noopener noreferrer">Repository</a>
-      <a href="{repoUrl}/graphs/contributors" target="_blank" rel="noopener noreferrer">Contributors</a>
-      <a href="{repoUrl}/issues" target="_blank" rel="noopener noreferrer">Report a problem</a>
-      <a href="{repoUrl}/blob/main/THIRD_PARTY_NOTICES.md" target="_blank" rel="noopener noreferrer">License notices</a>
+      <a href={repoUrl} target="_blank" rel="noopener noreferrer">{t('about.repository')}</a>
+      <a href="{repoUrl}/graphs/contributors" target="_blank" rel="noopener noreferrer">{t('about.contributors')}</a>
+      <a href="{repoUrl}/issues" target="_blank" rel="noopener noreferrer">{t('about.report')}</a>
+      <a href="{repoUrl}/blob/main/THIRD_PARTY_NOTICES.md" target="_blank" rel="noopener noreferrer">{t('about.licenses')}</a>
     </p>
     {#if updates.possible}
-      <label class="check"><input type="checkbox" bind:checked={s.updateCheck} onchange={() => store.saveSettings()} /> Check for updates</label>
+      <label class="check"><input type="checkbox" bind:checked={s.updateCheck} onchange={() => store.saveSettings()} /> {t('about.updateCheck')}</label>
       <p class="help">{updates.web
-        ? 'Asks this site now and then whether it serves a newer version than the one open here. Nothing else is contacted.'
-        : 'Asks GitHub every few hours whether a newer build is out. GitHub sees your IP address. Nothing is downloaded by itself.'}</p>
+        ? t('about.updateHelpWeb')
+        : t('about.updateHelp')}</p>
       <div class="row kept">
         <p class="help" role="status">
-          {#if updates.checking}Checking...
-          {:else if updates.error}Could not check: {updates.error}
-          {:else if updates.info?.newer && updates.web}This site has a newer version. <button class="link" onclick={() => updates.reload()}>Reload</button>
-          {:else if updates.info?.newer}A newer build is available ({updates.info.changes} {updates.info.changes === 1 ? 'change' : 'changes'}). <a href={updates.info.url} target="_blank" rel="noreferrer">Download</a>
-          {:else if updates.info}Up to date{checkedAt ? ` (checked ${checkedAt})` : ''}.
-          {:else}Not checked yet.{/if}
+          {#if updates.checking}{t('about.checking')}
+          {:else if updates.error}{t('about.checkFailed', { error: reasonText(updates.error) })}
+          {:else if updates.info?.newer && updates.web}{t('about.siteNewer')} <button class="link" onclick={() => updates.reload()}>{t('common.reload')}</button>
+          {:else if updates.info?.newer}{tn('about.newer', updates.info.changes)} <a href={updates.info.url} target="_blank" rel="noreferrer">{t('common.download')}</a>
+          {:else if updates.info}{checkedAt ? t('about.upToDateAt', { time: checkedAt }) : t('about.upToDate')}
+          {:else}{t('about.notChecked')}{/if}
         </p>
-        <button class="btn" disabled={updates.checking} onclick={() => updates.check()}>Check now</button>
+        <button class="btn" disabled={updates.checking} onclick={() => updates.check()}>{t('about.checkNow')}</button>
       </div>
     {:else}
-      <p class="help">{isWeb ? 'This site is updated by whoever runs it.' : 'This build does not know its commit, so it cannot check for updates.'}</p>
+      <p class="help">{isWeb ? t('about.siteUpdated') : t('about.noCommit')}</p>
     {/if}
-    <h3>Connection log</h3>
-    <p class="help">Why connections ended and what the page and network did around it, kept in this browser only. Copy it when reporting a dropped connection.</p>
+    <h3>{t('about.log')}</h3>
+    <p class="help">{t('about.logHelp')}</p>
     <div class="row kept">
-      <button class="btn" disabled={!connLog.entries.length} onclick={e => copyLog(e.currentTarget)}>{logCopied ? 'Copied' : 'Copy'}</button>
-      <button class="btn" disabled={!connLog.entries.length} onclick={() => connLog.clear()}>Clear</button>
+      <button class="btn" disabled={!connLog.entries.length} onclick={e => copyLog(e.currentTarget)}>{logCopied ? t('common.copied') : t('common.copy')}</button>
+      <button class="btn" disabled={!connLog.entries.length} onclick={() => connLog.clear()}>{t('common.clear')}</button>
     </div>
-    <ol class="log" aria-label="Connection log">
+    <ol class="log" aria-label={t('about.log')}>
       {#each [...connLog.entries].reverse() as e (e.at + e.text)}
         <li><time>{formatTime(e.at)}</time> {e.text}</li>
       {:else}
-        <li class="none">Nothing yet.</li>
+        <li class="none">{t('about.logEmpty')}</li>
       {/each}
     </ol>
-    <h3>Credits</h3>
-    <p class="help">mumh5 is not affiliated with the Mumble project. Mumble is a trademark of its respective owners. Licenses are listed in full in the license notices.</p>
+    <h3>{t('about.credits')}</h3>
+    <p class="help">{t('about.creditsHelp')}</p>
     <ul class="credits">
       {#each credits as c (c.name)}
         <li><a href={c.url} target="_blank" rel="noopener noreferrer">{c.name}</a> <span class="lic">{c.license}</span><br /><span class="what">{c.what}</span></li>
       {/each}
     </ul>
   {:else}
-    <p class="help">Servers recognize you by your certificate. The default is used unless a server is set to another one.{isWeb ? ' Certificates are kept in this browser and passed to the proxy when you connect.' : ''}</p>
+    <p class="help">{t('settings.identitiesHelp')}{isWeb ? ` ${t('settings.identitiesHelpWeb')}` : ''}</p>
     <IdentityList />
   {/if}
   {#if reset}
@@ -348,8 +356,8 @@
 
   {#snippet footer()}
     <span class="foot-note" role="status">{note}</span>
-    <button class="btn" onclick={saveNow}>Save</button>
-    <button class="btn primary" onclick={() => { commit(); onclose(); }}>Done</button>
+    <button class="btn" onclick={saveNow}>{t('common.save')}</button>
+    <button class="btn primary" onclick={() => { commit(); onclose(); }}>{t('common.done')}</button>
   {/snippet}
 </Modal>
 

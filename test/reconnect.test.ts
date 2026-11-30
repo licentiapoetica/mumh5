@@ -9,7 +9,14 @@ import type { SavedServer } from '../src/lib/settings.svelte.ts';
 // Compile the real session and use the real protocol client. Replace browser services so
 // failures and timers are deterministic, without a microphone, proxy or Mumble server.
 const sessionPath = new URL('../src/lib/session.svelte.ts', import.meta.url).pathname;
+const core = (name: string) => JSON.stringify(new URL(`../src/${name}.ts`, import.meta.url).pathname);
 const stubs = `
+  import { translate, translatePlural } from ${core('core/i18n')};
+  import { en } from ${core('locales/en')};
+  export { describeDenial as denialText } from ${core('core/client')};
+  export const t = (key, params) => translate(undefined, en, key, params);
+  export const tn = (key, n, params) => translatePlural(undefined, en, 'en', key, n, params);
+  export const shownRoleName = (g, name) => name;
   export const control = { opens: 0, failure: false, fingerprint: 'first', hold: null, attached: null };
   export const native = { platformInfo: async () => ({ os: 'test', osVersion: '' }) };
   export class ElectronTransport {}
@@ -31,6 +38,7 @@ const stubs = `
   export const sounds = { play() {} };
   export const connLog = { add() {}, hidden: false };
   export const ownAvatar = { loaded: Promise.resolve(), bytes: null };
+  export const ownBanner = { ready: true, loaded: Promise.resolve(), color: '', image: null, mark: '' };
   export const renderIncoming = x => x, textToHtml = x => x, escapeHtml = x => x;
   export const formatBytes = x => String(x), fileKind = () => 'file';
   export const makeInlineImage = () => {}, originalImage = () => {}, videoPoster = () => {};
@@ -43,7 +51,7 @@ const result = await build({
     setup(b) {
       b.onResolve({ filter: /^test:stubs$/ }, () => ({ path: 'stubs', namespace: 'stub' }));
       b.onResolve({ filter: /^\.\// }, args => args.importer === sessionPath ? { path: 'stubs', namespace: 'stub' } : undefined);
-      b.onLoad({ filter: /.*/, namespace: 'stub' }, () => ({ contents: stubs }));
+      b.onLoad({ filter: /.*/, namespace: 'stub' }, () => ({ contents: stubs, resolveDir: process.cwd() }));
       b.onLoad({ filter: /session\.svelte\.ts$/ }, args => ({
         contents: compileModule(transformSync(readFileSync(args.path, 'utf8'), { loader: 'ts', target: 'esnext' }).code, { filename: args.path, generate: 'server' }).js.code
       }));
@@ -405,8 +413,9 @@ test('bulk move waits for server updates, retains refusals and permits retry', a
   assert.equal(s.movingUsers, false);
   assert.deepEqual(s.selectedUsers, []);
   assert.equal(s.selectingUsers, false);
+  assert.equal(s.userMove, null, 'a move without failures leaves no result behind');
   t.mock.timers.tick(15_000);
-  assert.equal(s.userMove!.people[0].status, 'moved', 'the previous timer cannot corrupt a retry');
+  assert.equal(s.userMove, null, 'the previous timer cannot bring a result back');
 });
 
 test('bulk move timeouts retain selection and unrelated denials are not attributed', async t => {
@@ -470,7 +479,8 @@ test('bulk move password submission resumes confirmation tracking', async t => {
   assert.equal(s.userMove!.people[0].status, 'pending');
   client.users.get(7)!.channelId = 4;
   client.emit('user', client.users.get(7)!, ['channelId'], 7, false);
-  assert.equal(s.userMove!.people[0].status, 'moved');
+  assert.equal(s.movingUsers, false);
+  assert.equal(s.userMove, null, 'confirmed, so the result is gone');
   assert.deepEqual(s.selectedUsers, []);
 });
 

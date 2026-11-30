@@ -1,18 +1,21 @@
 <script lang="ts">
+  import { statusText } from '../lib/status-text.ts';
   import Icon from './Icon.svelte';
   import Avatar from './Avatar.svelte';
   import { session } from '../lib/session.svelte.ts';
   import { store } from '../lib/settings.svelte.ts';
   import { menu } from '../lib/menu.svelte.ts';
   import { ui } from '../lib/ui.svelte.ts';
-  import { userMenu, openProfile } from '../lib/actions.ts';
+  import { userMenu, openProfile, voiceMark, mutedForMe } from '../lib/actions.ts';
   import { voice } from '../lib/audio/voice.svelte.ts';
   import { share } from '../lib/share.svelte.ts';
   import { sessions } from '../lib/session.svelte.ts';
   import ResizeHandle from './ResizeHandle.svelte';
   import ShareStats from './ShareStats.svelte';
   import ZoomView from './ZoomView.svelte';
+  import { raiseWindow } from '../lib/popup-look.ts';
   import { mount, unmount } from 'svelte';
+  import { t } from '../lib/i18n.svelte.ts';
 
   // People in your voice channel as tiles. Shown on windows too narrow for the member list
   // (always), and on any window while someone in the channel shares something. A screen is shown
@@ -20,8 +23,7 @@
   // as are on, and a click enlarges one.
   // videoOnly: just the picture, as wide as the chat (stacked layout, where the channel list
   // above already shows who is here)
-  // fill: take all the room the parent gives, without a height of its own (the voice screen)
-  let { always = false, videoOnly = false, fill = false }: { always?: boolean; videoOnly?: boolean; fill?: boolean } = $props();
+  let { always = false, videoOnly = false }: { always?: boolean; videoOnly?: boolean } = $props();
 
   const self = $derived(session.self);
   const channel = $derived(self ? session.channel(self.channelId) : undefined);
@@ -131,12 +133,11 @@
   });
 
   let folded = $state(load());
-  const collapsed = $derived(folded && !fill);
+  const collapsed = $derived(folded);
   function load(): boolean {
     try { return localStorage.getItem('mumh5.stageCollapsed') === '1'; } catch { return false; }
   }
   function toggle() {
-    if (fill) return;
     folded = !folded;
     try { localStorage.setItem('mumh5.stageCollapsed', folded ? '1' : '0'); } catch { /* storage unavailable */ }
   }
@@ -155,7 +156,7 @@
 
   // Sound comes from hidden players, one per stream that has any, so it plays once however
   // many pictures are shown. They all follow the stream volume.
-  const withSound = $derived(watches.filter(w => w.stream?.getAudioTracks().length));
+  const withSound = $derived(watches.filter(w => w.sound));
   const hasSound = $derived(focus != null && withSound.some(w => w.session === focus));
   function loud(node: HTMLMediaElement) {
     $effect(() => {
@@ -174,11 +175,11 @@
   // Right-click on the picture
   let showStats = $state(false);
   const streamItems = () => [
-    ...(zoom > 1 ? [{ label: 'Reset zoom', action: resetZoom }] : []),
-    { label: 'Open in a separate window', action: popOut },
-    { label: 'Full screen', action: fullscreen },
+    ...(zoom > 1 ? [{ label: t('stage.resetZoom'), action: resetZoom }] : []),
+    { label: t('stage.popOut'), action: popOut },
+    { label: t('common.fullScreen'), action: fullscreen },
     { separator: true, label: '' },
-    { label: 'Stats for nerds', checked: showStats, action: () => (showStats = !showStats) }
+    { label: t('stage.stats'), checked: showStats, action: () => (showStats = !showStats) }
   ];
   const streamMenu = (e: MouseEvent) => menu.show(e, streamItems());
   // Touch screens have no right-click: holding a finger on the picture opens the same menu
@@ -212,15 +213,15 @@
   let spotVideo = $state<HTMLVideoElement>();
   const popped = $derived(share.poppedOut);
   function popOut() {
-    if (popup && !popup.closed) return popup.focus();
+    if (popup && !popup.closed) return raiseWindow(popup, 'mumh5-stream');
     const w = window.open('', 'mumh5-stream', 'popup,width=960,height=600');
     if (!w) {
       // Refused (a pop-up blocker, or an app build that predates this). The floating
       // picture-in-picture window needs no permission where the browser has it.
       if (document.pictureInPictureEnabled && spotVideo) {
-        spotVideo.requestPictureInPicture().catch(() => { share.error = 'The stream could not be opened in a separate window.'; });
+        spotVideo.requestPictureInPicture().catch(() => { share.error = t('stage.popFailed'); });
       } else {
-        share.error = 'The stream could not be opened in a separate window. If your browser blocked a pop-up, allow it for this page and try again.';
+        share.error = t('stage.popBlocked');
       }
       return;
     }
@@ -263,10 +264,27 @@
     closePopup();
     w?.close();
   }
+  const yours = (kind: string) => kind === 'camera' ? t('stage.yourCamera') : t('stage.yourScreen');
+  const watchingTitle = (kind: string | null) => kind === 'camera' ? t('stage.watchingCamera') : t('stage.watchingScreen');
+  function tileTitle(stream: boolean, focusedTile: boolean, sharing: string | undefined, name: string, isSelf: boolean): string {
+    if (stream) return focusedTile ? t('stage.hideStream') : t('stage.showStream');
+    if (!sharing || isSelf) return name;
+    return sharing === 'camera' ? t('stage.sharingCamera') : t('stage.sharingScreen');
+  }
+  function tileLabel(stream: boolean, focusedTile: boolean, sharing: string | undefined, name: string, isSelf: boolean): string {
+    if (stream) {
+      if (sharing === 'camera') return focusedTile ? t('stage.hideCameraOf', { name }) : t('stage.showCameraOf', { name });
+      if (sharing) return focusedTile ? t('stage.hideScreenOf', { name }) : t('stage.showScreenOf', { name });
+      return focusedTile ? t('stage.hideStreamOf', { name }) : t('stage.showStreamOf', { name });
+    }
+    if (!sharing || isSelf) return name;
+    return sharing === 'camera' ? t('stage.watchCameraOf', { name }) : t('stage.watchScreenOf', { name });
+  }
+  const failedText = (reason: string | undefined) => reason ? statusText(reason) : t('stage.failedHint');
   // The window follows the picture on the stage and closes with it
   $effect(() => {
     const stream = focused;
-    const title = focus === self?.session ? `Your ${focusKind}` : focusUser ? store.displayName(focusUser) : 'Screen share';
+    const title = focus === self?.session ? yours(focusKind) : focusUser ? store.displayName(focusUser) : t('stage.screenShare');
     if (!popped) return;
     if (!stream) return popIn();
     if (popProps.stream !== stream) popProps.stream = stream;
@@ -276,44 +294,51 @@
   $effect(() => () => popIn());
 </script>
 
-{#if share.error}<div class="bar bad" role="alert"><span>{share.error}</span><button class="btn" onclick={() => (share.error = '')}>Dismiss</button></div>{/if}
+{#if share.error}<div class="bar bad" role="alert"><span>{statusText(share.error)}</span><button class="btn" onclick={() => (share.error = '')}>{t('common.dismiss')}</button></div>{/if}
 
 {#snippet switcher()}
   {#if mine && share.kind === 'camera' && share.cameras > 1}
-    <button class="icon-btn" title="Switch to the next camera" aria-label="Switch camera" disabled={share.switching} onclick={() => share.switchCamera()}>
+    <button class="icon-btn" title={t('stage.nextCamera')} aria-label={t('stage.switchCamera')} disabled={share.switching} onclick={() => share.switchCamera()}>
       <Icon name="switch" size={18} />
     </button>
   {/if}
 {/snippet}
 
+{#snippet changer()}
+  {#if mine && share.kind === 'screen'}
+    <button class="btn small" title={t('stage.changeHint')} onclick={() => share.changeScreen()}>{t('common.change')}</button>
+  {/if}
+{/snippet}
+
 {#snippet spot()}
   {#if self && focus != null && focused}
-      <div class="spot" class:popped role="region" aria-label="Screen share" bind:this={frame}>
+      <div class="spot" class:popped role="region" aria-label={t('stage.screenShare')} bind:this={frame}>
       <div class="spot-head">
         <Icon name={focusKind} size={16} />
-        <span class="spot-who">{focus === self.session ? `Your ${focusKind}` : focusUser ? store.displayName(focusUser) : 'Screen share'}</span>
-        {#if popped}<span class="away-note">In a separate window</span>{/if}
+        <span class="spot-who">{focus === self.session ? yours(focusKind) : focusUser ? store.displayName(focusUser) : t('stage.screenShare')}</span>
+        {#if popped}<span class="away-note">{t('stage.inWindow')}</span>{/if}
         {#if focusWatch?.route === 'mumpeer' && focusWatch.state === 'live'}
-          <span class="away-note" title="This share is connected through the server’s mumpeer relay">Via mumpeer</span>
+          <span class="away-note" title={t('stage.viaMumpeerHint')}>{t('stage.viaMumpeer')}</span>
         {/if}
         {#if focus !== self.session && hasSound}
           <Icon name={store.settings.shareVolume === 0 ? 'headphones-off' : 'headphones'} size={16} />
           <input class="vol" type="range" min="0" max="1" step="0.01" bind:value={store.settings.shareVolume} onchange={() => store.saveSettings()}
-            aria-label="Stream volume" title="Stream volume" />
+            aria-label={t('stage.volume')} title={t('stage.volume')} />
         {/if}
         {#if popped}
-          <button class="btn small" onclick={popIn}>Bring back</button>
+          <button class="btn small" onclick={popIn}>{t('stage.bringBack')}</button>
         {:else}
-          <button class="icon-btn" title="Open in a separate window" aria-label="Open in a separate window" onclick={popOut}><Icon name="popout" size={16} /></button>
-          <button class="icon-btn" title="Full screen" aria-label="Full screen" onclick={fullscreen}><Icon name="expand" size={16} /></button>
+          <button class="icon-btn" title={t('stage.popOut')} aria-label={t('stage.popOut')} onclick={popOut}><Icon name="popout" size={16} /></button>
+          <button class="icon-btn" title={t('common.fullScreen')} aria-label={t('common.fullScreen')} onclick={fullscreen}><Icon name="expand" size={16} /></button>
         {/if}
-        {#if focus !== self.session}<button class="btn small" onclick={() => { if (focus != null) share.unwatch(focus); }}>Stop watching</button>
+        {#if focus !== self.session}<button class="btn small" onclick={() => { if (focus != null) share.unwatch(focus); }}>{t('stage.stopWatching')}</button>
         {:else if videoOnly}
           {@render switcher()}
-          <span class="status" role="status" title="People watching your {share.kind}">{share.viewers} watching</span>
-          <button class="btn small" onclick={() => share.stop()}>Stop sharing</button>
+          <span class="status" role="status" title={watchingTitle(share.kind)}>{t('stage.viewers', { n: share.viewers })}</span>
+          {@render changer()}
+          <button class="btn small" onclick={() => share.stop()}>{t('stage.stopSharing')}</button>
         {/if}
-        {#if !videoOnly}<button class="icon-btn" title="Back to tiles" aria-label="Back to tiles" onclick={() => (focus = null)}><Icon name="x" size={16} /></button>{/if}
+        {#if !videoOnly}<button class="icon-btn" title={t('stage.backToTiles')} aria-label={t('stage.backToTiles')} onclick={() => (focus = null)}><Icon name="x" size={16} /></button>{/if}
       </div>
       {#if !popped}
         <div class="pic" role="presentation" oncontextmenu={streamMenu}
@@ -321,8 +346,8 @@
           <ZoomView stream={focused} mirror={focusMirror} bind:zoom bind:video={spotVideo} ondblclick={fullscreen} />
           {#if focus !== self.session && focusWatch && focusWatch.state !== 'live'}
             <p class="pending" class:bad={focusWatch.state === 'failed'}>{focusWatch.state === 'failed'
-              ? (focusWatch.error || 'Could not connect to the stream. Check STUN and relay in Settings, Screen sharing.')
-              : 'Connecting to the stream...'}</p>
+              ? failedText(focusWatch.error)
+              : t('stage.connectingStream')}</p>
           {/if}
           {#if showStats}<ShareStats own={focus === self.session} session={focus} onclose={() => (showStats = false)} />{/if}
         </div>
@@ -332,7 +357,7 @@
 {/snippet}
 
 {#snippet tiles()}
-      <div class="tiles" class:strip={!!focused} role="group" aria-label="People in this channel" bind:clientWidth={gridW} bind:clientHeight={gridH}>
+      <div class="tiles" class:strip={!!focused} role="group" aria-label={t('stage.people')} bind:clientWidth={gridW} bind:clientHeight={gridH}>
         {#each rows as row, r (r)}
           <div class="row" role="presentation">
         {#each row as u (u.session)}
@@ -342,11 +367,12 @@
           <!-- While a camera is shown large, its tile goes back to the avatar: one picture, not two -->
           {@const cam = focus === u.session ? null : camOf(u.session)}
           {@const w = watchOf(u.session)}
+          {@const mark = voiceMark(u)}
           <button class="tile" data-menu-row class:talking={talking(u.session)} class:self={isSelf} class:focused={focus === u.session}
             onclick={e => tileClick(u.session, e.currentTarget)}
             oncontextmenu={e => menu.show(e, userMenu(u))}
-            title={w?.error || (w?.route === 'mumpeer' && w.state === 'live' ? 'Via mumpeer' : stream ? (focus === u.session ? 'Hide the stream' : 'Show the stream') : sharing && !isSelf ? `Sharing their ${sharing}. Click to watch` : store.displayName(u))}
-            aria-label={stream ? `${focus === u.session ? 'Hide' : 'Show'} the ${sharing || 'stream'} of ${store.displayName(u)}` : sharing && !isSelf ? `Watch the ${sharing} of ${store.displayName(u)}` : store.displayName(u)}>
+            title={w?.error ? statusText(w.error) : w?.route === 'mumpeer' && w.state === 'live' ? t('stage.viaMumpeer') : tileTitle(!!stream, focus === u.session, sharing, store.displayName(u), isSelf)}
+            aria-label={tileLabel(!!stream, focus === u.session, sharing, store.displayName(u), isSelf)}>
             {#if cam}
               <!-- svelte-ignore a11y_media_has_caption -->
               <video class:mirror={isSelf && share.mirror} use:media={cam} autoplay playsinline muted></video>
@@ -355,14 +381,13 @@
             {/if}
             <span class="who">{store.displayName(u)}</span>
             {#if w && w.state !== 'live'}
-              <span class="note">{w.state === 'connecting' ? 'Connecting...' : (w.error || 'Could not connect')}</span>
+              <span class="note">{w.state === 'connecting' ? t('userBar.connecting') : w.error ? statusText(w.error) : t('home.couldNotConnect')}</span>
             {/if}
-            {#if sharing}<span class="badge live"><Icon name={sharing} size={13} /></span>
-            {:else if u.deaf || u.selfDeaf}
-              <span class="badge" class:admin={u.deaf}><Icon name="headphones-off" size={13} /></span>
-            {:else if u.mute || u.selfMute || u.suppress}
-              <span class="badge" class:admin={u.mute || u.suppress}><Icon name="mic-off" size={13} /></span>
-            {/if}
+            <span class="badges">
+              <!-- A share hides their mute or deafen, but not yours: a sharer's sound may be what you muted -->
+              {#if mark && (!sharing || mutedForMe(u))}<span class="badge" class:admin={mark.admin} title={mark.title}><Icon name={mark.icon} size={13} /></span>{/if}
+              {#if sharing}<span class="badge live"><Icon name={sharing} size={13} /></span>{/if}
+            </span>
           </button>
         {/each}
           </div>
@@ -371,32 +396,32 @@
 {/snippet}
 
 {#if visible && self && videoOnly}
-  <section class="stage solo" aria-label="Voice channel">
+  <section class="stage solo" aria-label={t('stage.voiceChannel')}>
     {#each withSound as w (w.session)}<audio use:media={w.stream} use:loud autoplay></audio>{/each}
     {#if focused}
       {@render spot()}
       {#if strip.length}{@render tiles()}{/if}
     {:else if waiting}
       <p class="wait" class:bad={waiting.state === 'failed'}>
-        <span>{waiting.state === 'failed' ? (waiting.error || 'Could not connect to the stream. Check STUN and relay in Settings, Screen sharing.') : 'Connecting to the stream...'}</span>
-        <button class="btn small" onclick={() => share.unwatch(waiting.session)}>{waiting.state === 'failed' ? 'Close' : 'Cancel'}</button>
+        <span>{waiting.state === 'failed' ? failedText(waiting.error) : t('stage.connectingStream')}</span>
+        <button class="btn small" onclick={() => share.unwatch(waiting.session)}>{waiting.state === 'failed' ? t('common.close') : t('common.cancel')}</button>
       </p>
     {/if}
   </section>
 {:else if visible && self}
-  <section class="stage" class:meeting={!!focused} class:collapsed class:fill aria-label="Voice channel"
-    style:height={collapsed || fill || (focused && popped) ? undefined : `${focused ? meetingHeight : tilesHeight}px`}>
-    {#if !collapsed && !fill && !(focused && popped)}
+  <section class="stage" class:meeting={!!focused} class:collapsed aria-label={t('stage.voiceChannel')}
+    style:height={collapsed || (focused && popped) ? undefined : `${focused ? meetingHeight : tilesHeight}px`}>
+    {#if !collapsed && !(focused && popped)}
       {#if focused}
-        <ResizeHandle bind:width={meetingHeight} edge="bottom" min={240} max={maxHeight} initial={460} storageKey="mumh5.stageHeightMeeting" label="Resize the meeting view" />
+        <ResizeHandle bind:width={meetingHeight} edge="bottom" min={240} max={maxHeight} initial={460} storageKey="mumh5.stageHeightMeeting" label={t('stage.resizeMeeting')} />
       {:else}
-        <ResizeHandle bind:width={tilesHeight} edge="bottom" min={110} max={maxHeight} initial={210} storageKey="mumh5.stageHeight" label="Resize the tiles" />
+        <ResizeHandle bind:width={tilesHeight} edge="bottom" min={110} max={maxHeight} initial={210} storageKey="mumh5.stageHeight" label={t('stage.resizeTiles')} />
       {/if}
     {/if}
     <header>
       <button class="title" onclick={toggle} aria-expanded={!collapsed}>
         <svg class="caret" class:collapsed width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 3l3 4 3-4" fill="none" stroke="currentColor" stroke-width="1.6" /></svg>
-        <span class="name">{channel?.name || 'Root'}</span>
+        <span class="name">{channel?.name || t('userBar.root')}</span>
         <span class="count">{people.length}</span>
         {#if collapsed}
           <span class="mini" aria-hidden="true">
@@ -406,21 +431,22 @@
       </button>
       <!-- Only about other people's pictures; your own camera is the button next to mute -->
       {#if anyCamera}
-        <button class="icon-btn" aria-pressed={!share.cams} title={share.cams ? 'Hide other people\'s cameras' : 'Show other people\'s cameras'}
-          aria-label={share.cams ? 'Hide all cameras' : 'Show all cameras'} onclick={() => share.setCams(sessions.active, !share.cams)}>
+        <button class="icon-btn" aria-pressed={!share.cams} title={share.cams ? t('stage.hideOthers') : t('stage.showOthers')}
+          aria-label={share.cams ? t('stage.hideAll') : t('stage.showAll')} onclick={() => share.setCams(sessions.active, !share.cams)}>
           <Icon name={share.cams ? 'eye' : 'eye-off'} size={18} />
         </button>
       {/if}
       {#if mine}
         {@render switcher()}
-        <span class="status" role="status" title="People watching your {share.kind}"><Icon name={share.kind} size={14} />{share.viewers} watching</span>
-        <button class="btn small" onclick={() => share.stop()}>Stop sharing</button>
+        <span class="status" role="status" title={watchingTitle(share.kind)}><Icon name={share.kind} size={14} />{t('stage.viewers', { n: share.viewers })}</span>
+        {@render changer()}
+        <button class="btn small" onclick={() => share.stop()}>{t('stage.stopSharing')}</button>
       {/if}
-      <button class="icon-btn" class:on={self.selfMute} aria-label={self.selfMute ? 'Unmute' : 'Mute'} title={self.selfMute ? 'Unmute' : 'Mute'}
+      <button class="icon-btn" class:on={self.selfMute} aria-label={self.selfMute ? t('userBar.unmute') : t('userBar.mute')} title={self.selfMute ? t('userBar.unmute') : t('userBar.mute')}
         onclick={() => session.setSelfMute(!self.selfMute)}>
         <Icon name={self.selfMute ? 'mic-off' : 'mic'} size={18} />
       </button>
-      <button class="icon-btn" class:on={self.selfDeaf} aria-label={self.selfDeaf ? 'Undeafen' : 'Deafen'} title={self.selfDeaf ? 'Undeafen' : 'Deafen'}
+      <button class="icon-btn" class:on={self.selfDeaf} aria-label={self.selfDeaf ? t('userBar.undeafen') : t('userBar.deafen')} title={self.selfDeaf ? t('userBar.undeafen') : t('userBar.deafen')}
         onclick={() => session.setSelfDeaf(!self.selfDeaf)}>
         <Icon name={self.selfDeaf ? 'headphones-off' : 'headphones'} size={18} />
       </button>
@@ -433,14 +459,13 @@
     {#if !collapsed}
       {@render tiles()}
       {#if watches.some(w => w.state === 'failed')}
-        <p class="failed">Could not connect to the stream. Across the internet both of you need a STUN server, chosen in Settings, Voice (the person sharing has to restart the stream afterwards).</p>
+        <p class="failed">{t('stage.failedStun')}</p>
       {/if}
     {/if}
   </section>
 {/if}
 
 <style>
-  .stage.fill { flex: 1; border-bottom: 0; }
   .stage { position: relative; flex: none; display: flex; flex-direction: column; min-height: 0; border-bottom: 1px solid var(--line); background: var(--bg-0); }
   header { flex: none; display: flex; align-items: center; gap: 2px; padding: 4px 8px 4px 4px; background: var(--bg-1); }
   .title { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 6px 8px; text-align: left; }
@@ -468,7 +493,8 @@
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .tile.self .who { font-weight: 600; }
   .note { position: absolute; left: 0; right: 0; top: 4px; text-align: center; font-size: 11px; color: var(--text-dim); }
-  .badge { position: absolute; top: 4px; right: 4px; display: inline-flex; padding: 2px; color: #fff; background: rgb(0 0 0 / 0.6); }
+  .badges { position: absolute; top: 4px; right: 4px; display: flex; gap: 4px; }
+  .badge { display: inline-flex; padding: 2px; color: #fff; background: rgb(0 0 0 / 0.6); }
   .badge.admin { color: var(--danger); }
   .badge.live { color: var(--speaking); }
   .failed { flex: none; margin: 0; padding: 0 12px 8px; font-size: 12px; color: var(--danger); }

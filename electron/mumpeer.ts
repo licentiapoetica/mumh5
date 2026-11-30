@@ -4,7 +4,7 @@ import tls from 'node:tls';
 import type { LocalTurn, RelayEndpoint } from '../src/core/mumpeer-signal.ts';
 
 export type { LocalTurn };
-import { CREDENTIAL_TTL, startTurn, turnCredential, type VirtualTurnPeer } from '../server/turn.ts';
+import { CREDENTIAL_TTL, startLaneTurn, turnCredential, type VirtualTurnPeer } from './turn.ts';
 
 const ALPN = 'mumpeer/1';
 const MAX_FRAME = 1500;
@@ -24,10 +24,7 @@ export interface LinkOptions<Ice> {
 // The desktop app: a TURN server on loopback for each lane, never reachable from outside
 export const loopbackLanes: LaneHost<LocalTurn> = async peer => {
   const secret = randomBytes(32).toString('hex');
-  const turn = await startTurn({
-    port: 0, bind: '127.0.0.1', relay: true, publicIp: null, minPort: 0, maxPort: 0,
-    maxAllocations: 1, maxPerAddress: 1, peerAllowed: () => false
-  }, secret, peer);
+  const turn = await startLaneTurn(peer, secret);
   const username = String(Math.floor(Date.now() / 1000) + CREDENTIAL_TTL);
   const ice = { urls: `turn:127.0.0.1:${turn.port}?transport=tcp`, username, credential: turnCredential(secret, username) };
   return { ice, close: () => turn.close() };

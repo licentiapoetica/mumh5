@@ -1,5 +1,6 @@
 <script lang="ts">
   import { ui } from '../lib/ui.svelte.ts';
+  import { t } from '../lib/i18n.svelte.ts';
 
   // An image from the chat or a description, as large as the window allows. The wheel zooms
   // toward the pointer and dragging moves a zoomed image. A click closes it, except on the
@@ -100,12 +101,12 @@
 />
 
 {#if src}
-  <div class="viewer" role="dialog" aria-modal="true" aria-label="Image">
+  <div class="viewer" role="dialog" aria-modal="true" aria-label={t('background.image')}>
     <button
       class="shade"
       class:zoomed={scale > 1}
       class:dragging
-      aria-label="Close image"
+      aria-label={t('media.closeImage')}
       onwheel={onWheel}
       onpointerdown={onPointerDown}
       onpointermove={onPointerMove}
@@ -114,7 +115,7 @@
       onclick={onClick}
     ></button>
     <img bind:this={img} {src} alt="" draggable="false" style:transform="translate({x}px, {y}px) scale({scale})" />
-    {#if remote}<a class="open" href={src} target="_blank" rel="noopener noreferrer">Open original</a>{/if}
+    {#if remote}<a class="open" href={src} target="_blank" rel="noopener noreferrer">{t('media.original')}</a>{/if}
   </div>
 {/if}
 

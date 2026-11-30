@@ -8,8 +8,9 @@
 // For headless Chromium, build with npm run build:web, then set MUMH5_SCREENSHOT_WEB=1
 // and CHROMIUM_PATH to the Chromium executable. Always use a disposable test server:
 // this script replaces its channels with the screenshot scene.
+import './english.ts';
 import { _electron as electron, chromium } from 'playwright-core';
-import { spawn } from 'node:child_process';
+import { startGateway, type Gateway } from './gateway.ts';
 import assert from 'node:assert/strict';
 import electronPath from 'electron';
 import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
@@ -38,7 +39,7 @@ const clients: MumbleClient[] = [];
 const apps: { close(): Promise<void> }[] = [];
 const pageErrors: string[] = [];
 let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
-let proxy: ReturnType<typeof spawn> | undefined;
+let proxy: Gateway['process'] | undefined;
 const proxyPort = 18440;
 
 async function launchClient() {
@@ -127,16 +128,8 @@ const SCENE = `(() => {
 
 try {
   if (web) {
-    proxy = spawn(process.execPath, [path.join(root, 'dist-proxy/proxy.mjs')], {
-      env: { ...process.env, MUMH5_SERVERS: `${target}=Community`, MUMH5_DEFAULT_SERVER: '', MUMH5_PORT: String(proxyPort),
-        MUMH5_STUN_PORT: '18441', MUMH5_STUN_BIND: '127.0.0.1', MUMH5_TURN_IP: '127.0.0.1', MUMH5_ALLOW_PRIVATE: '1' },
-      stdio: ['ignore', 'pipe', 'inherit']
-    });
-    await new Promise<void>((resolve, reject) => {
-      const timeout = setTimeout(() => reject(new Error('Proxy startup timed out')), 10000);
-      proxy!.stdout!.on('data', data => { if (String(data).includes('listening')) { clearTimeout(timeout); resolve(); } });
-      proxy!.on('exit', code => { clearTimeout(timeout); reject(new Error(`Proxy exited: ${code}`)); });
-    });
+    proxy = (await startGateway({ ...process.env, MUMH5_SERVERS: `${target}=Community`, MUMH5_DEFAULT_SERVER: '', MUMH5_PORT: String(proxyPort),
+      MUMH5_STUN_PORT: '18441', MUMH5_STUN_BIND: '127.0.0.1', MUMH5_TURN_IP: '127.0.0.1', MUMH5_ALLOW_PRIVATE: '1' })).process;
     browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH ?? '/usr/bin/chromium', headless: true,
       args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--disable-audio-output'] });
   }
@@ -180,6 +173,8 @@ try {
   apps.push(app);
   const page = await app.firstWindow();
   await page.setViewportSize({ width: 1440, height: 900 });
+  // Settings in the main window, where the shots are taken
+  await page.evaluate(() => localStorage.setItem('mumh5.settingsInline', '1'));
 
   await page.getByRole('button', { name: /Create a new identity/ }).click();
   await page.getByLabel('Name', { exact: true }).fill('n3on');
@@ -282,20 +277,6 @@ try {
     if (t !== 'dark') await page.screenshot({ path: path.join(out, `theme-${t}.png`) });
   }
 
-  await page.getByTitle('Settings').click();
-  await tab('Appearance');
-  await page.getByRole('radio', { name: 'Rooms', exact: true }).click();
-  await page.getByRole('button', { name: 'Done', exact: true }).click();
-  await page.mouse.move(0, 0);
-  await wait(400);
-  await page.screenshot({ path: path.join(out, 'rooms.png') });
-  // Use the same connected test client at phone width.
-  await page.setViewportSize({ width: 390, height: 844 });
-  if (await page.locator('.scrim').count()) await page.locator('.scrim').first().click();
-  await page.getByRole('navigation', { name: 'Screens' }).getByRole('button', { name: 'Chat', exact: true }).click();
-  await wait(500);
-  await page.screenshot({ path: path.join(out, 'mobile.png') });
-
   // ─── Screen sharing: v0id streams a game from a window of their own, three people watch ──
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.getByRole('button', { name: 'You', exact: true }).click();
@@ -318,6 +299,7 @@ try {
     apps.push(instance);
     const p = await instance.firstWindow();
     await p.setViewportSize({ width: 1440, height: 900 });
+    await p.evaluate(() => localStorage.setItem('mumh5.settingsInline', '1'));
     await p.getByRole('button', { name: /Create a new identity/ }).click();
     await p.getByLabel('Name', { exact: true }).fill(name);
     await p.getByRole('button', { name: 'Create', exact: true }).click();
@@ -344,7 +326,7 @@ try {
       const file = path.join(work, `${name}.png`);
       writeFileSync(file, neon(256, colors[0], colors[1]));
       await p.locator('.me').getByRole('button', { name: 'Edit your profile' }).click();
-      await p.getByRole('dialog', { name: 'Edit profile' }).getByLabel('Picture file').setInputFiles(file);
+      await p.getByRole('dialog', { name: 'Edit profile' }).getByLabel('Picture file', { exact: true }).setInputFiles(file);
       await p.getByRole('dialog', { name: 'Edit profile' }).locator('.avatar img').waitFor();
       await p.keyboard.press('Escape');
     }
