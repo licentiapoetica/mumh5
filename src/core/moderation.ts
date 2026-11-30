@@ -15,7 +15,8 @@ export function moderationAllowed(can: Can, u: { channelId: number }, isSelf: bo
   const md = ok(u.channelId, PERM.MuteDeafen);
   return {
     mute: md, deafen: md, priority: md, liftSuppress: md,
-    kick: ok(0, PERM.Kick),
+    // Ban also allows kicking
+    kick: ok(0, PERM.Kick) || ok(0, PERM.Ban),
     ban: ok(0, PERM.Ban),
     register: ok(0, isSelf ? PERM.SelfRegister : PERM.Register),
     resetContent: ok(0, PERM.ResetUserContent)

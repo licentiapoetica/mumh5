@@ -782,6 +782,8 @@ export class MumbleClient extends Emitter<ClientEvents> {
     }
     // An emptied comment comes without a hash; the old one would mean text is still to fetch
     if (msg.comment === '' && msg.comment_hash == null) user.commentHash = null;
+    // Same for a removed picture
+    if (msg.texture?.length === 0 && msg.texture_hash == null) user.textureHash = null;
     if (msg.comment != null) user.chosenName = parseDisplayName(msg.comment);
     if (this.synced && (isNew || msg.name != null || msg.comment != null)) labelNames(this.users.values());
     this.emit('user', user, changed, msg.actor ?? null, isNew);

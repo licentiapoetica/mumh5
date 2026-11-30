@@ -22,6 +22,8 @@ test('kick, ban, register and removing content are checked on root', () => {
   const can = (ch: number, bit: number) => ch === 0 && (bit === PERM.Kick || bit === PERM.ResetUserContent);
   const a = moderationAllowed(can, other, false);
   assert.deepEqual([a.kick, a.ban, a.register, a.resetContent], [true, false, false, true]);
+  const banOnly = moderationAllowed((_, bit) => bit === PERM.Ban, other, false);
+  assert.deepEqual([banOnly.kick, banOnly.ban], [true, true], 'Ban also allows kicking');
 });
 
 test('registering yourself needs Self-register, not Register', () => {

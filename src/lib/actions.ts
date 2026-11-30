@@ -187,7 +187,7 @@ export function userMenu(u: User): MenuItem[] {
   if (!isSelf) {
     items.push(
       { separator: true, label: '' },
-      { label: 'Kick...', danger: true, disabled: !allowed.kick && !allowed.ban, title: denied(allowed.kick || allowed.ban), action: () => (ui.prompt = { title: `Kick ${withAccount(u)}`, label: 'Reason (optional)', confirm: 'Kick', danger: true, onsubmit: r => session.kick(u.session, r) }) },
+      { label: 'Kick...', danger: true, disabled: !allowed.kick, title: denied(allowed.kick), action: () => (ui.prompt = { title: `Kick ${withAccount(u)}`, label: 'Reason (optional)', confirm: 'Kick', danger: true, onsubmit: r => session.kick(u.session, r) }) },
       { label: 'Ban...', danger: true, disabled: !allowed.ban, title: denied(allowed.ban), action: () => (ui.prompt = { title: `Ban ${withAccount(u)}`, label: 'Reason (optional)', confirm: 'Ban', danger: true, onsubmit: r => session.kick(u.session, r, true) }) }
     );
   }

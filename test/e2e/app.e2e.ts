@@ -1235,6 +1235,10 @@ try {
   for (const item of ['View profile', 'Send message', 'Server mute', 'Kick...', 'Ban...']) {
     await page.getByRole('menuitem', { name: item }).waitFor();
   }
+  // An ordinary user may not do these, and the server has said so: greyed out, with the reason
+  for (const item of ['Server mute', 'Kick...', 'Ban...']) {
+    assert.equal(await page.getByRole('menuitem', { name: item }).isDisabled(), true, `${item} disabled without permission`);
+  }
   // Per-person volume lives in the menu
   await page.getByRole('slider', { name: 'Volume' }).fill('1.5');
   await page.locator('.menu .slider-label', { hasText: '150%' }).waitFor();
@@ -2017,6 +2021,49 @@ try {
       crown.disconnect();
     }
     console.log('ok: admin badge follows the root admin group');
+
+    // Moderation: suppression can be lifted, content removed, and denied actions are greyed out
+    {
+      const bobRow = page.locator('.sidebar .user', { hasText: 'bob' });
+      const bobSession = [...admin.users.values()].find(u => u.name === 'bob')!.session;
+      const tag = Date.now().toString(36);
+      admin.createChannel(0, `quiet${tag}`);
+      await within((async () => { while (![...admin.channels.values()].some(c => c.name === `quiet${tag}`)) await page.waitForTimeout(100); })(), 'quiet channel');
+      const quietId = [...admin.channels.values()].find(c => c.name === `quiet${tag}`)!.id;
+      const quietAcl = await aclOf(quietId);
+      admin.saveAcl({ ...quietAcl, acls: [...quietAcl.acls, { applyHere: true, applySubs: true, inherited: false, userId: null, group: 'all', grant: 0, deny: PERM.Speak }] });
+      await page.waitForTimeout(1000);
+      try {
+        admin.setUserState(bobSession, { channel_id: quietId });
+        await within((async () => { while (!bob.self?.suppress) await page.waitForTimeout(100); })(), 'bob suppressed');
+        await bobRow.click({ button: 'right' });
+        assert.equal(await menuItem('Server mute').isDisabled(), false, 'alice may mute: she has the right');
+        if (shots) await page.screenshot({ path: path.join(shots, 'moderation-menu.png') });
+        await menuItem('Lift suppression').click();
+        await within((async () => { while (bob.self?.suppress) await page.waitForTimeout(100); })(), 'suppression lifted');
+        await bobRow.click({ button: 'right' });
+        assert.equal(await menuItem('Lift suppression').count(), 0, 'entry gone once lifted');
+        await page.keyboard.press('Escape');
+
+        // Remove another person's comment and picture
+        bob.setComment('<p>moderate me</p>');
+        bob.setTexture(new Uint8Array(testPng(32, 32)));
+        await within((async () => { while (!bob.self?.comment || !(bob.self.texture?.length || bob.self.textureHash?.length)) await page.waitForTimeout(100); })(), 'bob content set');
+        await bobRow.click({ button: 'right' });
+        await menuItem('Remove comment and picture...').click();
+        const removeDialog = page.getByRole('dialog', { name: /Remove content of bob/ });
+        if (shots) await page.screenshot({ path: path.join(shots, 'moderation-remove-content.png') });
+        await removeDialog.getByRole('button', { name: 'Remove', exact: true }).click();
+        await within((async () => { while (bob.self?.comment || bob.self?.texture?.length || bob.self?.textureHash?.length) await page.waitForTimeout(100); })(), 'bob content removed');
+        await bobRow.click({ button: 'right' });
+        assert.equal(await menuItem('Remove comment and picture...').count(), 0, 'nothing left to remove');
+        await page.keyboard.press('Escape');
+      } finally {
+        admin.setUserState(bobSession, { channel_id: 0 });
+        admin.removeChannel(quietId);
+      }
+    }
+    console.log('ok: moderation lifts suppression and removes content');
 
     // Move a group of six by dragging, then by the channel picker.
     const movers: MumbleClient[] = [];
