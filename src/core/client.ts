@@ -397,7 +397,7 @@ export class MumbleClient extends Emitter<ClientEvents> {
   }
 
   // Server-side (admin) state of another user
-  setUserState(session: number, state: { mute?: boolean; deaf?: boolean; priority_speaker?: boolean; channel_id?: number }): void {
+  setUserState(session: number, state: { mute?: boolean; deaf?: boolean; suppress?: boolean; priority_speaker?: boolean; channel_id?: number; comment?: string; texture?: Uint8Array }): void {
     this.send('UserState', { session, ...state });
   }
 

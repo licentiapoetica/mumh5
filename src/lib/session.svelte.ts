@@ -8,6 +8,7 @@ import { chatHistory, type SavedMessage } from './chat-history.ts';
 import { currentChatMessage, historyHours } from '../core/chat-retention.ts';
 import { chatAuthorKey, chatAuthorKeys } from '../core/chat-author.ts';
 import { MAX_HTML, type TextMsg } from '../core/text-signal.ts';
+import { resetContentState } from '../core/moderation.ts';
 import { parseAdmins, rootAdmins, withAdmins } from '../core/admins.ts';
 import { docFromRoles, isBuiltinRole, parseRoles, prepareRoles, refreshDoc, roleMembers, rolesFromAcl, rolesOf, roleTint, setMember, withRoles, type RoleDoc, type RoleInfo } from '../core/roles.ts';
 import { effectivePermissions } from '../core/access.ts';
@@ -1690,6 +1691,13 @@ export class Session {
   setServerMute(session: number, v: boolean) { this.client?.setUserState(session, { mute: v }); }
   setServerDeaf(session: number, v: boolean) { this.client?.setUserState(session, { deaf: v }); }
   setPrioritySpeaker(session: number, v: boolean) { this.client?.setUserState(session, { priority_speaker: v }); }
+  liftSuppress(session: number) { this.client?.setUserState(session, { suppress: false }); }
+  // Empties another person's comment and picture; an emptied comment also drops the display name and banner kept in it
+  resetContent(session: number) {
+    const u = this.client?.users.get(session);
+    const state = u && resetContentState(u);
+    if (state) this.client?.setUserState(session, state);
+  }
   moveUser(session: number, channelId: number) { this.client?.setUserState(session, { channel_id: channelId }); }
 }
 
