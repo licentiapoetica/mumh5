@@ -454,37 +454,99 @@
   color-scheme: dark;
 }
 
-/* Pictures: chat images, files, media links and link previews. Zero-sized marker images stay as they are. */
+/* Pictures (chat images, files, media links, link previews) open in orange portals, videos (the player's
+   picture, YouTube) in blue ones, and the other color circulates around the rim. --pc is a portal's
+   color, --pc2 the other one, --pr its bright rim. Fullscreen stays square,
+   and zero-sized marker images stay as they are. */
 :root:is([data-theme="portal"], [data-theme="portaldark"]) :is(.html img:not([width="0"]), .media-body img, .thumb img) {
-  border-radius: 50% !important;
-  border: 3px solid var(--portal-orange);
-  outline: 2px solid var(--portal-orange-rim);
-  outline-offset: -6px;
-  box-shadow: 0 0 14px 2px color-mix(in srgb, var(--portal-orange) 70%, transparent);
-  background: #000;
-  transition: box-shadow 200ms var(--ease, ease);
+  --pc: var(--portal-orange);
+  --pc2: var(--portal-blue);
+  --pr: var(--portal-orange-rim);
 }
-:root:is([data-theme="portal"], [data-theme="portaldark"]) :is(.html img:not([width="0"]), .media-body img, .thumb img):hover {
-  box-shadow: 0 0 22px 5px color-mix(in srgb, var(--portal-orange) 85%, transparent);
+:root:is([data-theme="portal"], [data-theme="portaldark"]) :is(.media-player.video:not(:fullscreen) .stage, .yt) {
+  --pc: var(--portal-blue);
+  --pc2: var(--portal-orange);
+  --pr: var(--portal-blue-rim);
+}
+:root:is([data-theme="portal"], [data-theme="portaldark"]) :is(.html img:not([width="0"]), .media-body img, .thumb img, .media-player.video:not(:fullscreen) .stage, .yt .facade, .yt iframe) {
+  border-radius: 50% !important;
+  overflow: hidden;
+  --pm: color-mix(in srgb, var(--pc), var(--pc2));
+  border: 3px solid;
+  /* On an oval each side colors a quarter of the rim */
+  border-color: var(--pc) var(--pm) var(--pc2) var(--pm);
+  outline: 2px solid var(--pr);
+  outline-offset: -6px;
+  box-shadow: 0 0 14px 2px color-mix(in srgb, var(--pc) 70%, transparent);
+  background-color: #000;
 }
 /* The thumbnail's link is square; leave room for the glow */
 :root:is([data-theme="portal"], [data-theme="portaldark"]) .thumb { padding: 6px; }
-
-/* Videos: the player's picture and YouTube, in blue portals; fullscreen stays square */
-:root:is([data-theme="portal"], [data-theme="portaldark"]) .media-player.video:not(:fullscreen) .stage,
-:root:is([data-theme="portal"], [data-theme="portaldark"]) .yt .facade,
-:root:is([data-theme="portal"], [data-theme="portaldark"]) .yt iframe {
-  border-radius: 50% !important;
-  overflow: hidden;
-  border: 3px solid var(--portal-blue);
-  outline: 2px solid var(--portal-blue-rim);
-  outline-offset: -6px;
-  box-shadow: 0 0 14px 2px color-mix(in srgb, var(--portal-blue) 70%, transparent);
-  background-color: #000;
-}
 :root:is([data-theme="portal"], [data-theme="portaldark"]) .media-player.video:not(:fullscreen) { background: transparent; padding-top: 8px; }
 :root:is([data-theme="portal"], [data-theme="portaldark"]) .media-player.video:not(:fullscreen) .stage { margin-inline: 8px; }
 :root:is([data-theme="portal"], [data-theme="portaldark"]) .media-player.video:not(:fullscreen) video { background: #000; }
 :root:is([data-theme="portal"], [data-theme="portaldark"]) .yt { background: transparent; border: 0; }
 /* Above the portal's edge, the oval would cut it off */
-:root:is([data-theme="portal"], [data-theme="portaldark"]) .yt .open { z-index: 1; }
+:root:is([data-theme="portal"], [data-theme="portaldark"]) .yt .open { z-index: 2; }
+
+/* Motion: a portal opens from a bright point, its glow circles the rim and its edge flickers.
+   Only without reduced motion: the global rule in app.css would make the endless ones flash. */
+@property --portal-spin { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
+
+@keyframes portal-open {
+  0% { transform: scale(0.06, 0.12); opacity: 0; filter: brightness(3) saturate(0.4); }
+  55% { transform: scale(1.06, 1.03); opacity: 1; filter: brightness(1.6); }
+  80% { transform: scale(0.98, 1.01); }
+  100% { transform: none; filter: none; }
+}
+/* The two colors go round the rim clockwise, each with its glow on its side */
+@keyframes portal-orbit {
+  0%   { box-shadow: 0px -5px 16px 1px color-mix(in srgb, var(--pc) 85%, transparent), 0px 5px 16px 1px color-mix(in srgb, var(--pc2) 85%, transparent); }
+  25%  { box-shadow: 5px 0px 16px 1px color-mix(in srgb, var(--pc) 85%, transparent), -5px 0px 16px 1px color-mix(in srgb, var(--pc2) 85%, transparent); }
+  50%  { box-shadow: 0px 5px 16px 1px color-mix(in srgb, var(--pc) 85%, transparent), 0px -5px 16px 1px color-mix(in srgb, var(--pc2) 85%, transparent); }
+  75%  { box-shadow: -5px 0px 16px 1px color-mix(in srgb, var(--pc) 85%, transparent), 5px 0px 16px 1px color-mix(in srgb, var(--pc2) 85%, transparent); }
+  100% { box-shadow: 0px -5px 16px 1px color-mix(in srgb, var(--pc) 85%, transparent), 0px 5px 16px 1px color-mix(in srgb, var(--pc2) 85%, transparent); }
+}
+@keyframes portal-circulate {
+  0%   { border-color: var(--pc) var(--pm) var(--pc2) var(--pm); }
+  25%  { border-color: var(--pm) var(--pc) var(--pm) var(--pc2); }
+  50%  { border-color: var(--pc2) var(--pm) var(--pc) var(--pm); }
+  75%  { border-color: var(--pm) var(--pc2) var(--pm) var(--pc); }
+  100% { border-color: var(--pc) var(--pm) var(--pc2) var(--pm); }
+}
+@keyframes portal-flicker {
+  0%, 100% { outline-color: var(--pr); outline-offset: -6px; }
+  30% { outline-color: color-mix(in srgb, var(--pr) 55%, #fff); outline-offset: -5px; }
+  45% { outline-color: var(--pc); outline-offset: -7px; }
+  70% { outline-color: color-mix(in srgb, var(--pr) 80%, #fff); outline-offset: -5px; }
+}
+@keyframes portal-spin { to { --portal-spin: 360deg; } }
+
+@media (prefers-reduced-motion: no-preference) {
+  :root:is([data-theme="portal"], [data-theme="portaldark"]) :is(.html img:not([width="0"]), .media-body img, .thumb img, .media-player.video:not(:fullscreen) .stage) {
+    animation: portal-open 520ms cubic-bezier(0.2, 0.9, 0.3, 1) both, portal-orbit 2.6s linear 520ms infinite, portal-circulate 2.6s linear 520ms infinite, portal-flicker 1.7s steps(6, jump-none) 520ms infinite;
+  }
+  /* The YouTube box has no edge of its own; its picture has */
+  :root:is([data-theme="portal"], [data-theme="portaldark"]) .yt { animation: portal-open 520ms cubic-bezier(0.2, 0.9, 0.3, 1) both; }
+  :root:is([data-theme="portal"], [data-theme="portaldark"]) :is(.yt .facade, .yt iframe) {
+    animation: portal-orbit 2.6s linear 520ms infinite, portal-circulate 2.6s linear 520ms infinite, portal-flicker 1.7s steps(6, jump-none) 520ms infinite;
+  }
+  /* Hovered, the portal's energy speeds up */
+  :root:is([data-theme="portal"], [data-theme="portaldark"]) :is(.html img:not([width="0"]), .media-body img, .thumb img, .media-player.video:not(:fullscreen) .stage):hover {
+    animation-duration: 520ms, 1.1s, 1.1s, 0.8s;
+  }
+  :root:is([data-theme="portal"], [data-theme="portaldark"]) .yt:hover :is(.facade, iframe) { animation-duration: 1.1s, 1.1s, 0.8s; }
+  /* Where the portal is an element (videos), a swirl of energy runs around the inside of the rim */
+  :root:is([data-theme="portal"], [data-theme="portaldark"]) :is(.media-player.video:not(:fullscreen) .stage, .yt)::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    pointer-events: none;
+    border-radius: 50% !important;
+    background: conic-gradient(from var(--portal-spin), var(--pc), transparent 16%, var(--pr) 25%, transparent 34%, var(--pc2) 50%, transparent 66%, var(--pr) 75%, transparent 84%, var(--pc));
+    -webkit-mask: radial-gradient(closest-side, transparent 88%, #000 96%, transparent 100%);
+    mask: radial-gradient(closest-side, transparent 88%, #000 96%, transparent 100%);
+    animation: portal-spin 2.6s linear infinite;
+  }
+}
