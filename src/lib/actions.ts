@@ -10,6 +10,7 @@ import { sounds } from './audio/sounds.svelte.ts';
 import { menu, type MenuItem } from './menu.svelte.ts';
 import { PERM, type Channel, type User } from '../core/client.ts';
 import { POKE_MAX } from '../core/poke.ts';
+import { moderationAllowed, resetContentState } from '../core/moderation.ts';
 import { roleSubmenu } from './quick-roles.svelte.ts';
 import { makeAnimatedAvatar } from './images.ts';
 
@@ -119,8 +120,8 @@ export function channelMenu(c: Channel): MenuItem[] {
   ];
 }
 
-// Right-click menu for a user. Moderation entries are always offered; the server decides
-// whether we may use them and answers with a permission denial otherwise.
+// Right-click menu for a user. Moderation entries are greyed out only when the server said no; it decides
+// otherwise and answers with a permission denial when permissions are still unknown.
 export function userMenu(u: User): MenuItem[] {
   const self = session.self;
   const isSelf = u.session === self?.session;
@@ -165,13 +166,27 @@ export function userMenu(u: User): MenuItem[] {
       items.push({ label: t('menu.moveToMine'), action: () => session.moveUser(u.session, self.channelId) });
     }
   }
+  // Greyed out only when the server said no; unknown permissions stay enabled
+  const allowed = moderationAllowed((c, b) => session.can(c, b), u, isSelf);
+  const denied = (ok: boolean) => ok ? undefined : t('menu.noPermission');
   items.push(
     { separator: true, label: '' },
-    { label: t('menu.serverMute'), checked: u.mute, action: () => session.setServerMute(u.session, !u.mute) },
-    { label: t('menu.serverDeafen'), checked: u.deaf, action: () => session.setServerDeaf(u.session, !u.deaf) },
-    { label: t('profile.priority'), checked: u.prioritySpeaker, action: () => session.setPrioritySpeaker(u.session, !u.prioritySpeaker) }
+    { label: t('menu.serverMute'), checked: u.mute, disabled: !allowed.mute, title: denied(allowed.mute), action: () => session.setServerMute(u.session, !u.mute) },
+    { label: t('menu.serverDeafen'), checked: u.deaf, disabled: !allowed.deafen, title: denied(allowed.deafen), action: () => session.setServerDeaf(u.session, !u.deaf) },
+    { label: t('profile.priority'), checked: u.prioritySpeaker, disabled: !allowed.priority, title: denied(allowed.priority), action: () => session.setPrioritySpeaker(u.session, !u.prioritySpeaker) }
   );
-  if (!isSelf && u.userId == null) items.push({ label: t('menu.registerUser'), action: () => session.register(u.session) });
+  if (u.suppress) items.push({ label: t('menu.liftSuppression'), disabled: !allowed.liftSuppress, title: denied(allowed.liftSuppress) ?? t('menu.liftSuppressionHelp'), action: () => session.liftSuppress(u.session) });
+  if (!isSelf && resetContentState(u)) {
+    items.push({
+      label: t('menu.removeContent'), danger: true, disabled: !allowed.resetContent, title: denied(allowed.resetContent),
+      action: () => (ui.prompt = {
+        title: t('menu.removeContentTitle', { name: withAccount(u) }), label: '', confirm: t('menu.removeContentConfirm'), danger: true, input: 'none',
+        text: t('menu.removeContentText'),
+        onsubmit: () => session.resetContent(u.session)
+      })
+    });
+  }
+  if (!isSelf && u.userId == null) items.push({ label: t('menu.registerUser'), disabled: !allowed.register, title: denied(allowed.register), action: () => session.register(u.session) });
   if (u.userId == null) items.push({ label: t('roles.roles'), disabled: true, title: t('menu.rolesRegisteredOnly') });
   else if (u.userId !== 0) {
     items.push(session.can(0, PERM.Write) === false
@@ -181,8 +196,8 @@ export function userMenu(u: User): MenuItem[] {
   if (!isSelf) {
     items.push(
       { separator: true, label: '' },
-      { label: t('menu.kick'), danger: true, action: () => (ui.prompt = { title: t('menu.kickTitle', { name: withAccount(u) }), label: t('menu.reason'), confirm: t('perm.kick'), danger: true, onsubmit: r => session.kick(u.session, r) }) },
-      { label: t('menu.ban'), danger: true, action: () => (ui.prompt = { title: t('menu.banTitle', { name: withAccount(u) }), label: t('menu.reason'), confirm: t('perm.ban'), danger: true, onsubmit: r => session.kick(u.session, r, true) }) }
+      { label: t('menu.kick'), danger: true, disabled: !allowed.kick, title: denied(allowed.kick), action: () => (ui.prompt = { title: t('menu.kickTitle', { name: withAccount(u) }), label: t('menu.reason'), confirm: t('perm.kick'), danger: true, onsubmit: r => session.kick(u.session, r) }) },
+      { label: t('menu.ban'), danger: true, disabled: !allowed.ban, title: denied(allowed.ban), action: () => (ui.prompt = { title: t('menu.banTitle', { name: withAccount(u) }), label: t('menu.reason'), confirm: t('perm.ban'), danger: true, onsubmit: r => session.kick(u.session, r, true) }) }
     );
   }
   items.push({ separator: true, label: '' }, { label: t('menu.copyName'), action: () => navigator.clipboard.writeText(store.displayName(u)) });
