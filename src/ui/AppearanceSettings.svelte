@@ -207,6 +207,10 @@
   .m-chat { flex: 1; background: var(--bg-2); display: flex; flex-direction: column; gap: 5px; padding: 0 6px 6px; }
   .m-head { height: 10px; margin: 0 -6px 2px; background: var(--bg-1); border-bottom: 1px solid var(--line); }
   [data-theme-preview="win95"] .m-head { background: linear-gradient(90deg, #000080, #1084d0); }
+  /* A blue and an orange portal on the chat lines */
+  [data-theme-preview^="portal"] .m-chat i.a,
+  [data-theme-preview^="portal"] .m-chat i.short { width: 12px; height: 16px; background: transparent; border: 2px solid var(--portal-blue); border-radius: 50% !important; }
+  [data-theme-preview^="portal"] .m-chat i.short { border-color: var(--portal-orange); }
   .m-chat i { height: 4px; background: var(--text-dim); width: 80%; }
   .m-chat i.a { background: var(--accent); width: 35%; }
   .m-chat i.short { width: 55%; }

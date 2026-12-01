@@ -86,7 +86,7 @@ export interface BackgroundStyle {
   design: BackgroundDesign; fit: BackgroundFit; strength: number; color: string; mark: number | null; spacing: number | null;
 }
 
-export type ThemeId = 'dark' | 'light' | 'midnight' | 'frost' | 'forest' | 'ember' | 'ocean' | 'plum' | 'paper' | 'contrast' | 'win95' | typeof GENERATED_THEMES[number]['id'] | CustomThemeId;
+export type ThemeId = 'dark' | 'light' | 'midnight' | 'frost' | 'forest' | 'ember' | 'ocean' | 'plum' | 'paper' | 'contrast' | 'win95' | 'portal' | 'portaldark' | typeof GENERATED_THEMES[number]['id'] | CustomThemeId;
 
 // Hand-made schemes first, then the generated ones (scripts/gen-themes.mjs), dark before light
 export const THEMES: { id: ThemeId; name: string; note: string; light: boolean }[] = [
@@ -101,6 +101,8 @@ export const THEMES: { id: ThemeId; name: string; note: string; light: boolean }
   { id: 'paper', name: 'Paper', note: 'Warm light, easy on the eyes', light: true },
   { id: 'contrast', name: 'High contrast', note: 'Black and white, strong lines', light: false },
   { id: 'win95', name: 'Windows 95', note: 'Start me up', light: true },
+  { id: 'portal', name: 'Portal', note: 'Test chamber white, media in portals', light: true },
+  { id: 'portaldark', name: 'Portal dark', note: 'Dark chamber, media in portals', light: false },
   ...GENERATED_THEMES
 ];
 

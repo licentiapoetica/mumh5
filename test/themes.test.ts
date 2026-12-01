@@ -28,7 +28,7 @@ const themes = [...css.matchAll(/\[data-theme-preview="([\w-]+)"\] \{([^}]*)\}/g
 test('every scheme in the settings list has its colors, and the other way round', () => {
   const listed = [...settings.matchAll(/\{ id: '([\w-]+)', name:/g)].map(m => m[1]).sort();
   assert.deepEqual(themes.map(t => t.id).sort(), listed);
-  assert.equal(listed.length, 100);
+  assert.equal(listed.length, 102);
 });
 
 for (const t of themes) {

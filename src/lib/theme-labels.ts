@@ -13,6 +13,8 @@ const labels: Record<string, [() => string, () => string]> = {
   paper: [() => t('theme.paper'), () => t('themeNote.paper')],
   contrast: [() => t('theme.contrast'), () => t('themeNote.contrast')],
   win95: [() => t('theme.win95'), () => t('themeNote.win95')],
+  portal: [() => t('theme.portal'), () => t('themeNote.portal')],
+  portaldark: [() => t('theme.portaldark'), () => t('themeNote.portaldark')],
   slate: [() => t('theme.slate'), () => t('themeNote.slate')],
   graphite: [() => t('theme.graphite'), () => t('themeNote.graphite')],
   charcoal: [() => t('theme.charcoal'), () => t('themeNote.charcoal')],

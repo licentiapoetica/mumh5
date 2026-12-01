@@ -397,3 +397,94 @@
 :root[data-theme="win95"] ::-webkit-scrollbar-button:single-button:vertical:increment {
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8'%3E%3Cpath d='M1 2h6L4 6z'/%3E%3C/svg%3E");
 }
+
+/* ─── Portal ──────────────────────────────────────────────────────────────────
+   Test chamber panels; pictures open in orange portals, videos in blue ones.
+   The oval is the point of these themes, so they override the square rule for media only. */
+
+:root[data-theme="portal"], [data-theme-preview="portal"] {
+  --rail: #c9cfd5;
+  --bg-0: #d9dde1;
+  --bg-1: #eceff1;
+  --bg-2: #f8f9fa;
+  --bg-3: #e2e6e9;
+  --bg-hover: #dde2e6;
+  --bg-active: #cdd4da;
+  --line: #c3cad0;
+  --text: #1a1d21;
+  --text-dim: #4c545c;
+  --text-faint: #7d868f;
+  --accent: #0a6fd6;
+  --accent-hover: #0860b8;
+  --accent-text: #ffffff;
+  --speaking: #1f9d4c;
+  --danger: #d33a34;
+  --warn: #c25e00;
+  --link: #0b62c4;
+  --portal-blue: #1e8fff;
+  --portal-blue-rim: #9fd4ff;
+  --portal-orange: #ff7a00;
+  --portal-orange-rim: #ffc27a;
+  color-scheme: light;
+}
+
+:root[data-theme="portaldark"], [data-theme-preview="portaldark"] {
+  --rail: #08090b;
+  --bg-0: #0c0e10;
+  --bg-1: #13161a;
+  --bg-2: #191d21;
+  --bg-3: #22272c;
+  --bg-hover: #272c32;
+  --bg-active: #30363d;
+  --line: #2a3036;
+  --text: #e4e8eb;
+  --text-dim: #9fa8b0;
+  --text-faint: #69727b;
+  --accent: #ff8a1f;
+  --accent-hover: #ffa04a;
+  --accent-text: #000000;
+  --speaking: #3bd16f;
+  --danger: #f0504a;
+  --warn: #ffb02e;
+  --link: #4fb3ff;
+  --portal-blue: #2a9bff;
+  --portal-blue-rim: #7cc4ff;
+  --portal-orange: #ff8a1f;
+  --portal-orange-rim: #ffbd6e;
+  color-scheme: dark;
+}
+
+/* Pictures: chat images, files, media links and link previews. Zero-sized marker images stay as they are. */
+:root:is([data-theme="portal"], [data-theme="portaldark"]) :is(.html img:not([width="0"]), .media-body img, .thumb img) {
+  border-radius: 50% !important;
+  border: 3px solid var(--portal-orange);
+  outline: 2px solid var(--portal-orange-rim);
+  outline-offset: -6px;
+  box-shadow: 0 0 14px 2px color-mix(in srgb, var(--portal-orange) 70%, transparent);
+  background: #000;
+  transition: box-shadow 200ms var(--ease, ease);
+}
+:root:is([data-theme="portal"], [data-theme="portaldark"]) :is(.html img:not([width="0"]), .media-body img, .thumb img):hover {
+  box-shadow: 0 0 22px 5px color-mix(in srgb, var(--portal-orange) 85%, transparent);
+}
+/* The thumbnail's link is square; leave room for the glow */
+:root:is([data-theme="portal"], [data-theme="portaldark"]) .thumb { padding: 6px; }
+
+/* Videos: the player's picture and YouTube, in blue portals; fullscreen stays square */
+:root:is([data-theme="portal"], [data-theme="portaldark"]) .media-player.video:not(:fullscreen) .stage,
+:root:is([data-theme="portal"], [data-theme="portaldark"]) .yt .facade,
+:root:is([data-theme="portal"], [data-theme="portaldark"]) .yt iframe {
+  border-radius: 50% !important;
+  overflow: hidden;
+  border: 3px solid var(--portal-blue);
+  outline: 2px solid var(--portal-blue-rim);
+  outline-offset: -6px;
+  box-shadow: 0 0 14px 2px color-mix(in srgb, var(--portal-blue) 70%, transparent);
+  background-color: #000;
+}
+:root:is([data-theme="portal"], [data-theme="portaldark"]) .media-player.video:not(:fullscreen) { background: transparent; padding-top: 8px; }
+:root:is([data-theme="portal"], [data-theme="portaldark"]) .media-player.video:not(:fullscreen) .stage { margin-inline: 8px; }
+:root:is([data-theme="portal"], [data-theme="portaldark"]) .media-player.video:not(:fullscreen) video { background: #000; }
+:root:is([data-theme="portal"], [data-theme="portaldark"]) .yt { background: transparent; border: 0; }
+/* Above the portal's edge, the oval would cut it off */
+:root:is([data-theme="portal"], [data-theme="portaldark"]) .yt .open { z-index: 1; }
