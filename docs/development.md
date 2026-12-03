@@ -31,6 +31,8 @@ The GitHub [build workflow](../.github/workflows/build.yml) runs type checks, un
 
 Successful builds from `main` update the [latest snapshot prerelease](https://github.com/licentiapoetica/mumh5/releases/tag/snapshot), with stable installer filenames and SHA256 checksums. The `snapshot` tag points to the built commit. Desktop installers are also kept as workflow artifacts for 14 days, including manual builds from other branches.
 
+Snapshot versions are made unique in CI (`0.2.0-snapshot.<run number>`, set with `npm version` before the build), because the in-app updater (`electron/updater.ts`, `electron-updater` with a generic feed on the snapshot release) installs only a higher version. The packaged app reads its feed from `-c.publish.url`; `scripts/publish-snapshot.sh` uploads `latest.yml` and `latest-linux.yml` with the installer names rewritten to the stable ones. Set `MUMH5_UPDATE_FEED` to a local server in an unpackaged app to try it (the E2E does).
+
 Pushes and manual runs publish `ghcr.io/licentiapoetica/mumh5:sha-<full-commit-sha>`. Builds from `main` also update `ghcr.io/licentiapoetica/mumh5:latest`. The workflow uses the built-in `GITHUB_TOKEN`; package visibility is configured separately in GitHub.
 
 ## Development

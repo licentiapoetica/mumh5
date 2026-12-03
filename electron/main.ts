@@ -16,6 +16,7 @@ import { udpChannel } from './udp-voice.ts';
 import { ShareAudio, pipewireAvailable, VIRTUAL_MIC_LABEL, type AudioTarget } from './pipewire.ts';
 import { pickColor } from './portal-color.ts';
 import { seedDevProfile } from './dev-profile.ts';
+import { setupUpdater } from './updater.ts';
 
 const devUrl = process.env.VITE_DEV_SERVER_URL;
 
@@ -325,6 +326,7 @@ ipcMain.handle('window:isShown', e => {
   return !!win && isShown(win);
 });
 
+setupUpdater();
 ipcMain.handle('platform:info', () => ({ os: process.platform, osVersion: os.release() }));
 
 // ─── Window ────────────────────────────────────────────────────────────────────

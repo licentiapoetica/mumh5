@@ -44,3 +44,14 @@ export async function checkDeployed(url: string, build: string, fetchFn: Fetch, 
   if (typeof served !== 'string' || !/^[0-9a-f]{6,64}$/.test(served)) throw new Error('The site sent no build id');
   return { newer: served !== build, changes: 0, url: '', build: served };
 }
+
+// Installing a build from inside the app (desktop, AppImage and the Windows installer only; the
+// updater in electron/updater.ts). The renderer only shows this state and asks for the next step.
+export interface InstallState {
+  phase: 'idle' | 'downloading' | 'ready' | 'error';
+  percent: number;  // 0 to 100 while downloading
+  version: string;  // the build being downloaded or waiting to be installed
+  error: string;
+}
+
+export const IDLE_INSTALL: InstallState = { phase: 'idle', percent: 0, version: '', error: '' };

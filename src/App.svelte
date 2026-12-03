@@ -228,17 +228,29 @@
 {/snippet}
 
 <div class="frame">
-{#if updates.showBar && updates.info}
+{#if updates.showBar}
   <div class="update-bar" role="status">
     <Icon name="download" size={16} />
     {#if updates.web}
       <span class="msg">{t('update.siteNewer')}</span>
       <button class="btn primary" title={t('update.reloadHint')} onclick={() => updates.reload()}>{t('common.reload')}</button>
-    {:else}
-      <span class="msg">{tn('update.newer', updates.info.changes)}</span>
-      <a class="btn primary" href={updates.info.url} target="_blank" rel="noreferrer">{t('common.download')}</a>
+    {:else if updates.install.phase === 'downloading'}
+      <span class="msg">{t('update.downloading', { percent: updates.install.percent })}</span>
+    {:else if updates.install.phase === 'ready'}
+      <span class="msg">{t('update.ready')}</span>
+      <button class="btn primary" title={t('update.restartHint')} onclick={() => updates.restart()}>{t('update.restart')}</button>
+    {:else if updates.info}
+      <span class="msg">{updates.install.phase === 'error' ? t('update.failed', { error: updates.install.error }) : tn('update.newer', updates.info.changes)}</span>
+      {#if updates.canInstall}
+        <button class="btn primary" title={t('update.installHint')} onclick={() => updates.download()}>{#if updates.install.phase === 'error'}{t('update.retry')}{:else}{t('update.install')}{/if}</button>
+        <a class="btn" href={updates.info.url} target="_blank" rel="noreferrer">{t('common.download')}</a>
+      {:else}
+        <a class="btn primary" href={updates.info.url} target="_blank" rel="noreferrer">{t('common.download')}</a>
+      {/if}
     {/if}
+    {#if updates.install.phase !== 'downloading'}
     <button class="icon-btn" aria-label={t('update.notNow')} title={t('update.dismissHint')} onclick={() => updates.dismiss()}><Icon name="x" size={16} /></button>
+    {/if}
   </div>
 {/if}
 <div class="app {layout} {arrangement}" class:home bind:this={appEl}>

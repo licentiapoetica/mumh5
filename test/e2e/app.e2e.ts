@@ -6,6 +6,8 @@ import { _electron as electron, type Locator } from 'playwright-core';
 import electronPath from 'electron';
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { createHash, randomBytes } from 'node:crypto';
+import http from 'node:http';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
@@ -72,6 +74,27 @@ function within<T>(p: Promise<T>, label: string, ms = 10000): Promise<T> {
   return Promise.race([p, new Promise<T>((_, rej) => setTimeout(() => rej(new Error(`Timed out waiting for: ${label}`)), ms))]);
 }
 
+// The in-app updater's feed: a build that is newer by version, as the snapshot release serves it
+// (electron-updater reads latest.yml on Windows and latest-linux.yml on Linux; its AppImage
+// updater wants $APPIMAGE even to download, and nothing is ever installed here)
+const feedFiles = new Map<string, Buffer>();
+const feedAsks: string[] = [];
+const installerName = process.platform === 'win32' ? 'mumh5-win-x64.exe' : 'mumh5-linux-x64.AppImage';
+const installerBytes = randomBytes(200_000);
+feedFiles.set(installerName, installerBytes);
+feedFiles.set(process.platform === 'win32' ? 'latest.yml' : 'latest-linux.yml', Buffer.from([
+  'version: 99.0.0', 'files:', `  - url: ${installerName}`, `    sha512: ${createHash('sha512').update(installerBytes).digest('base64')}`,
+  `    size: ${installerBytes.length}`, `path: ${installerName}`, `sha512: ${createHash('sha512').update(installerBytes).digest('base64')}`,
+  `releaseDate: '${new Date().toISOString()}'`, ''].join('\n')));
+const feedServer = http.createServer((req, res) => {
+  const name = new URL(req.url ?? '/', 'http://x').pathname.slice(1);
+  feedAsks.push(name);
+  const body = feedFiles.get(name);
+  res.writeHead(body ? 200 : 404, { 'content-length': body?.length ?? 0 });
+  res.end(body);
+}).listen(0, '127.0.0.1');
+await new Promise<void>(r => feedServer.once('listening', r));
+
 const { ELECTRON_RUN_AS_NODE, ...env } = process.env;
 const userData = mkdtempSync(path.join(tmpdir(), 'mumh5-e2e-'));
 const app = await electron.launch({
@@ -79,7 +102,7 @@ const app = await electron.launch({
   // Stay on $DISPLAY (e.g. Xvfb); Electron would otherwise pick the Wayland session automatically
   // Fake microphone (a beeping tone) and auto-granted permission for the voice tests; nothing reaches the speakers
   args: [root, `--user-data-dir=${userData}`, '--ozone-platform=x11', '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--disable-audio-output'],
-  env: env as Record<string, string>
+  env: { ...env, APPIMAGE: path.join(userData, 'mumh5.AppImage'), MUMH5_UPDATE_FEED: `http://127.0.0.1:${(feedServer.address() as { port: number }).port}` } as Record<string, string>
 });
 // The update check asks GitHub; answer for it, as if the release had three newer commits
 const updateAsks: string[] = [];
@@ -903,6 +926,14 @@ try {
   for (let i = 0; i < 50 && updateAsks.length < 2; i++) await page.waitForTimeout(100);
   assert.equal(updateAsks.length, 2, 'Check now asks again');
   await page.getByRole('button', { name: 'Done', exact: true }).click();
+  // Install in place: nothing is fetched from the feed until the button is pressed
+  assert.equal(feedAsks.length, 0);
+  await updateBar.getByRole('button', { name: 'Download and restart' }).click();
+  await updateBar.getByText('The update is downloaded.').waitFor({ timeout: 20000 });
+  assert.deepEqual(feedAsks.filter(n => !n.endsWith('.blockmap')), [process.platform === 'win32' ? 'latest.yml' : 'latest-linux.yml', installerName]);
+  assert.ok(!feedAsks.some(n => n.endsWith('.blockmap')), 'no differential download');
+  await updateBar.getByRole('button', { name: 'Restart to update' }).waitFor();
+  console.log('ok: the updater downloads and verifies a newer build on request');
   await updateBar.getByRole('button', { name: 'Not now' }).click();
   await updateBar.waitFor({ state: 'detached' });
   assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('mumh5.updateCheck')!).dismissed), 3);
@@ -2932,4 +2963,5 @@ try {
   bob.disconnect();
   admin?.disconnect();
   await app.close();
+  feedServer.close();
 }

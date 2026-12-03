@@ -315,12 +315,16 @@
           {#if updates.checking}{t('about.checking')}
           {:else if updates.error}{t('about.checkFailed', { error: reasonText(updates.error) })}
           {:else if updates.info?.newer && updates.web}{t('about.siteNewer')} <button class="link" onclick={() => updates.reload()}>{t('common.reload')}</button>
+          {:else if updates.install.phase === 'downloading'}{t('update.downloading', { percent: updates.install.percent })}
+          {:else if updates.install.phase === 'ready'}{t('update.ready')} <button class="link" onclick={() => updates.restart()}>{t('update.restart')}</button>
+          {:else if updates.info?.newer && updates.canInstall}{tn('about.newer', updates.info.changes)} <button class="link" onclick={() => updates.download()}>{t('update.install')}</button> <a href={updates.info.url} target="_blank" rel="noreferrer">{t('common.download')}</a>{#if updates.install.phase === 'error'} {t('update.failed', { error: updates.install.error })}{/if}
           {:else if updates.info?.newer}{tn('about.newer', updates.info.changes)} <a href={updates.info.url} target="_blank" rel="noreferrer">{t('common.download')}</a>
           {:else if updates.info}{checkedAt ? t('about.upToDateAt', { time: checkedAt }) : t('about.upToDate')}
           {:else}{t('about.notChecked')}{/if}
         </p>
         <button class="btn" disabled={updates.checking} onclick={() => updates.check()}>{t('about.checkNow')}</button>
       </div>
+      {#if updates.canInstall}<p class="help">{t('about.installNote')}</p>{/if}
     {:else}
       <p class="help">{isWeb ? t('about.siteUpdated') : t('about.noCommit')}</p>
     {/if}
