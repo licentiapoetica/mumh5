@@ -6,6 +6,7 @@ All notable changes to mumh5. Versions follow the `version` in `package.json`.
 
 ### Added
 
+- Updating from inside the app (AppImage and Windows installer): the update bar and Settings > About have Download and restart, which fetches the build from the snapshot release, checks its hash and installs it on restart. Other formats keep the Download link. Snapshot builds now have versions like `0.2.0-snapshot.57`.
 - Browser version: `MUMH5_DEFAULT_SERVER` (also in `docker-compose.yml`) puts one server into the saved servers of every visitor on their first visit. Removing it sticks; the first connect asks for a name.
 - Emoji reactions on messages, in channels, text channels and direct messages: the button that appears on a message (or a tap on phones, or Add reaction in its right-click menu) opens the emoji picker, and a click on a reaction adds or takes back yours. They reach other mumh5 users as plugin data, so the Mumble desktop client does not show them, and they are not kept after leaving, in text channels either.
 - Profile cards: a click on someone (in the channel list, the member list, the chat or a voice tile) opens their card next to them, like in Discord: picture, name, channel, description and Send message. On phones it is a sheet at the bottom. Your own card has Edit description, Change name and your picture.
