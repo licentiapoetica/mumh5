@@ -1936,6 +1936,33 @@ try {
       await d.getByLabel('New role name').waitFor();
       return d;
     };
+    // Keyboard shortcuts: the default mutes, a rebound key replaces it, the list opens
+    {
+      const micButton = () => page.getByRole('button', { name: /^(Mute|Unmute)$/ }).first();
+      const before = await micButton().getAttribute('aria-label');
+      await page.keyboard.press('Control+Shift+M');
+      await page.waitForFunction(old => !!old && document.querySelector('[aria-label="Mute"],[aria-label="Unmute"]')?.getAttribute('aria-label') !== old, before);
+      await page.keyboard.press('Control+Shift+M');
+      await page.waitForFunction(old => document.querySelector('[aria-label="Mute"],[aria-label="Unmute"]')?.getAttribute('aria-label') === old, before);
+      await page.keyboard.press('F1');
+      const help = page.getByRole('dialog', { name: 'Keyboard shortcuts' });
+      await help.waitFor();
+      await page.keyboard.press('Escape');
+      await help.waitFor({ state: 'detached' });
+      await page.getByTitle('Settings').click();
+      await page.getByRole('tab', { name: 'Shortcuts' }).click();
+      await page.getByRole('button', { name: 'Ctrl+Shift+M' }).click();
+      await page.keyboard.press('Control+Alt+J');
+      await page.getByRole('button', { name: 'Ctrl+Alt+J' }).waitFor();
+      await page.getByRole('button', { name: 'Done', exact: true }).click();
+      await page.keyboard.press('Control+Shift+M');
+      await page.waitForTimeout(300);
+      assert.equal(await micButton().getAttribute('aria-label'), before, 'the old key no longer mutes');
+      await page.keyboard.press('Control+Alt+J');
+      await page.waitForFunction(old => document.querySelector('[aria-label="Mute"],[aria-label="Unmute"]')?.getAttribute('aria-label') !== old, before);
+      await page.keyboard.press('Control+Alt+J');
+      console.log('ok: keyboard shortcuts');
+    }
     // Like Settings, Roles and members opens in a window of its own; the other steps keep it inline
     await page.evaluate(() => localStorage.removeItem('mumh5.settingsInline'));
     await page.locator('.channel .name', { hasText: 'Team Room' }).click({ button: 'right' });
