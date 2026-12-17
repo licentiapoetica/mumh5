@@ -1,6 +1,7 @@
 <script lang="ts" module>
   // Sent messages for the Up arrow, newest last; in memory only, so a reload clears them
   const history: string[] = [];
+  let composers = 0;
 </script>
 
 <script lang="ts">
@@ -13,6 +14,8 @@
   import { ui } from '../lib/ui.svelte.ts';
   import { toMumbleHtml } from '../lib/html.ts';
   import { inOpenFence } from '../core/code.ts';
+  import { SKIN_TONES, closedShortcode, findShortcode, matchShortcodes, openShortcode, withTone, type Emoji, type EmojiGroup } from '../core/emoji.ts';
+  import { loadEmoji, savedTone } from '../lib/emoji-data.ts';
 
   // target: the chat this composer sends to ("ch:<id>" or "dm:<session>")
   let { target, placeholder, autofocus = true }: { target: string; placeholder: string; autofocus?: boolean } = $props();
@@ -88,7 +91,96 @@
     return r.toString();
   }
 
+  // Shortcodes: ":thu" lists matching emoji above the field, ":fire:" turns into the emoji at once
+  const listId = `emoji-suggest-${++composers}`;
+  let emojiData: EmojiGroup[] | null = null;
+  type Suggest = { node: Text; start: number; query: string; matches: { char: string; code: string }[] };
+  let suggest = $state.raw<Suggest | null>(null);
+  let suggestIndex = $state(0);
+  // Where Escape closed the list, so it stays closed while that shortcode is typed on
+  let dismissed: { node: Text; start: number } | null = null;
+
+  const toned = (e: Emoji) => (e.tones ? withTone(e.emoji, SKIN_TONES[savedTone()].modifier) : e.emoji);
+
+  // The caret, when it sits in a text node of the field with nothing selected
+  function caretText(): { node: Text; offset: number } | null {
+    const sel = window.getSelection();
+    if (!sel?.rangeCount || !sel.isCollapsed) return null;
+    const { startContainer: node, startOffset: offset } = sel.getRangeAt(0);
+    return node.nodeType === Node.TEXT_NODE && input.contains(node) ? { node: node as Text, offset } : null;
+  }
+
+  // Code blocks keep their colons
+  function shortcodeBefore(at: { node: Text; offset: number } | null, find: (text: string) => string | null): string | null {
+    if (!at) return null;
+    const code = find(at.node.data.slice(0, at.offset));
+    return code && !inOpenFence(textBeforeCaret()) ? code : null;
+  }
+
+  function updateSuggest() {
+    const at = caretText();
+    // Loaded as soon as one character follows the colon, so ":x:" can be replaced too
+    const query = shortcodeBefore(at, text => openShortcode(text, 1));
+    if (!at || !query) { suggest = null; dismissed = null; return; }
+    if (!emojiData) {
+      suggest = null;
+      loadEmoji().then(g => { emojiData = g; if (document.activeElement === input) updateSuggest(); }, () => {});
+      return;
+    }
+    const start = at.offset - query.length - 1;
+    if (query.length < 2 || (dismissed?.node === at.node && dismissed.start === start)) { suggest = null; return; }
+    const matches = matchShortcodes(emojiData, query).map(m => ({ char: toned(m.emoji), code: m.code }));
+    if (suggest?.query !== query) suggestIndex = 0;
+    suggest = matches.length ? { node: at.node, start, query, matches } : null;
+  }
+
+  // Through execCommand, so Ctrl+Z gives the typed text back
+  function replaceBeforeCaret(node: Text, start: number, end: number, text: string) {
+    const range = document.createRange();
+    range.setStart(node, start);
+    range.setEnd(node, end);
+    const sel = window.getSelection();
+    sel?.removeAllRanges();
+    sel?.addRange(range);
+    exec('insertText', text);
+  }
+
+  function pickSuggestion(i: number) {
+    const at = caretText();
+    const s = suggest;
+    suggest = null;
+    if (!s || !at || at.node !== s.node || at.offset < s.start) return;
+    replaceBeforeCaret(at.node, s.start, at.offset, `${s.matches[i].char} `);
+  }
+
+  function oninput(e: Event) {
+    sync();
+    const ie = e as InputEvent;
+    if (ie.inputType === 'insertText' && ie.data === ':' && !ie.isComposing && emojiData) {
+      const at = caretText();
+      const code = shortcodeBefore(at, closedShortcode);
+      const emoji = code ? findShortcode(emojiData, code) : undefined;
+      if (at && code && emoji) return replaceBeforeCaret(at.node, at.offset - code.length - 2, at.offset, toned(emoji));
+    }
+    updateSuggest();
+  }
+
+  function suggestKey(e: KeyboardEvent): boolean {
+    if (!suggest || e.isComposing || e.altKey || e.ctrlKey || e.metaKey) return false;
+    const n = suggest.matches.length;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') suggestIndex = (suggestIndex + (e.key === 'ArrowDown' ? 1 : n - 1)) % n;
+    else if ((e.key === 'Enter' || e.key === 'Tab') && !e.shiftKey) pickSuggestion(suggestIndex);
+    else if (e.key === 'Escape') {
+      dismissed = { node: suggest.node, start: suggest.start };
+      suggest = null;
+      e.stopPropagation();
+    } else return false;
+    e.preventDefault();
+    return true;
+  }
+
   function onkeydown(e: KeyboardEvent) {
+    if (suggestKey(e)) return;
     if (e.key === 'Enter' && !e.isComposing) {
       e.preventDefault();
       // Inside an open ``` fence Enter starts a new line of code, as Shift+Enter does
@@ -173,6 +265,7 @@
   $effect(() => {
     void target;
     emojiOpen = false;
+    suggest = null;
     if (autofocus && !disabled && matchMedia('(pointer: fine)').matches) input.focus();
   });
 </script>
@@ -193,6 +286,17 @@
     {#if formatting}
       <FormatToolbar {exec} onlink={link} onimage={() => imagePicker.click()} />
     {/if}
+    {#if suggest && !disabled}
+      <div class="emoji-suggest" id={listId} role="listbox" aria-label={t('emoji.matching', { query: `:${suggest.query}` })}>
+        <h3>{t('emoji.matching', { query: `:${suggest.query}` })}</h3>
+        {#each suggest.matches as m, i (m.code)}
+          <button id="{listId}-{i}" class="emoji-option" class:on={i === suggestIndex} role="option" aria-selected={i === suggestIndex} tabindex="-1"
+            onmousedown={e => e.preventDefault()} onmousemove={() => (suggestIndex = i)} onclick={() => pickSuggestion(i)}>
+            <span class="char">{m.char}</span><span class="code">:{m.code}:</span>
+          </button>
+        {/each}
+      </div>
+    {/if}
     <div class="box">
       <button class="icon-btn" title={t('composer.sendFile')} {disabled} onclick={() => picker.click()}><Icon name="paperclip" /></button>
       <input bind:this={picker} type="file" multiple hidden
@@ -202,7 +306,8 @@
       <button class="icon-btn" title={t('composer.codeHint')} aria-label={t('composer.code')} {disabled} onclick={() => (snippet = true)}><Icon name="code" /></button>
       <div class="input" class:blank={empty} bind:this={input} contenteditable={!disabled}
         role="textbox" aria-multiline="true" aria-label={t('composer.message')} tabindex="0" data-placeholder={placeholder}
-        oninput={sync} {onkeydown} {onpaste}></div>
+        aria-autocomplete="list" aria-controls={suggest ? listId : undefined} aria-activedescendant={suggest ? `${listId}-${suggestIndex}` : undefined}
+        {oninput} {onkeydown} {onpaste} onblur={() => (suggest = null)}></div>
       <button class="icon-btn" class:emoji-on={emojiOpen} title={t('composer.emojiHint')} aria-label={t('composer.emoji')} aria-haspopup="dialog" aria-expanded={emojiOpen}
         {disabled} bind:this={emojiButton} onmousedown={e => e.preventDefault()} onclick={toggleEmoji}><Icon name="smile" size={18} /></button>
       <button class="icon-btn fmt" class:on={formatting} title={t('composer.formatting')} aria-label={t('composer.formatting')} aria-pressed={formatting}
@@ -212,13 +317,15 @@
   </div>
 </div>
 
+<svelte:document onselectionchange={() => { if (document.activeElement === input) updateSuggest(); }} />
+
 {#if snippet}<CodeDialog {target} onclose={() => { snippet = false; input.focus(); }} />{/if}
 {#if emojiOpen && !disabled && emojiButton}<EmojiPicker anchor={emojiButton} onpick={insertEmoji} onclose={closeEmoji} />{/if}
 
 <style>
   /* A framed field set in from the edges; grows for longer messages */
   .composer { flex: none; display: flex; flex-direction: column; justify-content: flex-end; padding: 0 16px 16px; }
-  .frame { display: flex; flex-direction: column; background: var(--bg-3); border: 1px solid var(--line-strong); transition: border-color 120ms var(--ease); }
+  .frame { position: relative; display: flex; flex-direction: column; background: var(--bg-3); border: 1px solid var(--line-strong); transition: border-color 120ms var(--ease); }
   .frame:focus-within { border-color: color-mix(in srgb, var(--accent) 55%, var(--line-strong)); }
   /* The formatting row is part of the same field: same background, its buttons over the paperclip and send */
   .composer .frame :global(.toolbar) { background: transparent; padding: 4px 8px; border-bottom-color: var(--line); }
@@ -230,6 +337,13 @@
   .input :global(img) { max-height: 120px; }
   .input :global(ul), .input :global(ol) { margin: 0; padding-left: 20px; }
   .input[contenteditable='false'] { color: var(--text-faint); }
+  /* Above the field, as wide as it */
+  .emoji-suggest { position: absolute; z-index: 20; left: -1px; right: -1px; bottom: calc(100% + 6px); display: flex; flex-direction: column; padding: 4px; background: var(--bg-1); border: 1px solid var(--line-strong); }
+  .emoji-suggest h3 { margin: 4px 6px 6px; font-size: 11px; font-weight: 650; text-transform: uppercase; letter-spacing: 0.07em; color: var(--text-faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .emoji-option { display: flex; align-items: center; gap: 10px; height: 34px; padding: 0 8px; text-align: left; color: var(--text-dim); }
+  .emoji-option.on { background: var(--bg-active); color: var(--text); }
+  .emoji-option .char { width: 24px; text-align: center; font-size: 20px; line-height: 1; font-family: 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', sans-serif; }
+  .emoji-option .code { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
   .fmt { font-weight: 700; font-size: 13px; }
   .fmt.on, .emoji-on { color: var(--accent-hover); }
   .send:not(:disabled) { color: var(--accent-hover); }
