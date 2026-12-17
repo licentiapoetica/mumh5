@@ -1944,7 +1944,7 @@ try {
       await page.waitForFunction(old => !!old && document.querySelector('[aria-label="Mute"],[aria-label="Unmute"]')?.getAttribute('aria-label') !== old, before);
       await page.keyboard.press('Control+Shift+M');
       await page.waitForFunction(old => document.querySelector('[aria-label="Mute"],[aria-label="Unmute"]')?.getAttribute('aria-label') === old, before);
-      await page.keyboard.press('Control+/');
+      await page.keyboard.press('F1');
       const help = page.getByRole('dialog', { name: 'Keyboard shortcuts' });
       await help.waitFor();
       await page.keyboard.press('Escape');

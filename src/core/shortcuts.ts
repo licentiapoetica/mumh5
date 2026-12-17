@@ -10,7 +10,7 @@ export const DEFAULT_SHORTCUTS: Record<ShortcutId, string> = {
   disconnect: 'Ctrl+Shift+KeyL',
   focusComposer: 'Ctrl+KeyK',
   openSettings: 'Ctrl+Comma',
-  showShortcuts: 'Ctrl+Slash'
+  showShortcuts: 'F1'
 };
 
 type KeyLike = Pick<KeyboardEvent, 'code' | 'ctrlKey' | 'altKey' | 'shiftKey' | 'metaKey'>;
