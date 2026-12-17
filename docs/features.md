@@ -13,7 +13,7 @@
 - Bitrate limited to what the server allows
 - Right-click mute or deafen for quick device and volume options
 - Microphone test that plays your voice back to you
-- Keyboard shortcuts for mute, deafen, disconnect, writing a message and Settings, changeable in Settings > Shortcuts (only while the window is in front; push to talk is set in Voice)
+- Keyboard shortcuts for mute, deafen, disconnect, writing a message, Settings and moving between chat tabs, changeable in Settings > Shortcuts (only while the window is in front; push to talk is set in Voice)
 - Optional: give the microphone back while muted, so a Bluetooth headset stays out of its telephone mode. On by default on phones; not yet tried on a real phone
 
 ## Channels and people

@@ -1,6 +1,6 @@
 // Keyboard shortcuts: bindings are "Ctrl+Shift+KeyM" (modifiers in a fixed order, then KeyboardEvent.code).
 
-export const SHORTCUT_IDS = ['toggleMute', 'toggleDeafen', 'disconnect', 'focusComposer', 'openSettings', 'showShortcuts'] as const;
+export const SHORTCUT_IDS = ['toggleMute', 'toggleDeafen', 'disconnect', 'focusComposer', 'openSettings', 'showShortcuts', 'prevChatTab', 'nextChatTab'] as const;
 export type ShortcutId = typeof SHORTCUT_IDS[number];
 
 // Avoid what browsers keep for themselves (Ctrl+W, Ctrl+T, Ctrl+N, Ctrl+R, F5, Ctrl+Tab)
@@ -10,7 +10,15 @@ export const DEFAULT_SHORTCUTS: Record<ShortcutId, string> = {
   disconnect: 'Ctrl+Shift+KeyL',
   focusComposer: 'Ctrl+KeyK',
   openSettings: 'Ctrl+Comma',
-  showShortcuts: 'F1'
+  showShortcuts: 'F1',
+  prevChatTab: 'Ctrl+Alt+PageUp',
+  nextChatTab: 'Ctrl+Alt+PageDown'
+};
+
+// Also work in the desktop app, where no browser keeps these; not rebindable, and gone when the action is unbound
+export const DESKTOP_ALIASES: Partial<Record<ShortcutId, string[]>> = {
+  prevChatTab: ['Ctrl+Shift+Tab', 'Ctrl+PageUp'],
+  nextChatTab: ['Ctrl+Tab', 'Ctrl+PageDown']
 };
 
 type KeyLike = Pick<KeyboardEvent, 'code' | 'ctrlKey' | 'altKey' | 'shiftKey' | 'metaKey'>;
@@ -64,8 +72,8 @@ export function resolve(saved: Partial<Record<ShortcutId, string>> | undefined):
   return { ...DEFAULT_SHORTCUTS, ...(saved ?? {}) };
 }
 
-export function findAction(map: Record<ShortcutId, string>, e: KeyLike): ShortcutId | null {
+export function findAction(map: Record<ShortcutId, string>, e: KeyLike, aliases = false): ShortcutId | null {
   const b = bindingFrom(e);
   if (!b) return null;
-  return SHORTCUT_IDS.find(id => map[id] === b) ?? null;
+  return SHORTCUT_IDS.find(id => map[id] === b || (aliases && !!map[id] && !!DESKTOP_ALIASES[id]?.includes(b))) ?? null;
 }

@@ -4,6 +4,7 @@ import { store } from './settings.svelte.ts';
 import { menu } from './menu.svelte.ts';
 import { ui } from './ui.svelte.ts';
 import { t } from './i18n.svelte.ts';
+import { desktop } from './native.ts';
 
 // What the shortcuts are now: saved overrides on the defaults
 export const shortcutMap = () => resolve(store.settings.shortcuts);
@@ -15,7 +16,9 @@ export const shortcutLabel = (id: ShortcutId): string => ({
   disconnect: t('shortcuts.disconnect'),
   focusComposer: t('shortcuts.focusComposer'),
   openSettings: t('shortcuts.openSettings'),
-  showShortcuts: t('shortcuts.showShortcuts')
+  showShortcuts: t('shortcuts.showShortcuts'),
+  prevChatTab: t('shortcuts.prevChatTab'),
+  nextChatTab: t('shortcuts.nextChatTab')
 })[id];
 
 
@@ -31,14 +34,24 @@ const actions: Record<ShortcutId, () => void> = {
   disconnect: () => { if (session.status === 'connected') session.disconnect(); },
   focusComposer: () => document.querySelector<HTMLElement>('.composer .input[contenteditable="true"]')?.focus(),
   openSettings: () => { ui.settingsOpen = true; },
-  showShortcuts: () => { ui.shortcutHelp = !ui.shortcutHelp; }
+  showShortcuts: () => { ui.shortcutHelp = !ui.shortcutHelp; },
+  prevChatTab: () => moveTab(-1),
+  nextChatTab: () => moveTab(1)
+};
+
+// Follows the bar as drawn, so the order and what is open always match; no bar, no tabs to move through
+function moveTab(step: number) {
+  const tabs = [...document.querySelectorAll<HTMLElement>('.chat-tabs [role="tab"]')];
+  if (tabs.length < 2) return;
+  const i = tabs.findIndex(el => el.getAttribute('aria-selected') === 'true');
+  tabs[(i + step + tabs.length) % tabs.length].click();
 };
 
 /** Starts the main window's key handler; returns a function that stops it. */
 export function startShortcuts(): () => void {
   const onkeydown = (e: KeyboardEvent) => {
     if (e.repeat || e.defaultPrevented || shortcuts.capturing || menu.open || ui.prompt) return;
-    const id = findAction(shortcutMap(), e);
+    const id = findAction(shortcutMap(), e, !!desktop);
     if (!id) return;
     e.preventDefault();
     actions[id]();

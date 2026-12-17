@@ -3,6 +3,7 @@
   import { shortcutLabel, shortcutMap, shortcuts } from '../lib/shortcuts.svelte.ts';
   import { store } from '../lib/settings.svelte.ts';
   import { voice } from '../lib/audio/voice.svelte.ts';
+  import { desktop } from '../lib/native.ts';
   import { t } from '../lib/i18n.svelte.ts';
   import { ui } from '../lib/ui.svelte.ts';
 
@@ -23,7 +24,7 @@
 
   function capture(e: KeyboardEvent) {
     if (!capturing) return;
-    if (e.key === 'Tab') return stop();
+    if (e.key === 'Tab' && !e.ctrlKey && !e.altKey && !e.metaKey) return stop();
     e.preventDefault();
     e.stopPropagation();
     if (e.key === 'Escape') return stop();
@@ -66,6 +67,7 @@
       </div>
     {/each}
   </div>
+  {#if desktop}<p class="help">{t('shortcuts.desktopTabs')}</p>{/if}
   {#if refused}<p class="error">{refused}</p>{/if}
   {#if clashes.length}<p class="error">{t('shortcuts.clash')}</p>{/if}
   <p class="help">{t('shortcuts.ptt', { key: format(voice.settings.pttKey) })}</p>

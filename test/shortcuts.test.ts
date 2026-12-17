@@ -19,6 +19,14 @@ test('matches and findAction', () => {
   assert.equal(findAction(resolve({ toggleMute: '' }), key('KeyM', { ctrlKey: true, shiftKey: true })), null);
 });
 
+test('desktop aliases only with the flag and a bound action', () => {
+  const tab = key('Tab', { ctrlKey: true });
+  assert.equal(findAction(resolve(undefined), tab), null);
+  assert.equal(findAction(resolve(undefined), tab, true), 'nextChatTab');
+  assert.equal(findAction(resolve({ nextChatTab: '' }), tab, true), null);
+  assert.equal(findAction(resolve(undefined), key('Tab', { ctrlKey: true, shiftKey: true }), true), 'prevChatTab');
+});
+
 test('format', () => {
   assert.equal(format('Ctrl+Shift+KeyM'), 'Ctrl+Shift+M');
   assert.equal(format('Ctrl+Comma'), 'Ctrl+,');
