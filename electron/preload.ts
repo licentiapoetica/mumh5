@@ -13,6 +13,13 @@ for (const key of Object.keys(listeners) as (keyof typeof listeners)[]) {
 
 // The only native surface the renderer gets
 contextBridge.exposeInMainWorld('mumh5Native', {
+  updater: {
+    supported: (): Promise<boolean> => ipcRenderer.invoke('update:supported'),
+    state: () => ipcRenderer.invoke('update:state'),
+    download: (): Promise<void> => ipcRenderer.invoke('update:download'),
+    install: () => ipcRenderer.send('update:install'),
+    onState: (fn: (state: unknown) => void) => { ipcRenderer.on('update:state', (_e, state) => fn(state)); }
+  },
   platformInfo: () => ipcRenderer.invoke('platform:info'),
   // host:port of a test server to add and join at start (scripts/test-client.mjs sets it)
   testServer: process.env.MUMH5_TEST_SERVER ?? null,

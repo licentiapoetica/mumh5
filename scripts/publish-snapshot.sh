@@ -20,6 +20,24 @@ for i in "${!extensions[@]}"; do
   fi
   cp -- "${matches[0]}" "$publish_dir/${filenames[$i]}"
 done
+# The updater's feed files name the installers they describe; point them at the stable names
+# (the files are copies, so size and hash stay right). latest.yml is Windows, latest-linux.yml Linux.
+feeds=(latest-linux.yml latest.yml)
+feed_installers=(mumh5-linux-x64.AppImage mumh5-win-x64.exe)
+for i in "${!feeds[@]}"; do
+  mapfile -d '' -t feed < <(find "$artifact_dir" -type f -name "${feeds[$i]}" -print0)
+  if [[ ${#feed[@]} -ne 1 ]]; then
+    echo "Expected one ${feeds[$i]}; found ${#feed[@]}" >&2
+    exit 1
+  fi
+  ext="${feed_installers[$i]#*.}"
+  mapfile -t original < <(sed -n -E 's/^path: (.*\.'"$ext"')$/\1/p' "${feed[0]}")
+  if [[ ${#original[@]} -ne 1 ]]; then
+    echo "Could not read the installer name from ${feeds[$i]}" >&2
+    exit 1
+  fi
+  sed "s|${original[0]}|${feed_installers[$i]}|g" "${feed[0]}" > "$publish_dir/${feeds[$i]}"
+done
 (cd "$publish_dir" && sha256sum -- "${filenames[@]}" > SHA256SUMS)
 
 notes="$publish_dir/notes.md"
@@ -41,7 +59,7 @@ if ! gh release view snapshot --repo "$GH_REPO" >/dev/null 2>&1; then
 fi
 
 assets=()
-for name in "${filenames[@]}" SHA256SUMS; do
+for name in "${filenames[@]}" "${feeds[@]}" SHA256SUMS; do
   assets+=("$publish_dir/$name")
 done
 gh release upload snapshot --repo "$GH_REPO" "${assets[@]}" --clobber

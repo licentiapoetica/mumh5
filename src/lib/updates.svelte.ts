@@ -1,4 +1,4 @@
-import { checkDeployed, checkForUpdate, WEB_VERSION_FILE, type UpdateInfo } from '../core/update-check.ts';
+import { checkDeployed, checkForUpdate, IDLE_INSTALL, WEB_VERSION_FILE, type InstallState, type UpdateInfo } from '../core/update-check.ts';
 import { desktop, isWeb } from './native.ts';
 import { store } from './settings.svelte.ts';
 import { load, save } from './storage.ts';
@@ -28,14 +28,21 @@ class Updates {
   checking = $state(false);
   error = $state('');
   lastCheck = $state(0);
+  // Whether this install can fetch and install a newer build itself, and how that is going
+  canInstall = $state(false);
+  install = $state<InstallState>(IDLE_INSTALL);
   private dismissed = $state(0);
   private dismissedBuild = $state('');
+  private readyHidden = $state(false);
   private started = false;
 
   readonly web = isWeb;
   readonly possible = desktop ? !!build.commit : /^[0-9a-f]{6,64}$/.test(webBuild);
 
   get showBar(): boolean {
+    // A download in progress stays on screen; a finished one can be put aside (Settings > About still has the restart)
+    if (this.install.phase === 'downloading') return true;
+    if (this.install.phase === 'ready') return !this.readyHidden;
     if (!this.info?.newer || !store.settings.updateCheck) return false;
     return this.web ? this.info.build !== this.dismissedBuild : this.info.changes > this.dismissed;
   }
@@ -43,6 +50,14 @@ class Updates {
   start(): void {
     if (this.started || !this.possible) return;
     this.started = true;
+    const d = desktop;
+    if (d) {
+      void d.updater.supported().then(ok => {
+        this.canInstall = ok;
+        if (ok) void d.updater.state().then(s => { this.install = s; });
+      });
+      d.updater.onState(s => { this.install = s; });
+    }
     if (!this.web) {
       const saved = load<Saved>(KEY, { at: 0, commit: '', info: null, dismissed: 0 });
       if (saved.commit === build.commit) {
@@ -80,7 +95,17 @@ class Updates {
   dismiss(): void {
     if (this.web) this.dismissedBuild = this.info?.build ?? '';
     else this.dismissed = this.info?.changes ?? 0;
+    this.readyHidden = true;
     this.persist();
+  }
+
+  // Desktop: fetch the build and verify it, then offer the restart (install.phase 'ready')
+  download(): void {
+    if (desktop) void desktop.updater.download();
+  }
+
+  restart(): void {
+    desktop?.updater.install();
   }
 
   // Browser: the page loads again, from the site (the service worker goes to the network first)

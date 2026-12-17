@@ -98,6 +98,11 @@
       }
     },
     "icon": "build/icon.png",
+    "publish": {
+      "provider": "generic",
+      "url": "https://github.com/licentiapoetica/mumh5/releases/download/snapshot",
+      "channel": "latest"
+    },
     "artifactName": "${productName}-${version}-${os}-${arch}.${ext}",
     "deb": {
       "depends": [
@@ -122,6 +127,7 @@
     "@types/node-forge": "^1.3.14",
     "electron": "^45.4.1",
     "electron-builder": "^26.18.0",
+    "electron-updater": "^6.8.11",
     "esbuild": "^0.28.2",
     "pdfjs-dist": "^6.5.438",
     "playwright-core": "^1.65.1",

@@ -2,6 +2,7 @@ import type { LocalTurn, RelayEndpoint } from '../core/mumpeer-signal.ts';
 import { HeldData, type Transport, type ServerCertInfo, type CertDetails, type UdpChannel, type RelayTransport } from '../core/transport.ts';
 import type { LoadedSoundSettings, SoundSettings } from '../core/sound-events.ts';
 import { webApi, openWebTransport, proxyInfo } from './web.svelte.ts';
+import type { InstallState } from '../core/update-check.ts';
 import { WebSocketTransport } from '../core/ws-transport.ts';
 
 // What both the desktop app and the browser build (through the web proxy) provide
@@ -39,6 +40,14 @@ interface NativeApi extends PlatformApi {
     read(key: string): Promise<Uint8Array | null>;
     write(key: string, bytes: Uint8Array): Promise<void>;
     remove(key: string): Promise<void>;
+  };
+  // Installing a newer build in place (AppImage and the Windows installer); see electron/updater.ts
+  updater: {
+    supported(): Promise<boolean>;
+    state(): Promise<InstallState>;
+    download(): Promise<void>;
+    install(): void;
+    onState(fn: (state: InstallState) => void): void;
   };
   updateTray(state: { icon: string; alertIcon: string; tooltip: string; connected: boolean; server: string; muted: boolean; deafened: boolean; mode: string; labels?: Record<string, string> }): void;
   onTrayAction(fn: (action: string) => void): void;
