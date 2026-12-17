@@ -4,6 +4,7 @@
   import { historyHours } from '../core/chat-retention.ts';
   import Icon from './Icon.svelte';
   import Modal from './Modal.svelte';
+  import ShortcutSettings from './ShortcutSettings.svelte';
   import VoiceSettings from './VoiceSettings.svelte';
   import VideoSettings from './VideoSettings.svelte';
   import IdentityList from './IdentityList.svelte';
@@ -27,7 +28,7 @@
   import { share } from '../lib/share.svelte.ts';
   import { sessions } from '../lib/session.svelte.ts';
 
-  type Tab = 'voice' | 'video' | 'sharing' | 'sounds' | 'appearance' | 'accessibility' | 'files' | 'identities' | 'about';
+  type Tab = 'voice' | 'video' | 'sharing' | 'sounds' | 'appearance' | 'accessibility' | 'files' | 'identities' | 'shortcuts' | 'about';
   // onpopout: moves Settings to a window of its own; false if it could not be opened
   // windowed: this is that window. jump: a section asked for while it is open
   let { onclose, tab: initialTab = 'voice', onpopout, windowed = false, jump = null }:
@@ -100,6 +101,7 @@
     { id: 'accessibility', label: t('settings.tab.accessibility') },
     { id: 'files', label: t('settings.tab.files') },
     ...(native ? [{ id: 'identities' as Tab, label: t('settings.tab.identities') }] : []),
+    { id: 'shortcuts', label: t('settings.tab.shortcuts') },
     { id: 'about', label: t('settings.tab.about') }
   ]);
   // The reset at the bottom of each tab; Identities has none
@@ -126,6 +128,7 @@
         what: t('reset.what.appearance'), changed: !store.isDefault('appearance'), run: () => store.resetSettings('appearance'),
         note: t('reset.note.appearance')
       };
+      case 'shortcuts': return { what: t('reset.what.shortcuts'), changed: !store.isDefault('shortcuts'), run: () => store.resetSettings('shortcuts') };
       case 'accessibility': return { what: t('reset.what.accessibility'), changed: !store.isDefault('accessibility'), run: () => store.resetSettings('accessibility') };
       case 'files': return {
         what: t('reset.what.files'), changed: !store.isDefault('files'),
@@ -205,6 +208,8 @@
     <VoiceSettings />
   {:else if tab === 'video'}
     <VideoSettings />
+  {:else if tab === 'shortcuts'}
+    <ShortcutSettings />
   {:else if tab === 'sharing'}
     {#if mumpeerSupported()}
       <label for="s-share-route">{t('settings.shareRoute')}</label>

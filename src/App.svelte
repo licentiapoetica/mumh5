@@ -11,6 +11,8 @@
   import CertViewer from './ui/CertViewer.svelte';
   import PromptDialog from './ui/PromptDialog.svelte';
   import PokeDialog from './ui/PokeDialog.svelte';
+  import ShortcutHelp from './ui/ShortcutHelp.svelte';
+  import { startShortcuts } from './lib/shortcuts.svelte.ts';
   import ContextMenu from './ui/ContextMenu.svelte';
   import IdentityWizard from './ui/IdentityWizard.svelte';
   import QuickAudio from './ui/QuickAudio.svelte';
@@ -41,6 +43,8 @@
   import { settingsWindow } from './lib/settings-window.svelte.ts';
   import { rolesWindow } from './lib/roles-window.svelte.ts';
   import { chatHistory } from './lib/chat-history.ts';
+
+  $effect(() => startShortcuts());
 
   $effect(() => {
     const enabled = store.settings.saveChatHistory, hours = store.settings.chatHistoryHours;
@@ -328,6 +332,7 @@
 {/if}
 {#if share.dialog}<ShareDialog onclose={() => (share.dialog = null)} />{/if}
 {#if ui.pokes.length}<PokeDialog />{/if}
+{#if ui.shortcutHelp}<ShortcutHelp onclose={() => (ui.shortcutHelp = false)} />{/if}
 {#if ui.prompt && !settingsWindow.promptHere}<PromptDialog {...ui.prompt} onclose={() => { const p = ui.prompt; ui.prompt = null; p?.oncancel?.(); }} />{/if}
 <ProfileCard />
 <ImageViewer />
