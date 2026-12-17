@@ -38,6 +38,20 @@ for i in "${!feeds[@]}"; do
   fi
   sed "s|${original[0]}|${feed_installers[$i]}|g" "${feed[0]}" > "$publish_dir/${feeds[$i]}"
 done
+# electron-builder writes no update info for archives; the in-app updater of a .tar.gz install
+# (electron/updater.ts) finds its file in latest-linux.yml beside the AppImage, with the same version
+tarball="$publish_dir/mumh5-linux-x64.tar.gz"
+tar_sha512="$(openssl dgst -sha512 -binary "$tarball" | base64 -w 0)"
+tar_size="$(stat -c %s "$tarball")"
+grep -qx 'files:' "$publish_dir/latest-linux.yml" || { echo "latest-linux.yml has no files list" >&2; exit 1; }
+# Appended at the end of the files list, after the entries electron-builder wrote
+awk -v entry="  - url: mumh5-linux-x64.tar.gz\n    sha512: ${tar_sha512}\n    size: ${tar_size}" '
+  list && /^[^ ]/ { print entry; list = 0 }
+  { print }
+  /^files:$/ { list = 1 }
+  END { if (list) print entry }
+' "$publish_dir/latest-linux.yml" > "$publish_dir/latest-linux.yml.new"
+mv -- "$publish_dir/latest-linux.yml.new" "$publish_dir/latest-linux.yml"
 (cd "$publish_dir" && sha256sum -- "${filenames[@]}" > SHA256SUMS)
 
 notes="$publish_dir/notes.md"

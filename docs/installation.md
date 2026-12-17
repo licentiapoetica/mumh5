@@ -37,7 +37,7 @@ curl -fsSL https://raw.githubusercontent.com/licentiapoetica/mumh5/main/scripts/
 
 ## Updating from inside the app
 
-The AppImage and the Windows installer can update themselves: when the update bar (or Settings > About) says a newer build is out, **Download and restart** fetches it from the snapshot release, checks it against the hash in the release's `latest.yml` / `latest-linux.yml`, and installs it when you restart. Nothing is downloaded before you press the button. Builds are not code-signed, so the hash only protects against a damaged download, not against someone who can change the release. The `.deb`, the `.tar.gz` and macOS builds keep the Download link, and you update them as above.
+The AppImage, the Windows installer and a `.tar.gz` installed for you only (`./install.sh` or `install-snapshot.sh`) can update themselves: when the update bar (or Settings > About) says a newer build is out, **Download and restart** fetches it from the snapshot release, checks it against the hash in the release's `latest.yml` / `latest-linux.yml`, and installs it when you restart. A `.tar.gz` install is replaced by running the new build's `install.sh --user`, as you would by hand. Nothing is downloaded before you press the button. Builds are not code-signed, so the hash only protects against a damaged download, not against someone who can change the release. The `.deb`, the copy for everyone in `/opt`, a `.tar.gz` that was only unpacked, and macOS builds keep the Download link, and you update them as above.
 
 ## Uninstall
 
