@@ -1,3 +1,4 @@
+import type { ShortcutId } from '../core/shortcuts.ts';
 import { atDefaults, changedFrom, freshList, load, loadList, save } from './storage.ts';
 import { GENERATED_THEMES } from './themes-generated.ts';
 import { DEFAULT_TOOLBAR, type ToolbarLayout } from '../core/toolbar.ts';
@@ -76,6 +77,7 @@ export interface Settings {
   toolbar: ToolbarLayout; // order of the toolbar's buttons and spacers, and the hidden buttons
   treeLines: boolean;     // lines and a root node in the channel tree
   corners: Corners;       // rounded corners per group of elements; a group not listed stays square
+  shortcuts: Partial<Record<ShortcutId, string>>; // keyboard shortcuts that differ from the defaults; an empty string is unbound
 }
 
 // Window layouts; classic and stacked follow the Mumble desktop client's layouts of the same name
@@ -156,12 +158,13 @@ const defaults: Settings = {
   avatars: 'spheres',
   toolbar: DEFAULT_TOOLBAR,
   treeLines: true,
-  corners: {}
+  corners: {},
+  shortcuts: {}
 };
 
 // Where in Settings each setting is reset; parts of Appearance are its headings.
 // kept: not picked in Settings (window state, notices already seen).
-export type SettingsPart = 'video' | 'sharing' | 'sounds' | 'accessibility' | 'files' | 'about' | 'kept'
+export type SettingsPart = 'video' | 'sharing' | 'sounds' | 'accessibility' | 'files' | 'about' | 'shortcuts' | 'kept'
   | 'appearance.roles' | 'appearance.people' | 'appearance.layout'
   | 'appearance.background' | 'appearance.tree' | 'appearance.corners' | 'appearance.scheme';
 const PARTS: Record<keyof Settings, SettingsPart> = {
@@ -186,7 +189,8 @@ const PARTS: Record<keyof Settings, SettingsPart> = {
   pokeNotify: 'sounds',
   roleIcons: 'appearance.roles', roleColors: 'appearance.roles',
   avatars: 'appearance.people',
-  corners: 'appearance.corners'
+  corners: 'appearance.corners',
+  shortcuts: 'shortcuts'
 };
 
 /** The settings a part covers; 'appearance' covers all of its headings. */

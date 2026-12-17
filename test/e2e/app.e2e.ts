@@ -761,6 +761,26 @@ try {
   await dmRow.locator('.dm').click();
   await page.locator('.msg', { hasText: 'psst' }).waitFor();
   console.log('ok: direct message shown in its own view');
+
+  // Scrolled up in one chat, another one opens at its bottom (the list is reused between chats)
+  const tall = Array.from({ length: 60 }, (_, i) => `scroll line ${i}`).join('<br/>');
+  bob.sendText({ users: [alice.session] }, tall);
+  bob.sendText({ channels: [0] }, tall);
+  const chatList = page.locator('.chat .list');
+  const fromBottom = () => chatList.evaluate(el => el.scrollHeight - el.scrollTop - el.clientHeight);
+  await page.locator('.msg', { hasText: 'scroll line 59' }).waitFor();
+  await chatList.evaluate(el => { el.scrollTop = 0; });
+  await page.locator('.channel .name', { hasText: 'Root' }).first().click();
+  await page.locator('.chat h1', { hasText: 'Root' }).waitFor();
+  await page.locator('.msg', { hasText: 'scroll line 59' }).last().waitFor();
+  assert.ok(await chatList.evaluate(el => el.scrollHeight > el.clientHeight * 2), 'the channel chat can scroll');
+  await page.waitForFunction(() => { const el = document.querySelector('.chat .list')!; return el.scrollHeight - el.scrollTop - el.clientHeight < 4; });
+  await chatList.evaluate(el => { el.scrollTop = 0; });
+  await dmRow.locator('.dm').click();
+  await page.locator('.msg', { hasText: 'psst' }).waitFor();
+  await page.waitForFunction(() => { const el = document.querySelector('.chat .list')!; return el.scrollHeight - el.scrollTop - el.clientHeight < 4; });
+  assert.ok(await fromBottom() < 4, 'a chat opens at its bottom after scrolling up in another');
+  console.log('ok: a chat opened after scrolling up in another starts at the bottom');
   const soundLog = () => page.evaluate(() => [...((window as any).__mumh5Sounds ?? [])] as string[]);
   const played = await soundLog();
   for (const ev of ['connected', 'message', 'privateMessage']) assert.ok(played.includes(ev), `sound for ${ev}: ${played}`);
@@ -1936,6 +1956,33 @@ try {
       await d.getByLabel('New role name').waitFor();
       return d;
     };
+    // Keyboard shortcuts: the default mutes, a rebound key replaces it, the list opens
+    {
+      const micButton = () => page.getByRole('button', { name: /^(Mute|Unmute)$/ }).first();
+      const before = await micButton().getAttribute('aria-label');
+      await page.keyboard.press('Control+Shift+M');
+      await page.waitForFunction(old => !!old && document.querySelector('[aria-label="Mute"],[aria-label="Unmute"]')?.getAttribute('aria-label') !== old, before);
+      await page.keyboard.press('Control+Shift+M');
+      await page.waitForFunction(old => document.querySelector('[aria-label="Mute"],[aria-label="Unmute"]')?.getAttribute('aria-label') === old, before);
+      await page.keyboard.press('F1');
+      const help = page.getByRole('dialog', { name: 'Keyboard shortcuts' });
+      await help.waitFor();
+      await page.keyboard.press('Escape');
+      await help.waitFor({ state: 'detached' });
+      await page.getByTitle('Settings').click();
+      await page.getByRole('tab', { name: 'Shortcuts' }).click();
+      await page.getByRole('button', { name: 'Ctrl+Shift+M' }).click();
+      await page.keyboard.press('Control+Alt+J');
+      await page.getByRole('button', { name: 'Ctrl+Alt+J' }).waitFor();
+      await page.getByRole('button', { name: 'Done', exact: true }).click();
+      await page.keyboard.press('Control+Shift+M');
+      await page.waitForTimeout(300);
+      assert.equal(await micButton().getAttribute('aria-label'), before, 'the old key no longer mutes');
+      await page.keyboard.press('Control+Alt+J');
+      await page.waitForFunction(old => document.querySelector('[aria-label="Mute"],[aria-label="Unmute"]')?.getAttribute('aria-label') !== old, before);
+      await page.keyboard.press('Control+Alt+J');
+      console.log('ok: keyboard shortcuts');
+    }
     // Like Settings, Roles and members opens in a window of its own; the other steps keep it inline
     await page.evaluate(() => localStorage.removeItem('mumh5.settingsInline'));
     await page.locator('.channel .name', { hasText: 'Team Room' }).click({ button: 'right' });
