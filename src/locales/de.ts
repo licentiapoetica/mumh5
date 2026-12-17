@@ -70,7 +70,6 @@ export const de: Partial<Record<Key, string>> = {
   'shortcuts.needsModifier': 'Strg, Alt oder Umschalt mit der Taste nutzen, oder eine Funktionstaste.',
   'shortcuts.clash': 'Zwei Aktionen teilen ein Kürzel; nur die erste läuft.',
   'shortcuts.ptt': 'Sprechtaste ({key}) wird im Tab Sprache eingestellt.',
-  'shortcuts.show': 'Liste zeigen',
   'settings.language': 'Sprache der Oberfläche',
   'settings.languageAuto': 'Automatisch',
   'settings.languageHelp': 'Folgt der Sprache von Browser oder System. Noch nicht übersetzter Text bleibt Englisch.',

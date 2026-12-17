@@ -65,7 +65,6 @@ export const en = {
   'shortcuts.needsModifier': 'Use Ctrl, Alt or Shift with the key, or a function key.',
   'shortcuts.clash': 'Two actions share a shortcut; only the first one will run.',
   'shortcuts.ptt': 'Push to talk ({key}) is set in the Voice tab.',
-  'shortcuts.show': 'Show the list',
   'settings.shareRouteHelp': 'When both clients use Automatic, the app prefers a relay announced on the Mumble server’s own host. If the relay fails, the app tries the usual connection. The relay operator can see your IP address. Cameras never use mumpeer: under Mumpeer only they use only the relay below, under Direct only no relay of yours. Changing this setting ends active screen shares, and cameras when their route changes.',
   'settings.shareRouteHelpWeb': 'When both clients use Automatic, the app prefers a relay announced on the Mumble server’s own host. If the relay fails, the app tries the usual connection. The site you are on keeps the link to the relay for you, so the relay sees that site’s address, not yours, and the site sees the traffic between you and the relay. Cameras never use mumpeer: under Mumpeer only they use only the relay below, under Direct only no relay of yours. Changing this setting ends active screen shares, and cameras when their route changes.',
   'settings.language': 'Language',

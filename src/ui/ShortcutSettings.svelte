@@ -5,7 +5,6 @@
   import { voice } from '../lib/audio/voice.svelte.ts';
   import { desktop } from '../lib/native.ts';
   import { t } from '../lib/i18n.svelte.ts';
-  import { ui } from '../lib/ui.svelte.ts';
 
   let capturing = $state<ShortcutId | null>(null);
   let refused = $state('');
@@ -71,7 +70,6 @@
   {#if refused}<p class="error">{refused}</p>{/if}
   {#if clashes.length}<p class="error">{t('shortcuts.clash')}</p>{/if}
   <p class="help">{t('shortcuts.ptt', { key: format(voice.settings.pttKey) })}</p>
-  <div class="row"><button class="btn" onclick={() => (ui.shortcutHelp = true)}>{t('shortcuts.show')}</button></div>
 </div>
 
 <style>
@@ -83,5 +81,4 @@
   .key.clash { border-color: var(--danger); }
   .help { margin: 6px 0 0; font-size: 13px; color: var(--text-dim); }
   .error { margin: 6px 0 0; font-size: 13px; color: var(--danger); }
-  .row { margin-top: 12px; }
 </style>
