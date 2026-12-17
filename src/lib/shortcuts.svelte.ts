@@ -1,4 +1,4 @@
-import { findAction, resolve, type ShortcutId } from '../core/shortcuts.ts';
+import { DESKTOP_ALIASES, findAction, format, resolve, type ShortcutId } from '../core/shortcuts.ts';
 import { session, sessions } from './session.svelte.ts';
 import { store } from './settings.svelte.ts';
 import { menu } from './menu.svelte.ts';
@@ -8,6 +8,10 @@ import { desktop } from './native.ts';
 
 // What the shortcuts are now: saved overrides on the defaults
 export const shortcutMap = () => resolve(store.settings.shortcuts);
+
+// The extra keys of the desktop app for an action, as shown; none in the browser or when unbound
+export const aliasesFor = (id: ShortcutId): string =>
+  desktop && shortcutMap()[id] ? (DESKTOP_ALIASES[id] ?? []).map(format).join(', ') : '';
 
 // Literal keys, so the catalog test sees them used
 export const shortcutLabel = (id: ShortcutId): string => ({

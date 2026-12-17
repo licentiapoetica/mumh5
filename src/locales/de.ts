@@ -63,6 +63,7 @@ export const de: Partial<Record<Key, string>> = {
   'shortcuts.prevChatTab': 'Vorheriger Chat-Tab',
   'shortcuts.nextChatTab': 'Nächster Chat-Tab',
   'shortcuts.desktopTabs': 'In dieser App wechseln auch Strg+Tab, Strg+Umschalt+Tab und Strg+Bild auf/ab den Chat-Tab. Wer das Kürzel entfernt, schaltet sie ebenfalls ab.',
+  'shortcuts.also': 'Auch {keys}',
   'shortcuts.press': 'Tasten drücken...',
   'shortcuts.unbound': 'Nicht belegt',
   'shortcuts.default': 'Standard',

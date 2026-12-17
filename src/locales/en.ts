@@ -58,6 +58,7 @@ export const en = {
   'shortcuts.prevChatTab': 'Previous chat tab',
   'shortcuts.nextChatTab': 'Next chat tab',
   'shortcuts.desktopTabs': 'In this app Ctrl+Tab, Ctrl+Shift+Tab and Ctrl+PageUp or PageDown also change the chat tab. Removing the shortcut turns them off too.',
+  'shortcuts.also': 'Also {keys}',
   'shortcuts.press': 'Press keys...',
   'shortcuts.unbound': 'Not set',
   'shortcuts.default': 'Default',
