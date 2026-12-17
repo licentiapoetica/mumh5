@@ -761,6 +761,26 @@ try {
   await dmRow.locator('.dm').click();
   await page.locator('.msg', { hasText: 'psst' }).waitFor();
   console.log('ok: direct message shown in its own view');
+
+  // Scrolled up in one chat, another one opens at its bottom (the list is reused between chats)
+  const tall = Array.from({ length: 60 }, (_, i) => `scroll line ${i}`).join('<br/>');
+  bob.sendText({ users: [alice.session] }, tall);
+  bob.sendText({ channels: [0] }, tall);
+  const chatList = page.locator('.chat .list');
+  const fromBottom = () => chatList.evaluate(el => el.scrollHeight - el.scrollTop - el.clientHeight);
+  await page.locator('.msg', { hasText: 'scroll line 59' }).waitFor();
+  await chatList.evaluate(el => { el.scrollTop = 0; });
+  await page.locator('.channel .name', { hasText: 'Root' }).first().click();
+  await page.locator('.chat h1', { hasText: 'Root' }).waitFor();
+  await page.locator('.msg', { hasText: 'scroll line 59' }).last().waitFor();
+  assert.ok(await chatList.evaluate(el => el.scrollHeight > el.clientHeight * 2), 'the channel chat can scroll');
+  await page.waitForFunction(() => { const el = document.querySelector('.chat .list')!; return el.scrollHeight - el.scrollTop - el.clientHeight < 4; });
+  await chatList.evaluate(el => { el.scrollTop = 0; });
+  await dmRow.locator('.dm').click();
+  await page.locator('.msg', { hasText: 'psst' }).waitFor();
+  await page.waitForFunction(() => { const el = document.querySelector('.chat .list')!; return el.scrollHeight - el.scrollTop - el.clientHeight < 4; });
+  assert.ok(await fromBottom() < 4, 'a chat opens at its bottom after scrolling up in another');
+  console.log('ok: a chat opened after scrolling up in another starts at the bottom');
   const soundLog = () => page.evaluate(() => [...((window as any).__mumh5Sounds ?? [])] as string[]);
   const played = await soundLog();
   for (const ev of ['connected', 'message', 'privateMessage']) assert.ok(played.includes(ev), `sound for ${ev}: ${played}`);
