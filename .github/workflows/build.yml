@@ -131,7 +131,8 @@ jobs:
       - run: npm run build
       # The updater reads its feed (the snapshot release of this repository) from the packaged app
       - name: Package desktop app
-        run: npx --no-install electron-builder --${{ matrix.platform }} --${{ matrix.arch }} --publish never -c.publish.url=${{ github.server_url }}/${{ github.repository }}/releases/download/snapshot
+        shell: bash # PowerShell splits -c.publish.url at the dot
+        run: npx --no-install electron-builder --${{ matrix.platform }} --${{ matrix.arch }} --publish never "-c.publish.url=${{ github.server_url }}/${{ github.repository }}/releases/download/snapshot"
       - name: Verify AppImage uses a static runtime
         if: matrix.platform == 'linux'
         shell: bash
