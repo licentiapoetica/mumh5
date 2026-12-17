@@ -100,12 +100,17 @@ DOMPurify.addHook('afterSanitizeAttributes', node => {
   }
 });
 
+// DOMPurify 3.5 types the result as nullable (no DOM); treat that as an empty message.
+function sanitizeToFragment(html: string): DocumentFragment {
+  return DOMPurify.sanitize(html, purifyConfig) ?? document.createDocumentFragment();
+}
+
 // Sanitize an incoming Mumble HTML message and pull out announced files and media links.
 // Direct links to pictures, videos and sounds become media embeds whatever the host; the message
 // view loads those from trusted hosts at once and asks first for the rest (MediaLink.svelte).
 export function renderIncoming(raw: string, trustedHosts: string[], inlineImages = false): { html: string; embeds: Embed[] } {
   const { html, files } = takeFiles(raw);
-  const frag = DOMPurify.sanitize(html, purifyConfig);
+  const frag = sanitizeToFragment(html);
   const embeds: Embed[] = files.map(f => ({ kind: 'file', url: `file:${f.meta.i}`, name: f.meta.n, file: f.meta, poster: f.poster }));
   let trustedMedia = false;
   for (const a of frag.querySelectorAll('a[href]')) {
@@ -232,7 +237,7 @@ function linkifyNodes(root: Node): void {
 
 // Sanitized, well-formed XHTML that Murmur's XML check accepts and Mumble clients render
 export function toMumbleHtml(html: string, opts: { linkify?: boolean } = {}): string {
-  const frag = DOMPurify.sanitize(html, purifyConfig);
+  const frag = sanitizeToFragment(html);
   if (opts.linkify) linkifyNodes(frag);
   return [...frag.childNodes].map(serialize).join('')
     .replace(/(<p><br\/><\/p>)+$/, '')
