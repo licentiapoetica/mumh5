@@ -1,6 +1,6 @@
 <script lang="ts">
   import { SHORTCUT_IDS, DEFAULT_SHORTCUTS, bindingFrom, conflicts, format, usable, type ShortcutId } from '../core/shortcuts.ts';
-  import { aliasesFor, shortcutLabel, shortcutMap, shortcuts } from '../lib/shortcuts.svelte.ts';
+  import { shortcutLabel, shortcutMap, shortcuts } from '../lib/shortcuts.svelte.ts';
   import { store } from '../lib/settings.svelte.ts';
   import { voice } from '../lib/audio/voice.svelte.ts';
   import { desktop } from '../lib/native.ts';
@@ -57,9 +57,7 @@
   <div class="list">
     {#each SHORTCUT_IDS as id (id)}
       <div class="item">
-        <span class="name">{shortcutLabel(id)}
-          {#if aliasesFor(id)}<span class="also">{t('shortcuts.also', { keys: aliasesFor(id) })}</span>{/if}
-        </span>
+        <span class="name">{shortcutLabel(id)}</span>
         <button class="btn key" class:capturing={capturing === id} class:clash={clashes.includes(id)}
           onclick={() => (capturing === id ? stop() : start(id))}
           title={t('shortcuts.changeHelp')}>
@@ -80,7 +78,6 @@
   .list { display: flex; flex-direction: column; gap: 8px; margin: 12px 0; }
   .item { display: flex; align-items: center; gap: 12px; }
   .name { flex: 1; min-width: 0; }
-  .also { display: block; font-size: 12px; color: var(--text-dim); }
   .key { min-width: 150px; }
   .key.capturing { border-color: var(--accent); color: var(--accent-hover); }
   .key.clash { border-color: var(--danger); }
