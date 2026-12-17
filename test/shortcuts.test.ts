@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { bindingFrom, matches, format, conflicts, usable, resolve, findAction, DEFAULT_SHORTCUTS, SHORTCUT_IDS } from '../src/core/shortcuts.ts';
+import { bindingFrom, matches, format, conflicts, usable, resolve, findAction, DEFAULT_SHORTCUTS, SHORTCUT_IDS, defaultsFor } from '../src/core/shortcuts.ts';
 
 const key = (code: string, mods: Partial<Record<'ctrlKey' | 'altKey' | 'shiftKey' | 'metaKey', boolean>> = {}) =>
   ({ code, ctrlKey: false, altKey: false, shiftKey: false, metaKey: false, ...mods });
@@ -19,12 +19,14 @@ test('matches and findAction', () => {
   assert.equal(findAction(resolve({ toggleMute: '' }), key('KeyM', { ctrlKey: true, shiftKey: true })), null);
 });
 
-test('desktop aliases only with the flag and a bound action', () => {
+test('desktop has its own tab keys, still rebindable', () => {
   const tab = key('Tab', { ctrlKey: true });
   assert.equal(findAction(resolve(undefined), tab), null);
-  assert.equal(findAction(resolve(undefined), tab, true), 'nextChatTab');
-  assert.equal(findAction(resolve({ nextChatTab: '' }), tab, true), null);
-  assert.equal(findAction(resolve(undefined), key('Tab', { ctrlKey: true, shiftKey: true }), true), 'prevChatTab');
+  assert.equal(findAction(resolve(undefined, true), tab), 'nextChatTab');
+  assert.equal(findAction(resolve(undefined, true), key('Tab', { ctrlKey: true, shiftKey: true })), 'prevChatTab');
+  assert.equal(findAction(resolve({ nextChatTab: '' }, true), tab), null);
+  assert.equal(findAction(resolve({ nextChatTab: 'Ctrl+KeyJ' }, true), tab), null);
+  assert.deepEqual(conflicts(defaultsFor(true)), []);
 });
 
 test('format', () => {

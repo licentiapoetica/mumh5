@@ -57,7 +57,6 @@ export const en = {
   'shortcuts.showShortcuts': 'Show this list',
   'shortcuts.prevChatTab': 'Previous chat tab',
   'shortcuts.nextChatTab': 'Next chat tab',
-  'shortcuts.desktopTabs': 'In this app Ctrl+Tab, Ctrl+Shift+Tab and Ctrl+PageUp or PageDown change the chat tab too.',
   'shortcuts.press': 'Press keys...',
   'shortcuts.unbound': 'Not set',
   'shortcuts.default': 'Default',

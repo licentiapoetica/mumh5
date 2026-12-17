@@ -1,4 +1,4 @@
-import { findAction, resolve, type ShortcutId } from '../core/shortcuts.ts';
+import { defaultsFor, findAction, resolve, type ShortcutId } from '../core/shortcuts.ts';
 import { session, sessions } from './session.svelte.ts';
 import { store } from './settings.svelte.ts';
 import { menu } from './menu.svelte.ts';
@@ -7,7 +7,9 @@ import { t } from './i18n.svelte.ts';
 import { desktop } from './native.ts';
 
 // What the shortcuts are now: saved overrides on the defaults
-export const shortcutMap = () => resolve(store.settings.shortcuts);
+export const shortcutMap = () => resolve(store.settings.shortcuts, !!desktop);
+// What each shortcut is without a saved change; the desktop app has its own for the chat tabs
+export const shortcutDefaults = () => defaultsFor(!!desktop);
 
 // Literal keys, so the catalog test sees them used
 export const shortcutLabel = (id: ShortcutId): string => ({
@@ -51,7 +53,7 @@ function moveTab(step: number) {
 export function startShortcuts(): () => void {
   const onkeydown = (e: KeyboardEvent) => {
     if (e.repeat || e.defaultPrevented || shortcuts.capturing || menu.open || ui.prompt) return;
-    const id = findAction(shortcutMap(), e, !!desktop);
+    const id = findAction(shortcutMap(), e);
     if (!id) return;
     e.preventDefault();
     actions[id]();

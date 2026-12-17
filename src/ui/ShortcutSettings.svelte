@@ -1,9 +1,8 @@
 <script lang="ts">
-  import { SHORTCUT_IDS, DEFAULT_SHORTCUTS, bindingFrom, conflicts, format, usable, type ShortcutId } from '../core/shortcuts.ts';
-  import { shortcutLabel, shortcutMap, shortcuts } from '../lib/shortcuts.svelte.ts';
+  import { SHORTCUT_IDS, bindingFrom, conflicts, format, usable, type ShortcutId } from '../core/shortcuts.ts';
+  import { shortcutDefaults, shortcutLabel, shortcutMap, shortcuts } from '../lib/shortcuts.svelte.ts';
   import { store } from '../lib/settings.svelte.ts';
   import { voice } from '../lib/audio/voice.svelte.ts';
-  import { desktop } from '../lib/native.ts';
   import { t } from '../lib/i18n.svelte.ts';
 
   let capturing = $state<ShortcutId | null>(null);
@@ -14,7 +13,7 @@
 
   function set(id: ShortcutId, binding: string) {
     // Saved only when different from the default, so a changed default reaches everyone else
-    if (binding === DEFAULT_SHORTCUTS[id]) delete store.settings.shortcuts[id];
+    if (binding === shortcutDefaults()[id]) delete store.settings.shortcuts[id];
     else store.settings.shortcuts[id] = binding;
     store.saveSettings();
   }
@@ -62,11 +61,10 @@
           title={t('shortcuts.changeHelp')}>
           {capturing === id ? t('shortcuts.press') : map[id] ? format(map[id]) : t('shortcuts.unbound')}
         </button>
-        <button class="btn" disabled={map[id] === DEFAULT_SHORTCUTS[id]} onclick={() => set(id, DEFAULT_SHORTCUTS[id])}>{t('shortcuts.default')}</button>
+        <button class="btn" disabled={map[id] === shortcutDefaults()[id]} onclick={() => set(id, shortcutDefaults()[id])}>{t('shortcuts.default')}</button>
       </div>
     {/each}
   </div>
-  {#if desktop}<p class="help">{t('shortcuts.desktopTabs')}</p>{/if}
   {#if refused}<p class="error">{refused}</p>{/if}
   {#if clashes.length}<p class="error">{t('shortcuts.clash')}</p>{/if}
   <p class="help">{t('shortcuts.ptt', { key: format(voice.settings.pttKey) })}</p>

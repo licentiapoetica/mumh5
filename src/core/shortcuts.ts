@@ -15,11 +15,14 @@ export const DEFAULT_SHORTCUTS: Record<ShortcutId, string> = {
   nextChatTab: 'Ctrl+Alt+PageDown'
 };
 
-// Also work in the desktop app, where no browser keeps these; not rebindable, and gone when the action is unbound
-export const DESKTOP_ALIASES: Partial<Record<ShortcutId, string[]>> = {
-  prevChatTab: ['Ctrl+Shift+Tab', 'Ctrl+PageUp'],
-  nextChatTab: ['Ctrl+Tab', 'Ctrl+PageDown']
+// The desktop app has no browser around it, so tabs get the keys people expect from one
+export const DESKTOP_DEFAULTS: Partial<Record<ShortcutId, string>> = {
+  prevChatTab: 'Ctrl+Shift+Tab',
+  nextChatTab: 'Ctrl+Tab'
 };
+
+export const defaultsFor = (desktop: boolean): Record<ShortcutId, string> =>
+  desktop ? { ...DEFAULT_SHORTCUTS, ...DESKTOP_DEFAULTS } : DEFAULT_SHORTCUTS;
 
 type KeyLike = Pick<KeyboardEvent, 'code' | 'ctrlKey' | 'altKey' | 'shiftKey' | 'metaKey'>;
 
@@ -68,12 +71,12 @@ export function conflicts(map: Record<string, string>): ShortcutId[][] {
 }
 
 /** Saved overrides on top of the defaults; an empty string means unbound. */
-export function resolve(saved: Partial<Record<ShortcutId, string>> | undefined): Record<ShortcutId, string> {
-  return { ...DEFAULT_SHORTCUTS, ...(saved ?? {}) };
+export function resolve(saved: Partial<Record<ShortcutId, string>> | undefined, desktop = false): Record<ShortcutId, string> {
+  return { ...defaultsFor(desktop), ...(saved ?? {}) };
 }
 
-export function findAction(map: Record<ShortcutId, string>, e: KeyLike, aliases = false): ShortcutId | null {
+export function findAction(map: Record<ShortcutId, string>, e: KeyLike): ShortcutId | null {
   const b = bindingFrom(e);
   if (!b) return null;
-  return SHORTCUT_IDS.find(id => map[id] === b || (aliases && !!map[id] && !!DESKTOP_ALIASES[id]?.includes(b))) ?? null;
+  return SHORTCUT_IDS.find(id => map[id] === b) ?? null;
 }
