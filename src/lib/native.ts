@@ -41,7 +41,7 @@ interface NativeApi extends PlatformApi {
     write(key: string, bytes: Uint8Array): Promise<void>;
     remove(key: string): Promise<void>;
   };
-  // Installing a newer build in place (AppImage and the Windows installer); see electron/updater.ts
+  // Installing a newer build in place (AppImage, Windows installer, user .tar.gz install); see electron/updater.ts
   updater: {
     supported(): Promise<boolean>;
     state(): Promise<InstallState>;

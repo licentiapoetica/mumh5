@@ -45,7 +45,7 @@ export async function checkDeployed(url: string, build: string, fetchFn: Fetch, 
   return { newer: served !== build, changes: 0, url: '', build: served };
 }
 
-// Installing a build from inside the app (desktop, AppImage and the Windows installer only; the
+// Installing a build from inside the app (desktop, AppImage, the Windows installer and a user's .tar.gz install; the
 // updater in electron/updater.ts). The renderer only shows this state and asks for the next step.
 export interface InstallState {
   phase: 'idle' | 'downloading' | 'ready' | 'error';
