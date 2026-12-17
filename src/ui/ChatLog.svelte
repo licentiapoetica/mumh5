@@ -16,9 +16,11 @@
   let pinned = true; // stick to the bottom unless the user scrolled up
   let dragging = $state(0);
 
+  // This component is reused when the view changes, so a new chat starts at the bottom
+  let shownKey: string | undefined;
   $effect(() => {
     void entries.length;
-    void key;
+    if (key !== shownKey) { if (shownKey !== undefined) pinned = true; shownKey = key; }
     if (pinned) tick().then(() => list && (list.scrollTop = list.scrollHeight));
   });
 
