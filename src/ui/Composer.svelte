@@ -292,7 +292,7 @@
         {#each suggest.matches as m, i (m.code)}
           <button id="{listId}-{i}" class="emoji-option" class:on={i === suggestIndex} role="option" aria-selected={i === suggestIndex} tabindex="-1"
             onmousedown={e => e.preventDefault()} onmousemove={() => (suggestIndex = i)} onclick={() => pickSuggestion(i)}>
-            <span class="char">{m.char}</span><span class="code">:{m.code}:</span>
+            <span class="glyph">{m.char}</span><span class="shortcode">:{m.code}:</span>
           </button>
         {/each}
       </div>
@@ -342,8 +342,8 @@
   .emoji-suggest h3 { margin: 4px 6px 6px; font-size: 11px; font-weight: 650; text-transform: uppercase; letter-spacing: 0.07em; color: var(--text-faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .emoji-option { display: flex; align-items: center; gap: 10px; height: 34px; padding: 0 8px; text-align: left; color: var(--text-dim); }
   .emoji-option.on { background: var(--bg-active); color: var(--text); }
-  .emoji-option .char { width: 24px; text-align: center; font-size: 20px; line-height: 1; font-family: 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', sans-serif; }
-  .emoji-option .code { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
+  .emoji-option .glyph { width: 24px; text-align: center; font-size: 20px; line-height: 1; font-family: 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', sans-serif; }
+  .emoji-option .shortcode { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
   .fmt { font-weight: 700; font-size: 13px; }
   .fmt.on, .emoji-on { color: var(--accent-hover); }
   .send:not(:disabled) { color: var(--accent-hover); }
