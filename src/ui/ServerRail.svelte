@@ -101,10 +101,12 @@
   }
   .tile.dragged { opacity: 0.4; }
   .icon { width: 100%; height: 100%; object-fit: cover; display: block; pointer-events: none; }
-  .tile.connecting::after {
+  /* Connection state: grey square while connecting, green once connected */
+  .tile.live::after, .tile.connecting::after {
     content: ''; position: absolute; right: -2px; bottom: -2px; width: 9px; height: 9px;
-    background: var(--text-faint); border: 2px solid var(--bg-0);
+    background: var(--speaking); border: 2px solid var(--bg-0);
   }
+  .tile.connecting::after { background: var(--text-faint); }
   .unread {
     position: absolute; right: -5px; top: -5px; min-width: 18px; padding: 0 3px; line-height: 14px; text-align: center;
     font-size: 10px; font-weight: 700; letter-spacing: 0; background: var(--danger); color: #fff; border: 2px solid var(--bg-0);
