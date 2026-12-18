@@ -2596,10 +2596,17 @@ try {
     await page.setViewportSize({ width: 390, height: 800 });
     await page.locator('.chat-tab [role="tab"]', { hasText: 'notes' }).waitFor();
     assert.equal(await page.locator('.chat-tab [role="tab"]').first().locator('.name').textContent(), voiceChannel, 'first tab stays on the voice channel');
+    // The wheel over the bar steps through the tabs and stops at the ends
+    await page.locator('.chat-tabs').hover();
+    await page.mouse.wheel(0, -100);
+    await page.locator('.chat h1', { hasText: voiceChannel! }).waitFor();
+    await page.mouse.wheel(0, -100);
+    await page.mouse.wheel(0, 100);
+    await page.locator('.chat h1', { hasText: 'notes' }).waitFor();
     await page.locator('.chat-tab', { hasText: 'notes' }).locator('.close').click();
     assert.equal(await page.locator('.chat-tab', { hasText: 'notes' }).count(), 0);
     await page.setViewportSize({ width: 1280, height: 800 });
-    console.log('ok: text channel as a closable tab next to the voice channel tab');
+    console.log('ok: text channel as a closable tab next to the voice channel tab, wheel steps through tabs');
     // Closing the tab left the text channel; open it again for the file
     await notesRow.locator('.name').click();
     await page.locator('.chat h1', { hasText: 'notes' }).waitFor();

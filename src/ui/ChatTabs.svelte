@@ -105,6 +105,28 @@ const openText = $state<Record<string, number[]>>({});
     strip?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   });
 
+  // The wheel steps through the tabs, one per notch (50 to 120 px by platform), a touchpad once per
+  // 50 px. No wrap at the ends, so a flick does not spin around. Shift keeps native sideways scrolling.
+  $effect(() => {
+    const el = strip;
+    if (!el) return;
+    let travel = 0, last = 0;
+    const onwheel = (e: WheelEvent) => {
+      if (e.ctrlKey || e.shiftKey || Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
+      e.preventDefault();
+      if (e.timeStamp - last > 300 || Math.sign(travel) !== Math.sign(e.deltaY)) travel = 0;
+      last = e.timeStamp;
+      travel += e.deltaMode === WheelEvent.DOM_DELTA_PIXEL ? e.deltaY : Math.sign(e.deltaY) * 50;
+      if (Math.abs(travel) < 50) return;
+      const step = Math.sign(travel);
+      travel = 0;
+      const tabs = [...el.querySelectorAll<HTMLElement>('[role="tab"]')];
+      tabs[tabs.findIndex(tab => tab.getAttribute('aria-selected') === 'true') + step]?.click();
+    };
+    el.addEventListener('wheel', onwheel, { passive: false });
+    return () => el.removeEventListener('wheel', onwheel);
+  });
+
   const dmMenu = (e: MouseEvent, key: `dm:${number}`) => menu.show(e, [
     { label: t('chat.closeDm'), action: () => session.closeDm(key) },
     { label: t('chat.deleteHistory'), action: () => session.deleteDm(key) }
