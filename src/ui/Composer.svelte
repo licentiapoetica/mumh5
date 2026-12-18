@@ -97,6 +97,10 @@
   type Suggest = { node: Text; start: number; query: string; matches: { char: string; code: string }[] };
   let suggest = $state.raw<Suggest | null>(null);
   let suggestIndex = $state(0);
+  let frame: HTMLDivElement;
+  let options = $state<HTMLDivElement>();
+  // Height the list may take above the field
+  let suggestRoom = $state(0);
   // Where Escape closed the list, so it stays closed while that shortcode is typed on
   let dismissed: { node: Text; start: number } | null = null;
 
@@ -132,7 +136,27 @@
     const matches = matchShortcodes(emojiData, query).map(m => ({ char: toned(m.emoji), code: m.code }));
     if (suggest?.query !== query) suggestIndex = 0;
     suggest = matches.length ? { node: at.node, start, query, matches } : null;
+    if (suggest) suggestRoom = roomAbove();
   }
+
+  // Up to the window's top (a phone's keyboard can push that down) or the nearest ancestor
+  // that clips, so a short window or the narrow channel chat scrolls the list instead of cutting it off
+  function roomAbove(): number {
+    let top = window.visualViewport?.offsetTop ?? 0;
+    for (let el = frame.parentElement; el; el = el.parentElement) {
+      const style = getComputedStyle(el);
+      if (style.overflowX !== 'visible' || style.overflowY !== 'visible') top = Math.max(top, el.getBoundingClientRect().top);
+    }
+    return frame.getBoundingClientRect().top - top - 6 - 8;
+  }
+
+  // Keep the chosen one in view without scrolling the chat behind
+  $effect(() => {
+    const row = options?.children[suggestIndex] as HTMLElement | undefined;
+    if (!options || !row) return;
+    if (row.offsetTop < options.scrollTop) options.scrollTop = row.offsetTop;
+    else if (row.offsetTop + row.offsetHeight > options.scrollTop + options.clientHeight) options.scrollTop = row.offsetTop + row.offsetHeight - options.clientHeight;
+  });
 
   // Through execCommand, so Ctrl+Z gives the typed text back
   function replaceBeforeCaret(node: Text, start: number, end: number, text: string) {
@@ -282,19 +306,21 @@
       {/each}
     </ul>
   {/if}
-  <div class="frame">
+  <div class="frame" bind:this={frame}>
     {#if formatting}
       <FormatToolbar {exec} onlink={link} onimage={() => imagePicker.click()} />
     {/if}
     {#if suggest && !disabled}
-      <div class="emoji-suggest" id={listId} role="listbox" aria-label={t('emoji.matching', { query: `:${suggest.query}` })}>
+      <div class="emoji-suggest" style:max-height="{Math.max(suggestRoom, 80)}px">
         <h3>{t('emoji.matching', { query: `:${suggest.query}` })}</h3>
-        {#each suggest.matches as m, i (m.code)}
-          <button id="{listId}-{i}" class="emoji-option" class:on={i === suggestIndex} role="option" aria-selected={i === suggestIndex} tabindex="-1"
-            onmousedown={e => e.preventDefault()} onmousemove={() => (suggestIndex = i)} onclick={() => pickSuggestion(i)}>
-            <span class="glyph">{m.char}</span><span class="shortcode">:{m.code}:</span>
-          </button>
-        {/each}
+        <div class="emoji-options" id={listId} role="listbox" aria-label={t('emoji.matching', { query: `:${suggest.query}` })} bind:this={options}>
+          {#each suggest.matches as m, i (m.code)}
+            <button id="{listId}-{i}" class="emoji-option" class:on={i === suggestIndex} role="option" aria-selected={i === suggestIndex} tabindex="-1"
+              onmousedown={e => e.preventDefault()} onmousemove={() => (suggestIndex = i)} onclick={() => pickSuggestion(i)}>
+              <span class="glyph">{m.char}</span><span class="shortcode">:{m.code}:</span>
+            </button>
+          {/each}
+        </div>
       </div>
     {/if}
     <div class="box">
@@ -317,6 +343,7 @@
   </div>
 </div>
 
+<svelte:window onresize={() => { if (suggest) suggestRoom = roomAbove(); }} />
 <svelte:document onselectionchange={() => { if (document.activeElement === input) updateSuggest(); }} />
 
 {#if snippet}<CodeDialog {target} onclose={() => { snippet = false; input.focus(); }} />{/if}
@@ -339,7 +366,9 @@
   .input[contenteditable='false'] { color: var(--text-faint); }
   /* Above the field, as wide as it */
   .emoji-suggest { position: absolute; z-index: 20; left: -1px; right: -1px; bottom: calc(100% + 6px); display: flex; flex-direction: column; padding: 4px; background: var(--bg-1); border: 1px solid var(--line-strong); }
-  .emoji-suggest h3 { margin: 4px 6px 6px; font-size: 11px; font-weight: 650; text-transform: uppercase; letter-spacing: 0.07em; color: var(--text-faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .emoji-options { position: relative; flex: 1 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; }
+  .emoji-option { flex: none; }
+  .emoji-suggest h3 { flex: none; margin: 4px 6px 6px; font-size: 11px; font-weight: 650; text-transform: uppercase; letter-spacing: 0.07em; color: var(--text-faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .emoji-option { display: flex; align-items: center; gap: 10px; height: 34px; padding: 0 8px; text-align: left; color: var(--text-dim); }
   .emoji-option.on { background: var(--bg-active); color: var(--text); }
   .emoji-option .glyph { width: 24px; text-align: center; font-size: 20px; line-height: 1; font-family: 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', sans-serif; }
