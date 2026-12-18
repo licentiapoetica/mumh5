@@ -543,6 +543,25 @@ try {
   await page.evaluate(() => localStorage.removeItem('mumh5.emojiTone'));
   console.log('ok: emoji picker with the full palette, search and skin tone');
 
+  // Shortcodes: ":thumbs" lists matches above the field, Enter takes one, ":fire:" turns into the emoji,
+  // a time keeps its colon and Escape leaves the typed text alone
+  const suggestList = page.locator('.chat .composer').getByRole('listbox');
+  await composer.fill('');
+  await composer.pressSequentially('nice :thumbs');
+  await suggestList.getByRole('option', { name: /:thumbsup:/ }).waitFor();
+  assert.equal(await suggestList.getByRole('option').first().getAttribute('aria-selected'), 'true');
+  await composer.press('Enter');
+  await suggestList.waitFor({ state: 'detached' });
+  await composer.pressSequentially('and :fire: at 12:30 :smi');
+  await suggestList.waitFor();
+  await composer.press('Escape');
+  await suggestList.waitFor({ state: 'detached' });
+  const wantCodes = 'nice \u{1F44D} and \u{1F525} at 12:30 :smi';
+  const gotCodes = new Promise<string>(res => bob.on('text', m => { if (m.html.includes(wantCodes)) res(m.html); }));
+  await composer.press('Enter');
+  await within(gotCodes, 'message with shortcodes');
+  console.log('ok: emoji shortcodes with suggestions');
+
   // Reactions: plugin data to the people in the channel, naming the message by its text, author and age
   const reactHtml = 'react to this, alice';
   const reactMsg = page.locator('.chat .msg', { hasText: reactHtml });

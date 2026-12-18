@@ -13,7 +13,7 @@
 input:not([type=checkbox], [type=radio], [type=range], [type=color], [type=file]), textarea, select,
 .composer .frame { border-radius: var(--r-fields) !important; }
 
-.row.channel, .row.user, .me .profile, .stage > header .title, .modal .list button, .modal .list li, .dm-row, .entry, .menu button, button[data-select-user], .home .server { border-radius: var(--r-rows) !important; }
+.row.channel, .row.user, .me .profile, .stage > header .title, .modal .list button, .modal .list li, .dm-row, .entry, .menu button, .emoji-option, button[data-select-user], .home .server { border-radius: var(--r-rows) !important; }
 /* Below this width the settings tabs are underlined, and an underline does not bend well */
 @media (min-width: 761px) {
   .layout > .tabs button { border-radius: var(--r-rows) !important; }
@@ -37,7 +37,7 @@ input:not([type=checkbox], [type=radio], [type=range], [type=color], [type=file]
 .chat-tab { border-radius: var(--r-tabs) var(--r-tabs) 0 0 !important; }
 
 .card[role=dialog] .box { border-radius: var(--r-popups) !important; }
-.menu, .pop, .emoji-pop, .reactors, .desc-pop, .card[role=dialog] { border-radius: var(--r-popups) !important; }
+.menu, .pop, .emoji-pop, .emoji-suggest, .reactors, .desc-pop, .card[role=dialog] { border-radius: var(--r-popups) !important; }
 /* Along the bottom of a phone screen only the top corners are free */
 .card.sheet[role=dialog] { border-radius: var(--r-popups) var(--r-popups) 0 0 !important; }
 

@@ -1,20 +1,9 @@
-<script lang="ts" module>
-  import { toGroups, type EmojiGroup, type RawEmojiGroup } from '../core/emoji.ts';
-
-  // A separate chunk, so the palette costs nothing until someone opens it
-  let loading: Promise<EmojiGroup[]> | null = null;
-  function loadEmoji(): Promise<EmojiGroup[]> {
-    loading ??= import('unicode-emoji-json/data-by-group.json').then(m => toGroups(m.default as RawEmojiGroup[]));
-    loading.catch(() => { loading = null; });
-    return loading;
-  }
-</script>
-
 <script lang="ts">
   import { onMount, tick } from 'svelte';
   import Icon from './Icon.svelte';
-  import { SKIN_TONES, searchEmoji, withTone, type Emoji } from '../core/emoji.ts';
+  import { SKIN_TONES, searchEmoji, withTone, type Emoji, type EmojiGroup } from '../core/emoji.ts';
   import { t } from '../lib/i18n.svelte.ts';
+  import { loadEmoji, savedTone, saveTone } from '../lib/emoji-data.ts';
 
   let { anchor, onpick, onclose }: {
     anchor: HTMLElement;
@@ -50,7 +39,7 @@
   let failed = $state(false);
   let query = $state('');
   let active = $state('smileys_emotion');
-  let toneIndex = $state(loadTone());
+  let toneIndex = $state(savedTone());
   let place = $state(placeAtAnchor());
   let lastWidth = window.innerWidth;
 
@@ -59,16 +48,9 @@
   const sections = $derived(query.trim() ? [{ name: '', slug: 'results', emojis: results }] : groups);
   const shown = (e: Emoji) => (e.tones ? withTone(e.emoji, tone.modifier) : e.emoji);
 
-  function loadTone(): number {
-    try {
-      const n = Number(localStorage.getItem('mumh5.emojiTone'));
-      return Number.isInteger(n) && n >= 0 && n < SKIN_TONES.length ? n : 0;
-    } catch { return 0; }
-  }
-
   function nextTone() {
     toneIndex = (toneIndex + 1) % SKIN_TONES.length;
-    try { localStorage.setItem('mumh5.emojiTone', String(toneIndex)); } catch { /* storage unavailable */ }
+    saveTone(toneIndex);
   }
 
   // Above the button, or below it where there is more room (a message near the top of the chat).
