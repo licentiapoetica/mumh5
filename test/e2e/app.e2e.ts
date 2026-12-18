@@ -2727,6 +2727,16 @@ try {
   await page.getByRole('button', { name: 'Save and connect' }).click();
   await page.locator('.rail .tile.live').nth(1).waitFor();
   assert.equal(await page.locator('.rail .tile.live').count(), 2, 'both servers connected');
+  const marker = (el: Element) => { const s = getComputedStyle(el, '::after'); return s.content !== 'none' ? s.backgroundColor : ''; };
+  const speaking = await page.evaluate(() => {
+    const probe = document.createElement('i');
+    probe.style.color = 'var(--speaking)';
+    document.body.append(probe);
+    const c = getComputedStyle(probe).color;
+    probe.remove();
+    return c;
+  });
+  assert.equal(await page.locator('.rail .tile.live').first().evaluate(marker), speaking, 'connected servers carry the green marker');
   await until2('background server shows deafened', () => !!userState('alice-b')?.selfDeaf);
   assert.equal(await page.locator('.rail .tile.voice').getAttribute('title').then(t => t?.startsWith('Test Server')), true);
   await page.getByText('Voice is on Test Server').waitFor();
