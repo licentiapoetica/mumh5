@@ -1521,6 +1521,7 @@ export const en = {
   'menu.redo': 'Redo',
   'menu.cut': 'Cut',
   'menu.paste': 'Paste',
+  'menu.pasteSend': 'Paste and send',
   'menu.selectAll': 'Select all',
   'menu.openLink': 'Open link',
   'menu.copyLink': 'Copy link address',
