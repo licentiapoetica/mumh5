@@ -52,7 +52,12 @@ export function startTextMenu(): void {
       add([
         { label: t('menu.cut'), disabled: !f.canCut, action: () => edit('cut') },
         { label: t('common.copy'), disabled: !f.canCopy, action: () => edit('copy') },
-        { label: t('menu.paste'), disabled: !f.canPaste, action: () => edit('paste') }
+        { label: t('menu.paste'), disabled: !f.canPaste, action: () => edit('paste') },
+        // Message boxes send what the paste leaves in them (Composer.svelte)
+        ...(field?.matches('[data-paste-send]') ? [{
+          label: t('menu.pasteSend'), disabled: !f.canPaste,
+          action: () => { field.dispatchEvent(new Event('mumh5:pastesend')); edit('paste'); }
+        }] : [])
       ]);
       add([{ label: t('menu.selectAll'), disabled: !f.canSelectAll, action: () => edit('selectAll') }]);
     } else {

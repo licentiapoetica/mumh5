@@ -1523,6 +1523,7 @@ export const de: Partial<Record<Key, string>> = {
   'menu.redo': 'Wiederholen',
   'menu.cut': 'Ausschneiden',
   'menu.paste': 'Einfügen',
+  'menu.pasteSend': 'Einfügen und senden',
   'menu.selectAll': 'Alles auswählen',
   'menu.openLink': 'Link öffnen',
   'menu.copyLink': 'Linkadresse kopieren',

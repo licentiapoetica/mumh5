@@ -495,6 +495,14 @@ try {
   await menuItem('Paste').click();
   assert.equal(await composerText(), 'https://example.com/x');
   await composer.fill('');
+  // Paste and send: what the paste leaves in the box goes out at once
+  await composer.fill('see ');
+  await composer.press('End');
+  const gotPasted = new Promise<string>(res => bob.on('text', m => { if (m.html.includes('example.com/x')) res(m.html); }));
+  await composer.click({ button: 'right' });
+  await menuItem('Paste and send').click();
+  assert.match(await within(gotPasted, 'pasted and sent message'), /^see .*https:\/\/example\.com\/x/);
+  assert.equal(await composerText(), '');
   await page.locator('.msg .html', { hasText: 'hi alice' }).click({ button: 'right' });
   await menuItem('Copy message text').waitFor();
   await page.keyboard.press('Escape');

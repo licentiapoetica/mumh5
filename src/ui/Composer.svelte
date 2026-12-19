@@ -222,13 +222,29 @@
     }
   }
 
+  // Paste and send (text menu): the menu asks for it, then pastes through the browser engine,
+  // whose paste event comes back here; a paste that never arrives must not send a later one
+  let sendPaste = 0;
+  $effect(() => {
+    const ask = () => { sendPaste = performance.now(); };
+    input.addEventListener('mumh5:pastesend', ask);
+    return () => input.removeEventListener('mumh5:pastesend', ask);
+  });
+
   function onpaste(e: ClipboardEvent) {
+    const send = performance.now() - sendPaste < 2000;
+    sendPaste = 0;
     const files = [...(e.clipboardData?.files ?? [])];
     e.preventDefault();
-    if (files.length) return session.sendFiles(files, target);
+    if (files.length) {
+      session.sendFiles(files, target);
+      if (send && !empty) submit();
+      return;
+    }
     const html = e.clipboardData?.getData('text/html');
     if (html && formatting) exec('insertHTML', toMumbleHtml(html));
     else exec('insertText', e.clipboardData?.getData('text/plain') ?? '');
+    if (send && !empty) submit();
   }
 
   // window.prompt does not exist in Electron; the app's dialog, then restore the selection
@@ -331,7 +347,7 @@
         onchange={() => { session.sendFiles([...(imagePicker.files ?? [])], target); imagePicker.value = ''; }} />
       <button class="icon-btn" title={t('composer.codeHint')} aria-label={t('composer.code')} {disabled} onclick={() => (snippet = true)}><Icon name="code" /></button>
       <div class="input" class:blank={empty} bind:this={input} contenteditable={!disabled}
-        role="textbox" aria-multiline="true" aria-label={t('composer.message')} tabindex="0" data-placeholder={placeholder}
+        role="textbox" aria-multiline="true" aria-label={t('composer.message')} tabindex="0" data-placeholder={placeholder} data-paste-send
         aria-autocomplete="list" aria-controls={suggest ? listId : undefined} aria-activedescendant={suggest ? `${listId}-${suggestIndex}` : undefined}
         {oninput} {onkeydown} {onpaste} onblur={() => (suggest = null)}></div>
       <button class="icon-btn" class:emoji-on={emojiOpen} title={t('composer.emojiHint')} aria-label={t('composer.emoji')} aria-haspopup="dialog" aria-expanded={emojiOpen}
