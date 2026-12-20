@@ -147,10 +147,6 @@
       {:else if voice.denoise === 'on'}{t('voice.dfOn')}
       {:else}{t('voice.dfIdle')}{/if}
     </p>
-    <label for="v-dflimit">{t('voice.maxCut', { limit: s.denoiseLimit >= 100 ? t('voice.noLimit') : `${s.denoiseLimit} dB` })}</label>
-    <input id="v-dflimit" type="range" min="10" max="100" step="5" value={s.denoiseLimit}
-      onchange={e => voice.update({ denoiseLimit: Number(e.currentTarget.value) })} />
-    <p class="help">{t('voice.maxCutHelp')}</p>
   {/if}
   <label class="check"><input type="checkbox" checked={s.echoCancellation} onchange={e => voice.update({ echoCancellation: e.currentTarget.checked })} /> {t('voice.echo')}</label>
   <label class="check"><input type="checkbox" checked={s.autoGainControl} onchange={e => voice.update({ autoGainControl: e.currentTarget.checked })} /> {t('voice.agc')}</label>
