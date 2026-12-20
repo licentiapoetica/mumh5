@@ -88,6 +88,13 @@ public class VoiceService extends Service {
             .build();
     }
 
+    // Swiped away from recents: the page and its voice are gone or about to be
+    @Override
+    public void onTaskRemoved(Intent rootIntent) {
+        stopSelf();
+        super.onTaskRemoved(rootIntent);
+    }
+
     @Override
     public void onDestroy() {
         if (instance == this) instance = null;
