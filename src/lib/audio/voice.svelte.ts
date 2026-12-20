@@ -28,7 +28,6 @@ export interface VoiceSettings {
   echoCancellation: boolean;
   noiseSuppression: boolean;
   noiseEngine: NoiseEngine;  // which filter noiseSuppression uses
-  denoiseLimit: number;      // dB the DeepFilterNet filter may cut at most; 100 is no limit
   autoGainControl: boolean;
   bitrate: number;           // Opus bits per second
   frameMs: 10 | 20 | 40 | 60;
@@ -62,7 +61,6 @@ const defaults: VoiceSettings = {
   noiseSuppression: true,
   // In the browser the strong filter is a large download, so it is a choice there
   noiseEngine: desktop ? 'deepfilter' : 'browser',
-  denoiseLimit: 100,
   autoGainControl: true,
   bitrate: 40000,
   frameMs: 20,
@@ -180,11 +178,6 @@ class VoiceEngine {
       if (this.denoise === 'failed' || this.denoise === 'overloaded') this.denoise = 'off';
       this.syncDenoise();
       this.applyMicNoise();
-    }
-    // The engine takes its limit when it is created, so a new value starts a new one
-    if ('denoiseLimit' in patch && this.denoiser) {
-      this.dropDenoiser();
-      this.syncDenoise();
     }
     if (['inputDevice', 'echoCancellation', 'autoGainControl'].some(k => k in patch)) this.syncInput(true);
     else if ('releaseMicMuted' in patch) this.syncInput();
@@ -444,7 +437,7 @@ class VoiceEngine {
       if (run !== this.denoiseRun) return;
       const node = new AudioWorkletNode(ctx, 'mumh5-denoise', {
         numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1],
-        channelCount: 1, channelCountMode: 'explicit', processorOptions: { module, model, limit: this.settings.denoiseLimit }
+        channelCount: 1, channelCountMode: 'explicit', processorOptions: { module, model }
       });
       node.port.onmessage = e => this.onDenoiser(node, run, e.data);
       node.onprocessorerror = () => this.onDenoiser(node, run, { failed: 'Processor error' });
