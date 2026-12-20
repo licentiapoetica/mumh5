@@ -2140,6 +2140,8 @@ export const de: Partial<Record<Key, string>> = {
   'identity.fileType': 'PKCS#12-Zertifikat',
   // android
   'android.leave': 'Verlassen',
+  'android.pokeChannel': 'Anstupser',
+  'android.saved': 'In Downloads gespeichert als {file}',
   // fix
   'sounds.teamSpeak': 'TeamSpeak-3-Ordner mit {file} werden ebenfalls unterstützt.',
   // english

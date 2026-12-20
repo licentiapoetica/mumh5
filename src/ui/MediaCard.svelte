@@ -2,6 +2,8 @@
   import type { Snippet } from 'svelte';
   import Icon from './Icon.svelte';
   import { t } from '../lib/i18n.svelte.ts';
+  import { androidCanSave, androidSave } from '../lib/android-shell.ts';
+  import { connLog } from '../lib/conn-log.svelte.ts';
 
   // fit: as wide as the picture inside, so an upright one has no empty space beside it
   // extra: shown under the heading (a file's transfer details); progressLabel: what the bar measures
@@ -13,6 +15,14 @@
   // Remote hosts decide whether a URL downloads; a normal link may just open the media.
   const remote = $derived(/^https?:/i.test(href ?? ''));
   const action = $derived(remote ? t('media.openNamed', { name }) : t('media.downloadNamed', { name }));
+
+  // The Android app's WebView ignores download links; the app saves the file itself
+  function save(e: MouseEvent) {
+    if (remote || !href || !androidCanSave()) return;
+    e.preventDefault();
+    fetch(href).then(r => r.blob()).then(b => androidSave(b, name, t('android.saved')))
+      .catch((err: unknown) => connLog.add(`saving ${name} failed: ${(err as Error)?.message ?? err}`));
+  }
 </script>
 
 <div class="media-card" class:file class:failed class:fit>
@@ -24,7 +34,7 @@
     </div>
     <div class="actions">
       {#if href}
-        <a class="save" href={href} download={remote ? undefined : name} target={remote ? '_blank' : undefined} rel="noopener noreferrer" title={action} aria-label={action}><Icon name={remote ? 'popout' : 'download'} size={18} /></a>
+        <a class="save" href={href} download={remote ? undefined : name} target={remote ? '_blank' : undefined} rel="noopener noreferrer" onclick={save} title={action} aria-label={action}><Icon name={remote ? 'popout' : 'download'} size={18} /></a>
       {/if}
       {@render actions?.()}
     </div>
