@@ -7,6 +7,8 @@ import {
   type OrbState, type ThemeColors, type ThemeIndicator
 } from './custom-themes.ts';
 import { t } from './i18n.svelte.ts';
+import { androidCanSave, androidSave } from './android-shell.ts';
+import { connLog } from './conn-log.svelte.ts';
 
 const KEY = 'mumh5.customThemes';
 // Changes to the built-in schemes, one per scheme; the scheme keeps its name and place
@@ -340,7 +342,12 @@ class ThemeStudio {
   exportFile(id: string, doc: Document) {
     const theme = this.list.find(t => t.id === id);
     if (!theme) return;
-    const url = URL.createObjectURL(new Blob([themeFile($state.snapshot(theme))], { type: 'application/json' }));
+    const blob = new Blob([themeFile($state.snapshot(theme))], { type: 'application/json' });
+    if (androidCanSave()) {
+      androidSave(blob, themeFileName(theme.name), t('android.saved')).catch((e: unknown) => connLog.add(`theme export failed: ${(e as Error)?.message ?? e}`));
+      return;
+    }
+    const url = URL.createObjectURL(blob);
     const a = doc.createElement('a');
     a.href = url;
     a.download = themeFileName(theme.name);

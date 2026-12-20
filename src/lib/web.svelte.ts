@@ -7,6 +7,7 @@ import type { IdentitySummary, PingResult, PlatformApi } from './native.ts';
 import { store } from './settings.svelte.ts';
 import { DEFAULT_AUDIO_PACK_LIMITS, parseAudioPackLimits } from '../core/audio-pack-limits.ts';
 import { t } from './i18n.svelte.ts';
+import { androidCanSave, androidSave } from './android-shell.ts';
 
 interface StoredIdentity {
   id: string;
@@ -109,7 +110,9 @@ export const webApi: PlatformApi = {
       if (!i) throw new Error(t('web.notFound'));
       const { p12 } = await call<{ p12: string }>('identity/export', { certPem: i.certPem, keyPem: i.keyPem, password, name: i.name });
       const file = `${i.name.replace(/[^\w.-]+/g, '_') || 'identity'}.p12`;
-      const url = URL.createObjectURL(new Blob([fromBase64(p12)], { type: 'application/x-pkcs12' }));
+      const blob = new Blob([fromBase64(p12)], { type: 'application/x-pkcs12' });
+      if (androidCanSave()) return t('web.downloads', { file: await androidSave(blob, file) });
+      const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
       a.download = file;

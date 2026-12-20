@@ -2138,6 +2138,8 @@ export const en = {
   'identity.fileType': 'PKCS#12 certificate',
   // android
   'android.leave': 'Leave',
+  'android.pokeChannel': 'Pokes',
+  'android.saved': 'Saved to Downloads as {file}',
   // fix
   'sounds.teamSpeak': 'TeamSpeak 3 folders with {file} are also supported.',
   // english
