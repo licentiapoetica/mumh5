@@ -41,20 +41,23 @@ test('removes steady noise, without gaps, and closes', () => {
   };
   const input: number[] = [], output: number[] = [];
   const state = p as unknown as { started: boolean };
-  let wasStarted = false, underruns = 0;
+  let wasStarted = false, underruns = 0, zeroRun = 0, longestZeroRun = 0;
   for (let q = 0; q < 1500; q++) {
     const i = Float32Array.from({ length: 128 }, sample), o = new Float32Array(128);
     assert.equal(p.process([[i]], [[o]]), true);
-    // Pure noise may rightly come out as digital silence, so gaps are read from the queue
     if (wasStarted && !state.started) underruns++;
     wasStarted = state.started;
     if (q > 400) {
       input.push(...i);
       output.push(...o);
+      for (const v of o) longestZeroRun = Math.max(longestZeroRun, zeroRun = v === 0 ? zeroRun + 1 : 0);
     }
   }
   assert.ok(wasStarted);
   assert.equal(underruns, 0, 'no gaps in the output');
+  // libDF's SNR gate replaces frames it takes for noise with exact silence, which also cuts quiet
+  // speech; the model's own gains never reach zero, so a silent 10 ms frame means the gate is back
+  assert.ok(longestZeroRun < 480, `no frame of exact silence (longest run ${longestZeroRun} samples)`);
   const reduction = 20 * Math.log10(rms(input) / (rms(output) + 1e-9));
   assert.ok(reduction > 15, `reduced by ${reduction.toFixed(1)} dB`);
 
