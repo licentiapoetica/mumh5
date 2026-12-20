@@ -17,3 +17,6 @@ release/
 /src-tauri/
 target/
 *.rs.bk
+
+# Claude Code session files and worktrees
+.claude/
