@@ -50,8 +50,6 @@
 
   const isDm = $derived(session.view.startsWith('dm:'));
   const isText = $derived(!isDm && session.isText(Number(session.view.slice(3))));
-  // Chat only: a voice channel you are not in
-  const chatOnly = $derived(!isDm && !isText && Number(session.view.slice(3)) !== session.self?.channelId);
   const title = $derived(session.status === 'connected' ? session.viewTitle() : 'mumh5');
   const topic = $derived.by(() => {
     if (isDm || session.status !== 'connected') return '';
@@ -66,7 +64,7 @@
   <header class:with-server={serverButton}>
     {#if serverButton}<ServerButton />{/if}
     {#if showMenu}<button class="icon-btn" onclick={onmenu} aria-label={t('chat.openChannels')}><Icon name="menu" /></button>{/if}
-    <Icon name={isDm || chatOnly ? 'message' : isText ? 'hash' : 'volume'} size={20} />
+    <Icon name={isDm ? 'message' : isText ? 'hash' : 'volume'} size={20} />
     <h1>{title}</h1>
     {#if topic}<span class="topic" title={topic}>{topic}</span>{/if}
     <span class="grow"></span>

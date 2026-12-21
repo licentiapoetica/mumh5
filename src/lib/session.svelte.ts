@@ -99,8 +99,9 @@ export class Session {
   panel = $state<Panel>({ kind: 'members' });
   logs = $state<Record<string, ChatEntry[]>>({});
   unread = $state<Record<string, number>>({});
-  // Channels (voice or text) opened as chat tabs besides the one you are in; kept across a reconnect
-  openChannels = $state<number[]>([]);
+  // Text channels opened as chat tabs; kept across a reconnect. A voice channel's chat is only the one you are in:
+  // Murmur delivers channel messages to the people in the channel, so there is nothing to read from outside.
+  openTexts = $state<number[]>([]);
   dmNames = $state<Record<string, string>>({});
   preparing = $state<FileJob[]>([]);
   certPrompt = $state<CertPrompt | null>(null);
@@ -469,7 +470,7 @@ export class Session {
     } else {
       this.logs = {};
       this.unread = {};
-      this.openChannels = [];
+      this.openTexts = [];
       this.expanded = {};
       this.panel = { kind: 'members' };
       this.disconnectInfo = null;
@@ -735,7 +736,7 @@ export class Session {
       textChannels.channelRemoved(this, id);
       // The chat on screen is gone: back to the channel we are in
       if (this.view === `ch:${id}`) this.view = `ch:${client.self?.channelId ?? 0}`;
-      this.openChannels = this.openChannels.filter(x => x !== id);
+      this.openTexts = this.openTexts.filter(x => x !== id);
       delete this.logs[`ch:${id}`];
       delete this.unread[`ch:${id}`];
       bump();
@@ -807,7 +808,6 @@ export class Session {
             // The chat follows our own channel moves only from the tab that is our channel (or when we asked to join from elsewhere); any other chat stays open
             if (this.view === `ch:${before}` || this.pendingJoin === user.channelId) this.selectView(`ch:${user.channelId}`, false);
             this.pendingJoin = null;
-            this.openChannels = this.openChannels.filter(x => x !== user.channelId);
             this.system(`ch:${user.channelId}`, t('system.youJoined', { channel: escapeHtml(this.channel(user.channelId)?.name || t('userBar.root')) }));
           } else if (user.channelId === self.channelId) {
             this.system(`ch:${self.channelId}`, t('system.joined', { name: escapeHtml(store.displayName(user)) }));
@@ -1368,7 +1368,7 @@ export class Session {
     this.view = key;
     if (key.startsWith('ch:')) {
       const id = Number(key.slice(3));
-      if (id !== this.self?.channelId && !this.openChannels.includes(id)) this.openChannels.push(id);
+      if (this.isText(id) && !this.openTexts.includes(id)) this.openTexts.push(id);
     }
     if (key.startsWith('dm:')) {
       if (!this.logs[key]) this.logs[key] = [];
@@ -1378,9 +1378,9 @@ export class Session {
     if (reveal) sessions.homeShown = false;
   }
 
-  // Closes the tab of a channel chat that is not the one you are in
-  closeChannelChat(id: number): void {
-    this.openChannels = this.openChannels.filter(x => x !== id);
+  // Closes the tab of a text channel
+  closeTextChat(id: number): void {
+    this.openTexts = this.openTexts.filter(x => x !== id);
     delete this.unread[`ch:${id}`];
     if (this.view === `ch:${id}`) this.view = `ch:${this.self?.channelId ?? 0}`;
   }

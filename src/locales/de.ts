@@ -1500,7 +1500,6 @@ export const de: Partial<Record<Key, string>> = {
   'chat.openChats': 'Offene Chats',
   'chat.textChannel': 'Textkanal: {name}',
   'chat.ownChannel': 'Der Kanal, in dem du bist: {name}',
-  'chat.notJoined': '{name}: nur Chat, du bist nicht in diesem Kanal',
   'chat.closeTab': 'Tab schließen',
   'chat.closeTabFor': 'Tab für {name} schließen',
   'chat.closeDmWith': 'Unterhaltung mit {name} schließen',

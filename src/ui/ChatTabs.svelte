@@ -67,11 +67,11 @@
     };
   });
 
-  // The first tab is the channel you are in. Other channels you opened (voice or text) follow it;
-  // channels that were removed lose their tab, and closing one only hides it.
+  // The first tab is the channel you are in. Text channels you opened follow it; channels that
+  // were removed or stopped being text channels lose their tab, and closing one only hides it.
   const channelKey = $derived(`ch:${session.self?.channelId ?? 0}` as `ch:${number}`);
-  const opened = $derived(session.openChannels.filter(id => session.channel(id) && id !== session.self?.channelId)
-    .map(id => ({ key: `ch:${id}` as `ch:${number}`, id, text: session.isText(id), name: session.viewTitle(`ch:${id}`) })));
+  const opened = $derived(session.openTexts.filter(id => session.channel(id) && session.isText(id))
+    .map(id => ({ key: `ch:${id}` as `ch:${number}`, id, name: session.viewTitle(`ch:${id}`) })));
   const dms = $derived(Object.keys(session.logs).filter(k => k.startsWith('dm:'))
     .map(k => ({ key: k as `dm:${number}`, user: session.user(Number(k.slice(3))), name: session.viewTitle(k) })));
 
@@ -108,14 +108,13 @@
   ]);
 </script>
 
-<!-- Order: your channel's chat, other channels you opened (voice or text), private chats. Stacked layout always shows it. -->
+<!-- Order: your channel's chat, text channels you opened, private chats. Stacked layout always shows it. -->
 {#if session.status === 'connected' && (always || dms.length || opened.length)}
   <div class="tabs-wrap" class:clear={mode === 'chat'} class:own={mode === 'tree'} class:seam data-background bind:this={bar}>
   {#if mode === 'tree'}<Background area="tree" reach={seam ? undefined : listH || undefined} />{/if}
   <div class="chat-tabs" role="tablist" aria-label={t('chat.openChats')} bind:this={strip}>
     <div class="chat-tab" class:active={session.view === channelKey}>
       <button role="tab" aria-selected={session.view === channelKey} title={t('chat.ownChannel', { name: session.viewTitle(channelKey) })} onclick={() => session.selectView(channelKey)}>
-        <!-- The speaker marks the channel you are in; other voice channels are chat only -->
         <span class="live"><Icon name="volume" size={16} /></span>
         <span class="name">{session.viewTitle(channelKey)}</span>
         {#if session.unread[channelKey]}<span class="badge">{session.unread[channelKey]}</span>{/if}
@@ -123,13 +122,13 @@
     </div>
     {#each opened as tab (tab.key)}
       <div class="chat-tab" class:active={session.view === tab.key} role="presentation"
-        onauxclick={e => { if (e.button === 1) session.closeChannelChat(tab.id); }}>
-        <button role="tab" aria-selected={session.view === tab.key} title={tab.text ? t('chat.textChannel', { name: tab.name }) : t('chat.notJoined', { name: tab.name })} onclick={() => session.selectView(tab.key)}>
-          <Icon name={tab.text ? 'hash' : 'message'} size={16} />
+        onauxclick={e => { if (e.button === 1) session.closeTextChat(tab.id); }}>
+        <button role="tab" aria-selected={session.view === tab.key} title={t('chat.textChannel', { name: tab.name })} onclick={() => session.selectView(tab.key)}>
+          <Icon name="hash" size={16} />
           <span class="name">{tab.name}</span>
           {#if session.unread[tab.key]}<span class="badge">{session.unread[tab.key]}</span>{/if}
         </button>
-        <button class="close" title={t('chat.closeTab')} aria-label={t('chat.closeTabFor', { name: tab.name })} onclick={() => session.closeChannelChat(tab.id)}><Icon name="x" size={14} /></button>
+        <button class="close" title={t('chat.closeTab')} aria-label={t('chat.closeTabFor', { name: tab.name })} onclick={() => session.closeTextChat(tab.id)}><Icon name="x" size={14} /></button>
       </div>
     {/each}
     {#each dms as dm (dm.key)}

@@ -70,7 +70,9 @@
             </button>
           {/if}
         {/if}
-        <button class="btn" class:primary={session.isText(channel.id)} onclick={() => { session.selectView(`ch:${channel.id}`); onnavigate(); }}>{t('panel.openChat')}</button>
+        {#if session.isText(channel.id)}
+          <button class="btn primary" onclick={() => { session.selectView(`ch:${channel.id}`); onnavigate(); }}>{t('panel.openChat')}</button>
+        {/if}
       </div>
     </div>
   {:else if user}

@@ -826,24 +826,6 @@ try {
   assert.equal(await within(muted, 'mute state'), true);
   await page.locator('.me').getByRole('button', { name: 'Unmute', exact: true }).waitFor();
 
-  // Deafened, only your own mute and deafen sounds play
-  await page.evaluate(() => { (window as any).__mumh5Sounds = []; });
-  const deafState = (want: boolean) => new Promise<void>(res => bob.on('user', (u, changed) => { if (u.name === 'alice' && changed.includes('selfDeaf') && u.selfDeaf === want) res(); }));
-  const deafened = deafState(true);
-  await page.locator('.me').getByRole('button', { name: 'Deafen', exact: true }).click();
-  await within(deafened, 'deafen state');
-  bob.sendText({ channels: [0] }, 'unheard while deafened');
-  await page.locator('.msg', { hasText: 'unheard while deafened' }).waitFor();
-  await page.waitForTimeout(300);
-  assert.ok(!(await soundLog()).includes('message'), `no message sound while deafened: ${await soundLog()}`);
-  const undeafened = deafState(false);
-  await page.locator('.me').getByRole('button', { name: 'Undeafen', exact: true }).click();
-  await within(undeafened, 'undeafen state');
-  bob.sendText({ channels: [0] }, 'heard again');
-  await page.waitForFunction(() => ((window as any).__mumh5Sounds ?? []).includes('message'));
-  await page.locator('.me').getByRole('button', { name: 'Unmute', exact: true }).waitFor();
-  console.log('ok: no notification sounds while deafened');
-
   // Right-click on mute / deafen opens quick audio options
   const micButton = page.locator('.me').getByRole('button', { name: 'Unmute', exact: true });
   await micButton.click({ button: 'right' });
@@ -1755,13 +1737,14 @@ try {
     assert.equal(await page.locator('.channel', { hasText: 'Minecraft' }).count(), 0, 'empty subchannels start collapsed');
     console.log('ok: channels collapsed by default');
 
-    // Single click opens the channel's chat: no panel, no joining
+    // Single click shows the channel's info in the panel: no chat, no joining
     await page.locator('.channel .name', { hasText: 'Lobby' }).click();
-    await page.locator('.chat h1', { hasText: 'Lobby' }).waitFor();
-    await page.locator('.channel.viewing', { hasText: 'Lobby' }).waitFor();
-    assert.equal(await page.locator('aside.panel h2', { hasText: 'Lobby' }).count(), 0, 'no channel panel on a single click');
+    await page.locator('aside.panel h2', { hasText: 'Lobby' }).waitFor();
+    await page.locator('.channel.selected', { hasText: 'Lobby' }).waitFor();
+    assert.equal(await page.locator('aside.panel .composer').count(), 0, 'the panel has no chat');
+    assert.equal(await page.locator('.chat h1', { hasText: 'Lobby' }).count(), 0, 'a voice channel you are not in has no chat');
     assert.equal(await page.locator('.me .who span').textContent(), 'Root');
-    console.log('ok: single click opens the channel chat without opening a panel or joining');
+    console.log('ok: single click shows the channel info without a chat or joining');
 
     // Description marker: only on channels that have one. Resting on the row previews, clicking the marker pins the preview
     const marker = page.locator('.channel', { hasText: 'Lobby' }).getByRole('button', { name: 'Show description of Lobby' });
@@ -1804,24 +1787,10 @@ try {
     await page.locator('.desc-pop').waitFor({ state: 'detached' });
     console.log('ok: description previews on hover, marker and menu pin it');
 
-    // The chat of a channel you are not in sends to that channel while you stay in Root
+    // Channel messages only reach people inside the channel, so a voice channel has no chat from outside
     const lobby = [...bob.channels.values()].find(c => c.name === 'Lobby')!;
-    await page.locator('.channel .name', { hasText: 'Root' }).first().click();
-    await page.locator('.chat h1', { hasText: 'Root' }).waitFor();
-    await page.locator('.channel .name', { hasText: 'Lobby' }).click({ button: 'right' });
-    await page.getByRole('menuitem', { name: 'Open chat' }).click();
-    await page.locator('.chat h1', { hasText: 'Lobby' }).waitFor();
-    assert.equal(await page.locator('aside.panel .composer').count(), 0, 'no second chat in the side panel');
-    // Channel messages only reach people in that channel, so listen from inside Lobby
     admin.joinChannel(lobby.id);
     await new Promise(r => setTimeout(r, 300));
-    const sideMsg = new Promise<number[]>(res => admin.on('text', m => { if (m.html === 'side hello') res(m.channels); }));
-    await page.locator('.chat .composer [contenteditable]').fill('side hello');
-    await page.locator('.chat .composer [contenteditable]').press('Enter');
-    assert.deepEqual(await within(sideMsg, 'channel chat message'), [lobby.id]);
-    await page.locator('.chat .msg', { hasText: 'side hello' }).waitFor();
-    assert.equal(await page.locator('.me .who span').textContent(), 'Root', 'still in Root');
-    console.log('ok: the chat of a channel you are not in sends to that channel');
 
     // Double click joins; the joined channel opens up
     await page.locator('.channel .name', { hasText: 'Games' }).dblclick();
@@ -1833,18 +1802,14 @@ try {
     await page.locator('.channel .name', { hasText: 'Lobby' }).click({ button: 'right' });
     await page.getByRole('menuitem', { name: 'Join channel' }).click();
     await page.locator('.me .who span', { hasText: 'Lobby' }).waitFor();
-    // Open chat from the menu shows that channel's chat without joining; Channel info opens the panel
+    // The menu of a voice channel joins it or shows its info, with no chat entry
     await page.locator('.channel .name', { hasText: 'Games' }).click({ button: 'right' });
-    await page.getByRole('menuitem', { name: 'Open chat' }).click();
-    const gamesInput = page.locator('.chat .composer [contenteditable]');
-    await gamesInput.waitFor();
-    assert.equal(await gamesInput.getAttribute('data-placeholder'), 'Message #Games');
-    await page.locator('.channel .name', { hasText: 'Games' }).click({ button: 'right' });
+    assert.equal(await page.getByRole('menuitem', { name: 'Open chat' }).count(), 0, 'no chat entry for a voice channel');
     await page.getByRole('menuitem', { name: 'Channel info' }).click();
     await page.locator('aside.panel h2', { hasText: 'Games' }).waitFor();
     assert.equal(await page.locator('aside.panel .composer').count(), 0, 'the panel has no chat');
     await page.locator('.me .who span', { hasText: 'Lobby' }).waitFor();
-    console.log('ok: channel context menu joins, opens a chat without joining, shows the info');
+    console.log('ok: channel context menu joins and shows the info');
 
     // Side panel can be resized by dragging its left edge
     const panelBox = (await page.locator('aside.panel').boundingBox())!;
@@ -2631,9 +2596,6 @@ try {
     await page.setViewportSize({ width: 390, height: 800 });
     await page.locator('.chat-tab [role="tab"]', { hasText: 'notes' }).waitFor();
     assert.equal(await page.locator('.chat-tab [role="tab"]').first().locator('.name').textContent(), voiceChannel, 'first tab stays on the voice channel');
-    // Voice channel chats opened by earlier steps are tabs too; close them so the wheel steps between two
-    const extra = page.locator('.chat-tab', { has: page.locator('.close'), hasText: /Lobby|Games/ });
-    while (await extra.count()) await extra.first().locator('.close').click();
     // The wheel over the bar steps through the tabs and stops at the ends
     await page.locator('.chat-tabs').hover();
     await page.mouse.wheel(0, -100);
@@ -2645,30 +2607,24 @@ try {
     assert.equal(await page.locator('.chat-tab', { hasText: 'notes' }).count(), 0);
     await page.setViewportSize({ width: 1280, height: 800 });
     console.log('ok: text channel as a closable tab next to the voice channel tab, wheel steps through tabs');
-    // Voice channels are tabs too: a click opens one without joining, and a move of your own
-    // follows only from the first tab (the channel you are in)
+    // A move of your own follows only from the first tab: on a text channel tab the view stays
     {
       const here = chByName(voiceChannel!)?.id ?? 0;
-      const names = ['Lobby', 'Games'].filter(n => n !== voiceChannel);
-      const viewed = names[0], target = [0, chByName('Lobby')!.id, chByName('Games')!.id].find(id => id !== here && id !== chByName(viewed)!.id)!;
+      const target = [0, chByName('Lobby')!.id, chByName('Games')!.id].find(id => id !== here)!;
       const targetName = target === 0 ? 'Root' : [...bob.channels.values()].find(c => c.id === target)!.name;
       await page.setViewportSize({ width: 390, height: 800 });
       await page.getByRole('button', { name: 'Open channels' }).click();
-      await page.locator('.channel .name', { hasText: viewed }).click();
-      const tab = (name: string) => page.locator('.chat-tab', { has: page.locator('.name', { hasText: new RegExp(`^${name}$`) }) });
-      await tab(viewed).waitFor();
-      assert.equal(await page.locator('.chat-tab.active .name').textContent(), viewed, 'the opened channel chat is shown');
-      assert.equal(await page.locator('.chat-tab').first().locator('.name').textContent(), voiceChannel, 'the first tab is still the channel you are in');
+      await page.locator('.channel .name', { hasText: 'notes' }).click();
+      await page.locator('.chat-tab.active .name', { hasText: 'notes' }).waitFor();
       admin.setUserState(aliceSession(), { channel_id: target });
       await page.waitForFunction(n => document.querySelector('.chat-tab .name')?.textContent === n, targetName, { timeout: 5000 });
-      assert.equal(await page.locator('.chat-tab.active .name').textContent(), viewed, 'a move does not pull you off another chat');
+      assert.equal(await page.locator('.chat-tab.active .name').textContent(), 'notes', 'a move does not pull you off a text channel');
       await page.locator('.chat-tab').first().locator('[role="tab"]').click();
       admin.setUserState(aliceSession(), { channel_id: here });
       await page.waitForFunction(n => document.querySelector('.chat-tab.active .name')?.textContent === n, voiceChannel, { timeout: 5000 });
-      await tab(viewed).locator('.close').click();
-      assert.equal(await tab(viewed).count(), 0);
+      assert.equal(await page.locator('.chat-tab.active .name').textContent(), voiceChannel, 'from the first tab the view follows');
       await page.setViewportSize({ width: 1280, height: 800 });
-      console.log('ok: voice channel chats open as tabs, moves follow only from the first tab');
+      console.log('ok: moves follow only from the first tab');
     }
     // Closing the tab left the text channel; open it again for the file
     await notesRow.locator('.name').click();

@@ -1498,7 +1498,6 @@ export const en = {
   'chat.openChats': 'Open chats',
   'chat.textChannel': 'Text channel: {name}',
   'chat.ownChannel': 'The channel you are in: {name}',
-  'chat.notJoined': '{name}: chat only, you are not in this channel',
   'chat.closeTab': 'Close tab',
   'chat.closeTabFor': 'Close tab for {name}',
   'chat.closeDmWith': 'Close conversation with {name}',

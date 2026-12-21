@@ -31,8 +31,8 @@
   const here = $derived(session.self?.channelId === channel.id);
   // Read and written without joining: a click opens its chat
   const isText = $derived(session.isText(channel.id));
-  // Without a tab strip the tree is the only place that shows which channel's chat is open
-  const viewing = $derived((isText || !here) && !ui.chatTabs && session.view === `ch:${channel.id}`);
+  // Without a tab strip the tree is the only place that shows which text channel is open
+  const viewing = $derived(isText && !ui.chatTabs && session.view === `ch:${channel.id}`);
   const selected = $derived(session.panel.kind === 'channel' && session.panel.id === channel.id && ui.panelOpen);
   const unread = $derived(session.unread[`ch:${channel.id}`] ?? 0);
   const total = $derived(session.subtreeUserCount(channel.id));
@@ -221,10 +221,11 @@
     sounds.play('channelMoved');
   }
 
-  // A click opens the chat, text or voice; a double click on a voice channel joins it
-  const openChat = () => { session.selectView(`ch:${channel.id}`); onnavigate(); };
-  const channelClicks = $derived(isText ? { onclick: openChat } : {
-    onclick: openChat,
+  // A text channel and the channel you are in open their chat; any other voice channel shows its
+  // info on a click (Murmur sends channel messages only to the people inside, so it has no chat
+  // from outside) and is joined by a double click
+  const channelClicks = $derived(isText || here ? { onclick: () => { session.selectView(`ch:${channel.id}`); onnavigate(); } } : {
+    onclick: () => { session.showChannel(channel.id); ui.panelOpen = true; },
     ondblclick: () => { session.joinChannel(channel.id); onnavigate(); }
   });
 </script>
