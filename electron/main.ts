@@ -1,5 +1,5 @@
-import { app, BrowserWindow, desktopCapturer, dialog, ipcMain, net, shell, session, systemPreferences, type WebContents } from 'electron';
-import { promises as fs } from 'node:fs';
+import { app, BaseWindow, BrowserWindow, WebContentsView, desktopCapturer, dialog, ipcMain, net, screen, shell, session, systemPreferences, type BrowserWindowConstructorOptions, type Rectangle, type WebContents } from 'electron';
+import { promises as fs, readFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { IdentityStore } from './identity-store.ts';
@@ -17,6 +17,10 @@ import { ShareAudio, pipewireAvailable, VIRTUAL_MIC_LABEL, type AudioTarget } fr
 import { pickColor } from './portal-color.ts';
 import { seedDevProfile } from './dev-profile.ts';
 import { setupUpdater } from './updater.ts';
+import type { DesktopFrame } from '../src/lib/theme-plugin.ts';
+import type { WindowFrameState } from '../src/lib/native.ts';
+import { watchKWinSnap } from './kwin-snap.ts';
+import { watchX11Snap } from './x11-snap.ts';
 
 const devUrl = process.env.VITE_DEV_SERVER_URL;
 
@@ -105,7 +109,7 @@ ipcMain.handle('identities:finishSetup', () => identities().finishSetup());
 // words: the dialog in the app's language
 ipcMain.handle('identities:export', async (e, id: string, password: string, words?: { title?: string; filter?: string }) => {
   const { bytes, name } = await identities().exportP12(String(id), String(password ?? ''));
-  const win = BrowserWindow.fromWebContents(e.sender);
+  const win = windowFor(e.sender);
   const opts = {
     title: String(words?.title || 'Save identity backup'),
     defaultPath: path.join(app.getPath('documents'), `${name.replace(/[^\w.-]+/g, '_') || 'identity'}.p12`),
@@ -292,17 +296,25 @@ ipcMain.on('tray:update', (_e, state: tray.TrayState) => tray.update(state));
 // A poke while the window is in the background: flash its taskbar entry and blink the tray icon until it is focused
 let wantsAttention = false;
 ipcMain.on('window:attention', e => {
-  const win = BrowserWindow.fromWebContents(e.sender);
+  const win = windowFor(e.sender);
   if (!win || win.isFocused()) return;
   win.flashFrame(true);
   tray.blink(true);
   if (wantsAttention) return;
   wantsAttention = true;
-  win.once('focus', () => { wantsAttention = false; win.flashFrame(false); tray.blink(false); });
+  const clear = () => {
+    win.removeListener('focus', clear);
+    win.removeListener('closed', clear);
+    wantsAttention = false;
+    if (!win.isDestroyed()) win.flashFrame(false);
+    tray.blink(false);
+  };
+  win.once('focus', clear);
+  win.once('closed', clear);
 });
 
 ipcMain.on('window:show', e => {
-  const win = BrowserWindow.fromWebContents(e.sender);
+  const win = windowFor(e.sender);
   if (!win) return;
   if (win.isMinimized()) win.restore();
   win.show();
@@ -311,39 +323,398 @@ ipcMain.on('window:show', e => {
 
 // The app's own pop-up windows by frame name. A page's focus() does not bring one forward on
 // Wayland (seen on KDE), asking from here does.
-const popups = new Map<string, BrowserWindow>();
+// Each is a native window around the page's view, like the main window, so a frame change can move
+// the page into a new window without reloading it.
+interface Popup { name: string; win: BaseWindow; view: WebContentsView; mode: DesktopFrame; options: BrowserWindowConstructorOptions }
+const popups = new Map<string, Popup>();
 ipcMain.on('window:raise', (_e, name: string) => {
-  const win = popups.get(String(name));
+  const win = popups.get(String(name))?.win;
   if (!win) return;
   if (win.isMinimized()) win.restore();
   win.show();
   win.focus();
 });
 
-const isShown = (win: BrowserWindow) => win.isVisible() && !win.isMinimized();
+const isShown = (win: BaseWindow) => win.isVisible() && !win.isMinimized();
 ipcMain.handle('window:isShown', e => {
-  const win = BrowserWindow.fromWebContents(e.sender);
+  const win = windowFor(e.sender);
   return !!win && isShown(win);
 });
 
-setupUpdater();
+setupUpdater(state => mainView?.webContents.send('update:state', state));
 ipcMain.handle('platform:info', () => ({ os: process.platform, osVersion: os.release() }));
 
 // ─── Window ────────────────────────────────────────────────────────────────────
 
-let mainWindow: BrowserWindow | null = null;
+let mainWindow: BaseWindow | null = null;
+let mainView: WebContentsView | null = null;
+let frameMode: DesktopFrame = 'system';
+let requestedFrameMode: DesktopFrame = 'system';
+let maximizeOnShow = false;
+let quitting = false;
+let readyToQuit = false;
+const closingPages = new WeakSet<WebContents>();
+let snappedTitles: ReadonlySet<string> = new Set();
+let snappedXids: ReadonlySet<number> = new Set();
+let kwinSnapMonitor: Promise<(() => void) | void> | undefined;
+let x11SnapMonitor: Promise<(() => void) | void> | undefined;
 
-function createWindow() {
-  const win = new BrowserWindow({
-    width: 1280,
-    height: 800,
+function xid(win: BaseWindow) {
+  const handle = win.getNativeWindowHandle();
+  return os.endianness() === 'LE' ? handle.readUInt32LE() : handle.readUInt32BE(handle.length - 4);
+}
+
+function reportWindowSnap() {
+  reportFrame();
+  for (const popup of popups.values()) reportPopup(popup);
+}
+
+function watchWindowSnap(mode: DesktopFrame) {
+  if (mode === 'system' || process.platform !== 'linux') return;
+  if (process.env.DISPLAY && !onWayland()) {
+    x11SnapMonitor ??= watchX11Snap(() => {
+      const ids = [...popups.values()].filter(popup => popup.mode !== 'system').map(popup => xid(popup.win));
+      if (mainWindow && frameMode !== 'system') ids.push(xid(mainWindow));
+      return ids;
+    }, ids => {
+      snappedXids = ids;
+      reportWindowSnap();
+    }).catch(() => {});
+  }
+  kwinSnapMonitor ??= watchKWinSnap(titles => {
+    snappedTitles = titles;
+    reportWindowSnap();
+  }).catch(() => {});
+}
+
+app.on('will-quit', () => {
+  void kwinSnapMonitor?.then(stop => stop?.());
+  void x11SnapMonitor?.then(stop => stop?.());
+});
+
+// The page says which frame its theme wants only after it loaded; the last answer opens the first
+// window, so a frameless theme does not start in a framed window that is then replaced
+const frameFile = () => path.join(app.getPath('userData'), 'window-frame.json');
+function savedFrameMode(): DesktopFrame {
+  try {
+    const mode: unknown = JSON.parse(readFileSync(frameFile(), 'utf8')).mode;
+    return mode === 'custom' || mode === 'transparent' ? mode : 'system';
+  } catch {
+    return 'system';
+  }
+}
+
+// Electron emulates maximizing for transparent windows on Windows and macOS, where isMaximized() can
+// say no while the window fills the work area. Not checked on those systems.
+const emulatedMaximize = (mode: DesktopFrame) => mode === 'transparent' && process.platform !== 'linux';
+function isMaximized(win: BaseWindow, mode: DesktopFrame) {
+  if (win.isMaximized()) return true;
+  if (!emulatedMaximize(mode)) return false;
+  const b = win.getBounds(), a = screen.getDisplayMatching(b).workArea;
+  return b.x === a.x && b.y === a.y && b.width === a.width && b.height === a.height;
+}
+
+const popupOptions = new Map<string, BrowserWindowConstructorOptions>([
+  ['mumh5-stream', { width: 960, height: 600, minWidth: 320, minHeight: 200, backgroundColor: '#000000', title: 'mumh5' }],
+  ['mumh5-settings', { width: 920, height: 820, minWidth: 360, minHeight: 420, backgroundColor: '#141518', title: 'Settings' }],
+  ['mumh5-themes', { width: 460, height: 820, minWidth: 360, minHeight: 420, backgroundColor: '#141518', title: 'Theme creator' }],
+  ['mumh5-roles', { width: 980, height: 760, minWidth: 360, minHeight: 420, backgroundColor: '#141518', title: 'Roles and members' }]
+]);
+
+function windowFor(contents: WebContents): BaseWindow | null {
+  if (mainView?.webContents === contents) return mainWindow;
+  for (const popup of popups.values()) if (popup.view.webContents === contents) return popup.win;
+  return BrowserWindow.fromWebContents(contents);
+}
+
+function windowFrameState(win: BaseWindow, mode: DesktopFrame): WindowFrameState {
+  return {
+    mode, maximized: isMaximized(win, mode), fullscreen: win.isFullScreen(),
+    snapped: mode !== 'system' && (snappedTitles.has(win.getTitle()) || (snappedXids.size > 0 && snappedXids.has(xid(win))))
+  };
+}
+
+function reportFrame() {
+  const contents = mainView?.webContents;
+  if (!mainWindow || !contents || mainWindow.isDestroyed() || contents.isDestroyed()) return;
+  contents.send('window:frame', windowFrameState(mainWindow, frameMode));
+}
+
+ipcMain.on('window:setFrameMode', (e, mode: unknown) => {
+  if (e.sender !== mainView?.webContents || e.senderFrame !== e.sender.mainFrame) return;
+  if (mode !== 'system' && mode !== 'custom' && mode !== 'transparent') return;
+  if (mode !== requestedFrameMode) fs.writeFile(frameFile(), JSON.stringify({ mode })).catch(() => {});
+  requestedFrameMode = mode;
+  switchFrame();
+  reportFrame();
+  switchPopups();
+});
+
+ipcMain.handle('window:popupFrame', (e, name: unknown) => {
+  if (e.sender !== mainView?.webContents || e.senderFrame !== e.sender.mainFrame || typeof name !== 'string') return null;
+  const popup = popups.get(name);
+  return popup ? windowFrameState(popup.win, popup.mode) : null;
+});
+
+ipcMain.on('window:frameControl', (e, action: unknown, name: unknown) => {
+  if (e.sender !== mainView?.webContents || e.senderFrame !== e.sender.mainFrame) return;
+  const target = typeof name === 'string' ? popups.get(name) : name === undefined ? { win: mainWindow, mode: frameMode } : null;
+  if (!target?.win || target.mode === 'system') return;
+  const { win, mode } = target;
+  if (action === 'minimize') win.minimize();
+  if (action === 'maximize') {
+    if (isMaximized(win, mode)) win.unmaximize();
+    else win.maximize();
+  }
+  if (action === 'close') win.close();
+});
+
+// Keys go to the page once its window is active. Only while it still is: on Wayland a focus event can
+// arrive after another of the app's windows took over, and focusing the page then activates this
+// window again, so the two windows hand focus back and forth without end.
+function focusPage(win: BaseWindow, view: WebContentsView) {
+  if (win.isFocused() && !view.webContents.isFocused()) view.webContents.focus();
+}
+
+// Let the page finish its unload handlers before destroying the native window.
+function closePage(event: Electron.Event, win: BaseWindow, contents: WebContents) {
+  if (contents.isDestroyed()) return;
+  event.preventDefault();
+  if (closingPages.has(contents)) return;
+  closingPages.add(contents);
+  contents.once('destroyed', () => setImmediate(() => { if (!win.isDestroyed()) win.destroy(); }));
+  setImmediate(() => { if (!contents.isDestroyed()) contents.close({ waitForBeforeUnload: true }); });
+}
+
+app.on('before-quit', event => {
+  if (readyToQuit) return;
+  event.preventDefault();
+  if (quitting) return;
+  quitting = true;
+  const windows = [mainWindow, ...Array.from(popups.values(), popup => popup.win)]
+    .filter((win): win is BaseWindow => !!win && !win.isDestroyed());
+  setImmediate(async () => {
+    await Promise.all(windows.map(win => new Promise<void>(resolve => {
+      if (win.isDestroyed()) return resolve();
+      win.once('closed', resolve);
+      win.close();
+    })));
+    await soundStore?.whenIdle();
+    readyToQuit = true;
+    app.quit();
+  });
+});
+
+function createFrame(view: WebContentsView, mode: DesktopFrame, bounds?: Rectangle) {
+  watchWindowSnap(mode);
+  const contents = view.webContents;
+  const transparent = mode === 'transparent';
+  const background = transparent ? '#00000000' : '#111214';
+  const win = new BaseWindow({
+    width: 1280, height: 800, ...bounds,
     minWidth: 360,
     minHeight: 480,
-    backgroundColor: '#111214',
+    backgroundColor: background,
     title: 'mumh5',
+    frame: mode === 'system',
+    transparent,
+    show: false,
     // Window and taskbar icon on Linux (Windows and macOS take it from the package)
     icon: path.join(__dirname, '../dist/icon.png'),
-    autoHideMenuBar: true,
+    autoHideMenuBar: true
+  });
+  const fit = () => {
+    const [width, height] = win.getContentSize();
+    view.setBounds({ x: 0, y: 0, width, height });
+  };
+  view.setBackgroundColor(background);
+  win.contentView.addChildView(view);
+  fit();
+  win.on('resize', fit);
+  win.on('focus', () => focusPage(win, view));
+  win.on('close', e => {
+    if (!quitting && tray.shouldHideOnClose()) {
+      e.preventDefault();
+      win.hide();
+    } else closePage(e, win, contents);
+  });
+  win.on('closed', () => {
+    if (mainWindow !== win) return;
+    mainWindow = null;
+    mainView = null;
+    maximizeOnShow = false;
+    if (!contents.isDestroyed()) contents.close();
+  });
+  // With background throttling off the page cannot tell by itself
+  const visibility = () => {
+    if (mainWindow !== win) return;
+    tray.onWindowVisibility();
+    if (!contents.isDestroyed()) contents.send('window:shown', isShown(win));
+  };
+  win.on('show', () => {
+    visibility();
+    if (mainWindow !== win || !maximizeOnShow) return;
+    maximizeOnShow = false;
+    win.maximize();
+  });
+  win.on('hide', visibility);
+  win.on('minimize', visibility);
+  win.on('restore', visibility);
+  // A frame change waits while the window is minimized (switchFrame). Focus too, in case a Wayland
+  // compositor brings it back without a restore. Not from inside the window's own event.
+  const resume = () => { if (frameMode !== requestedFrameMode) setImmediate(switchFrame); };
+  win.on('restore', resume);
+  win.on('focus', resume);
+  win.on('maximize', reportFrame);
+  win.on('unmaximize', reportFrame);
+  if (emulatedMaximize(mode)) win.on('resize', reportFrame);
+  win.on('enter-full-screen', reportFrame);
+  win.on('leave-full-screen', () => {
+    reportFrame();
+    setImmediate(switchFrame);
+  });
+  return win;
+}
+
+function switchFrame() {
+  const win = mainWindow, view = mainView;
+  if (!win || !view || quitting || closingPages.has(view.webContents) || frameMode === requestedFrameMode || win.isFullScreen()) return;
+  // A new window cannot be put into the taskbar minimized: a window never shown does not minimize on
+  // Linux, and a Wayland compositor may ignore minimize() on a window it has not set up yet, without
+  // Electron being able to tell. So a minimized window keeps its frame until it comes back (restore
+  // or focus in createFrame).
+  if (win.isMinimized() && !win.isFocused()) return;
+  const bounds = win.getNormalBounds();
+  // A focused window is on screen even where Electron still counts it as minimized, so not visible
+  const focused = win.isFocused(), shown = win.isVisible() || focused;
+  const maximized = maximizeOnShow || isMaximized(win, frameMode);
+  // The frame is a constructor option. Move the view so live connections, popups and drafts stay.
+  win.contentView.removeChildView(view);
+  const next = createFrame(view, requestedFrameMode, bounds);
+  mainWindow = next;
+  frameMode = requestedFrameMode;
+  // maximize() shows a hidden window: in the tray it stays hidden and maximizes once shown
+  maximizeOnShow = !shown && maximized;
+  if (shown) {
+    if (maximized) next.maximize();
+    if (focused) next.show();
+    else next.showInactive();
+  }
+  win.destroy();
+  reportFrame();
+}
+
+function reportPopup(popup: Popup) {
+  const { win, mode, name } = popup;
+  const contents = mainView?.webContents;
+  if (win.isDestroyed() || !contents || contents.isDestroyed()) return;
+  contents.send('window:popupFrameState', name, windowFrameState(win, mode));
+}
+
+function popupFrame(popup: Popup, bounds?: Rectangle): BaseWindow {
+  const { view, mode, options } = popup;
+  const contents = view.webContents;
+  watchWindowSnap(mode);
+  const transparent = mode === 'transparent';
+  const background = transparent ? '#00000000' : options.backgroundColor ?? '#141518';
+  const win = new BaseWindow({
+    width: options.width, height: options.height, minWidth: options.minWidth, minHeight: options.minHeight, ...bounds,
+    title: options.title, backgroundColor: background,
+    frame: mode === 'system', transparent, show: false, autoHideMenuBar: true,
+    icon: path.join(__dirname, '../dist/icon.png')
+  });
+  const fit = () => {
+    const [width, height] = win.getContentSize();
+    view.setBounds({ x: 0, y: 0, width, height });
+  };
+  view.setBackgroundColor(background);
+  win.contentView.addChildView(view);
+  fit();
+  win.on('resize', fit);
+  win.on('focus', () => focusPage(win, view));
+  const report = () => reportPopup(popup);
+  win.on('maximize', report);
+  win.on('unmaximize', report);
+  if (emulatedMaximize(mode)) win.on('resize', report);
+  win.on('enter-full-screen', report);
+  win.on('leave-full-screen', () => {
+    report();
+    setImmediate(switchPopups);
+  });
+  // Like the main window, a minimized one changes its frame when it comes back
+  const resume = () => { if (popup.mode !== requestedFrameMode) setImmediate(switchPopups); };
+  win.on('restore', resume);
+  win.on('focus', resume);
+  win.on('close', event => closePage(event, win, contents));
+  win.on('closed', () => {
+    if (popup.win !== win) return;
+    if (popups.get(popup.name) === popup) popups.delete(popup.name);
+    if (!contents.isDestroyed()) contents.close();
+  });
+  return win;
+}
+
+// window.open of the app's own windows: the page Chromium made for it goes into a view of ours
+function openPopup(name: string, options: BrowserWindowConstructorOptions, created: BrowserWindowConstructorOptions): WebContents {
+  const guest = (created as { webContents?: WebContents }).webContents;
+  const view = new WebContentsView(guest ? { webContents: guest } : { webPreferences: created.webPreferences });
+  const popup: Popup = {
+    name, view, mode: requestedFrameMode,
+    options: { ...options, width: created.width ?? options.width, height: created.height ?? options.height },
+    win: null as unknown as BaseWindow
+  };
+  popup.win = popupFrame(popup);
+  popups.set(name, popup);
+  const contents = view.webContents;
+  contents.on('page-title-updated', (_e, title) => {
+    popup.options.title = title;
+    if (!popup.win.isDestroyed()) popup.win.setTitle(title);
+    reportPopup(popup);
+  });
+  // window.close() from the page destroys the contents; their native shell closes afterwards.
+  (contents as unknown as NodeJS.EventEmitter).on('close', () => setImmediate(() => {
+    if (!popup.win.isDestroyed() && !contents.isDestroyed() && !closingPages.has(contents)) popup.win.close();
+  }));
+  contents.on('destroyed', () => setImmediate(() => { if (!popup.win.isDestroyed()) popup.win.destroy(); }));
+  // Links in those windows (the update download) go to the browser, like those in the app
+  contents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:\/\//i.test(url)) shell.openExternal(url);
+    return { action: 'deny' };
+  });
+  contents.on('will-navigate', (e, url) => {
+    e.preventDefault();
+    if (/^https?:\/\//i.test(url)) shell.openExternal(url);
+  });
+  popup.win.show();
+  reportPopup(popup);
+  return contents;
+}
+
+// Open popups move into windows with the new frame, as the main window does (switchFrame)
+function switchPopups() {
+  if (quitting) return;
+  for (const popup of popups.values()) {
+    const win = popup.win;
+    if (win.isDestroyed() || closingPages.has(popup.view.webContents) || popup.mode === requestedFrameMode || win.isFullScreen()) continue;
+    if (win.isMinimized() && !win.isFocused()) continue;
+    const bounds = win.getNormalBounds();
+    const focused = win.isFocused(), shown = win.isVisible() || focused;
+    const maximized = isMaximized(win, popup.mode);
+    win.contentView.removeChildView(popup.view);
+    popup.mode = requestedFrameMode;
+    popup.win = popupFrame(popup, bounds);
+    if (shown) {
+      if (maximized) popup.win.maximize();
+      if (focused) popup.win.show();
+      else popup.win.showInactive();
+    }
+    win.destroy();
+    reportPopup(popup);
+  }
+}
+
+function createWindow() {
+  const view = new WebContentsView({
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,
@@ -357,74 +728,39 @@ function createWindow() {
       spellcheck: false
     }
   });
+  const contents = view.webContents;
+  mainView = view;
+  requestedFrameMode = savedFrameMode();
+  frameMode = requestedFrameMode;
+  mainWindow = createFrame(view, frameMode);
 
   // Links from chat open in the system browser, never inside the app
-  win.webContents.setWindowOpenHandler(({ url, frameName }) => {
-    // The stream window: an empty page the app fills with the video itself
-    if (frameName === 'mumh5-stream' && (url === 'about:blank' || url === '')) {
-      return { action: 'allow', overrideBrowserWindowOptions: { width: 960, height: 600, minWidth: 320, minHeight: 200, backgroundColor: '#000000', autoHideMenuBar: true, title: 'mumh5' } };
-    }
-    // Settings beside the app; also an empty page the app fills itself
-    if (frameName === 'mumh5-settings' && (url === 'about:blank' || url === '')) {
-      return { action: 'allow', overrideBrowserWindowOptions: { width: 920, height: 820, minWidth: 360, minHeight: 420, backgroundColor: '#141518', autoHideMenuBar: true, title: 'Settings' } };
-    }
-    // The theme creator, filled the same way
-    if (frameName === 'mumh5-themes' && (url === 'about:blank' || url === '')) {
-      return { action: 'allow', overrideBrowserWindowOptions: { width: 460, height: 820, minWidth: 360, minHeight: 420, backgroundColor: '#141518', autoHideMenuBar: true, title: 'Theme creator' } };
-    }
-    // Roles and members, filled the same way
-    if (frameName === 'mumh5-roles' && (url === 'about:blank' || url === '')) {
-      return { action: 'allow', overrideBrowserWindowOptions: { width: 980, height: 760, minWidth: 360, minHeight: 420, backgroundColor: '#141518', autoHideMenuBar: true, title: 'Roles and members' } };
+  contents.setWindowOpenHandler(({ url, frameName }) => {
+    const options = popupOptions.get(frameName);
+    if (options && (url === 'about:blank' || url === '')) {
+      return { action: 'allow', createWindow: created => openPopup(frameName, options, created) };
     }
     if (/^https?:\/\//i.test(url)) shell.openExternal(url);
     return { action: 'deny' };
   });
-  // Links in those windows (the update download) go to the browser, like those in the app
-  win.webContents.on('did-create-window', (child, { frameName }) => {
-    popups.set(frameName, child);
-    child.on('closed', () => { if (popups.get(frameName) === child) popups.delete(frameName); });
-    if (frameName !== 'mumh5-settings' && frameName !== 'mumh5-themes' && frameName !== 'mumh5-roles') return;
-    child.webContents.setWindowOpenHandler(({ url }) => {
-      if (/^https?:\/\//i.test(url)) shell.openExternal(url);
-      return { action: 'deny' };
-    });
-    child.webContents.on('will-navigate', (e, url) => {
-      e.preventDefault();
-      if (/^https?:\/\//i.test(url)) shell.openExternal(url);
-    });
-  });
-  win.webContents.on('will-navigate', (e, url) => {
+  contents.on('will-navigate', (e, url) => {
     if (devUrl && url.startsWith(devUrl)) return;
     e.preventDefault();
     if (/^https?:\/\//i.test(url)) shell.openExternal(url);
   });
 
-  mainWindow = win;
-  win.on('close', e => {
-    if (tray.shouldHideOnClose()) {
-      e.preventDefault();
-      win.hide();
-    }
-  });
   // No default menu in Electron: report what was right-clicked, the renderer shows its own menu
   // (custom menus call preventDefault, which suppresses this event)
-  win.webContents.on('context-menu', (_e, p) => {
-    win.webContents.send('context-menu', {
+  contents.on('context-menu', (_e, p) => {
+    contents.send('context-menu', {
       x: p.x, y: p.y, isEditable: p.isEditable, selectionText: p.selectionText, linkURL: p.linkURL,
       mediaType: p.mediaType, srcURL: p.srcURL, misspelledWord: p.misspelledWord,
       suggestions: p.dictionarySuggestions.slice(0, 5), editFlags: p.editFlags
     });
   });
-  win.on('show', () => tray.onWindowVisibility());
-  win.on('hide', () => tray.onWindowVisibility());
-  // With background throttling off the page cannot tell by itself; ambient animation stops on this
-  for (const ev of ['show', 'hide', 'minimize', 'restore'] as const) {
-    win.on(ev as 'show', () => { if (!win.isDestroyed()) win.webContents.send('window:shown', isShown(win)); });
-  }
-  win.on('closed', () => { if (mainWindow === win) mainWindow = null; });
-
-  if (devUrl) win.loadURL(devUrl);
-  else win.loadFile(path.join(__dirname, '../dist/index.html'));
+  mainWindow.show();
+  if (devUrl) contents.loadURL(devUrl);
+  else contents.loadFile(path.join(__dirname, '../dist/index.html'));
 }
 
 app.on('second-instance', () => {
@@ -461,10 +797,10 @@ app.whenReady().then(async () => {
     cb(['media', 'display-capture', 'clipboard-sanitized-write', 'notifications', 'fullscreen'].includes(permission));
   });
   createWindow();
-  await tray.setupTray(() => mainWindow, action => mainWindow?.webContents.send('tray:action', action));
-  app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
+  await tray.setupTray(() => mainWindow, action => mainView?.webContents.send('tray:action', action));
+  app.on('activate', () => { if (!mainWindow) createWindow(); });
 });
 
 app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin') app.quit();
+  if (!quitting && process.platform !== 'darwin') app.quit();
 });

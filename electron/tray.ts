@@ -1,4 +1,4 @@
-import { app, BrowserWindow, Menu, Tray, nativeImage } from 'electron';
+import { app, Menu, Tray, nativeImage, type BaseWindow } from 'electron';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 
@@ -30,7 +30,7 @@ let blinkTimer: ReturnType<typeof setInterval> | null = null;
 let lit = false;
 const prefsFile = () => path.join(app.getPath('userData'), 'tray.json');
 
-export async function setupTray(getWindow: () => BrowserWindow | null, send: (action: string) => void): Promise<void> {
+export async function setupTray(getWindow: () => BaseWindow | null, send: (action: string) => void): Promise<void> {
   try { closeToTray = JSON.parse(await fs.readFile(prefsFile(), 'utf8')).closeToTray !== false; } catch { /* defaults */ }
 
   const show = () => {
@@ -85,7 +85,7 @@ export async function setupTray(getWindow: () => BrowserWindow | null, send: (ac
       items: menu.items.map(i => ({ label: i.label, checked: i.checked, enabled: i.enabled })),
       get blinking() { return blinkTimer != null; },
       activate: () => tray?.emit('click'),
-      click: (label: string) => { const item = menu.items.find(i => i.label === label); item?.click(undefined, getWindow() ?? undefined, getWindow()?.webContents); }
+      click: (label: string) => { const item = menu.items.find(i => i.label === label); item?.click(undefined, getWindow() ?? undefined); }
     };
   };
 

@@ -145,7 +145,7 @@ class VoiceEngine {
       if (this.ctx && this.ctx.state !== 'running' && this.ctx.state !== 'closed') this.ctx.resume().catch(() => {});
       if (this.outputEl?.paused) this.outputEl.play().catch(e => this.mediaNote(`blocked (${(e as Error).name}), waiting for a tap`));
     };
-    document.addEventListener('visibilitychange', () => { if (!document.hidden) { wake(); this.syncAwake(); } });
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) { wake(); this.syncAwake(); this.autoOpens = 0; } });
     window.addEventListener('pointerdown', wake, { passive: true });
     window.addEventListener('keydown', wake, { passive: true });
     navigator.mediaDevices?.addEventListener('devicechange', () => this.refreshDevices());
@@ -318,13 +318,20 @@ class VoiceEngine {
     this.level = -100;
   }
 
+  private wasSilent = false;
+
+  // Muted or deafened, by us or the server
+  private silent(): boolean {
+    const self = this.client?.self;
+    return !!self && (self.selfMute || self.mute || self.suppress || self.selfDeaf || self.deaf);
+  }
+
   // The microphone is not needed while we cannot talk anyway (muted or deafened, by us or the server)
   private micWanted(): boolean {
     // The Android app cannot open the microphone again with the screen off (getUserMedia just waits),
     // so unmuting from the notification would not bring it back
     if (!this.settings.releaseMicMuted || this.testing || inAndroidShell()) return true;
-    const self = this.client?.self;
-    return !self || !(self.selfMute || self.mute || self.suppress || self.selfDeaf || self.deaf);
+    return !this.silent();
   }
 
   // Opens or gives back the microphone as the mute state asks. restart: open it anew (settings changed).
@@ -373,8 +380,10 @@ class VoiceEngine {
       connLog.add(`microphone unavailable (${(e as Error).name})${document.hidden ? ' while the page was hidden' : ''}`);
       return;
     }
+    const waited = performance.now() - this.openingSince;
+    if (waited > 3000) connLog.add(`microphone request answered after ${Math.round(waited / 1000)} s`);
     this.openingSince = 0;
-    this.autoOpens = 0;
+    this.autoOpens = this.rebuilds = 0;
     // Muted again, opened a second time, or the audio graph replaced while the browser was getting the microphone
     if (this.ctx !== ctx || this.inputGainNode !== gain || this.stream || !this.micWanted()) return stream.getTracks().forEach(t => t.stop());
     this.stream = stream;
@@ -460,6 +469,7 @@ class VoiceEngine {
       return;
     }
     if (msg.failed) console.warn('DeepFilterNet could not start:', msg.failed);
+    connLog.add(msg.overloaded ? 'noise model too slow, using the browser filter' : `noise model failed (${msg.failed ?? 'unknown'})`);
     this.closeDenoiser(node);
     this.dropDenoiser();
     this.denoise = msg.overloaded ? 'overloaded' : 'failed';
@@ -472,7 +482,7 @@ class VoiceEngine {
   // processing time of an idle connection. Resuming is immediate.
   private syncDenoisePause(): void {
     const self = this.client?.self;
-    const silent = !!self && (self.selfMute || self.mute || self.suppress || self.selfDeaf || self.deaf);
+    const silent = this.silent();
     const reminder = this.settings.mode === 'vad' && !!self && (self.selfMute || self.mute) && !self.selfDeaf;
     const paused = !this.testing && silent && !reminder;
     if (!this.denoiser || paused === this.denoisePaused) return;
@@ -558,13 +568,17 @@ class VoiceEngine {
   attach(client: MumbleClient): void {
     this.unsubscribe.forEach(off => off());
     this.client = client;
-    this.autoOpens = 0;
+    this.autoOpens = this.rebuilds = 0;
+    this.wasSilent = this.silent();
     this.stats = { sent: 0, received: 0, decoded: 0, lost: 0 };
     this.unsubscribe = [
       client.on('voice', raw => { if (this.client === client) this.receive(raw); }),
       client.on('userRemove', u => this.dropSession(u.session)),
       client.on('user', u => {
         if (this.client !== client || u.session !== client.session) return;
+        const silent = this.silent();
+        if (this.wasSilent && !silent) this.autoOpens = this.rebuilds = 0;
+        this.wasSilent = silent;
         this.syncInput();
         this.syncDenoisePause();
       })
@@ -635,6 +649,7 @@ class VoiceEngine {
   private lastSentAt = 0;        // when a voice packet last left
   private talkingSince = 0;
   private lastHeal = 0;
+  private rebuilds = 0;          // audio engine restarts since the microphone last opened
 
   // Opens the microphone anew, at most every 5 seconds so a device that cannot work does not loop
   private reopenInput(): void {
@@ -651,12 +666,25 @@ class VoiceEngine {
     // Wanted but not open: the request failed or was held while the page was hidden (a reconnect
     // that happened in the background), or never came. Only tried with the page visible, where the
     // browser answers; a request still out after 10 s is tried again.
-    // At most three tries, so a microphone that is denied or missing does not ask over and over
-    if (this.running && !this.stream && !document.hidden && this.autoOpens < 3 && this.micWanted() && (!this.openingSince || now - this.openingSince > 10000) && now - this.lastHeal > 5000) {
-      this.autoOpens++;
-      connLog.add('microphone is not open, opening it');
-      this.openingSince = 0;
-      this.reopenInput();
+    // At most three tries, so a microphone that is denied or missing does not ask over and over;
+    // unmuting or coming back to the page gives three more
+    if (this.running && !this.stream && !document.hidden && this.micWanted() && now - this.lastHeal > 5000) {
+      const unanswered = !!this.openingSince && now - this.openingSince > 10000;
+      if (this.autoOpens < 3 && (!this.openingSince || unanswered)) {
+        this.autoOpens++;
+        connLog.add(unanswered ? 'microphone request unanswered for 10 s, asking again' : 'microphone is not open, opening it');
+        this.openingSince = 0;
+        this.reopenInput();
+      } else if (unanswered && !this.rebuilds) {
+        // Firefox can stop answering for the microphone after it ended it; a reload fixed that,
+        // so first try what a reload renews: the audio context with everything in it
+        this.rebuilds++;
+        connLog.add('microphone requests unanswered, restarting the audio engine');
+        void this.rebuild();
+      } else if (unanswered && !this.error) {
+        connLog.add('microphone requests still unanswered after restarting the audio engine');
+        this.error = t('voice.micStuck');
+      }
     }
     if (this.micOpen && this.ctx?.state === 'running' && now - this.lastFrameAt > 2000) {
       connLog.add('microphone gave no audio for 2 s, opening it again');
@@ -667,6 +695,13 @@ class VoiceEngine {
       this.lastSentAt = now;
       this.rebuildEncoder('speech was not sent for 2 s');
     }
+  }
+
+  // Everything a reload would make anew, for the same connection
+  private async rebuild(): Promise<void> {
+    const client = this.client;
+    await this.stop();
+    if (client && this.client === client) await this.start();
   }
 
   private lastRebuild = 0;

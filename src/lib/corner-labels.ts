@@ -16,7 +16,8 @@ const parts: Record<CornerPart, [() => string, () => string]> = {
   tabs: [() => t('corners.tabs'), () => t('corners.tabsNote')],
   popups: [() => t('corners.popups'), () => t('corners.popupsNote')],
   dialogs: [() => t('corners.dialogs'), () => t('corners.dialogsNote')],
-  scrollbars: [() => t('corners.scrollbars'), () => t('corners.scrollbarsNote')]
+  scrollbars: [() => t('corners.scrollbars'), () => t('corners.scrollbarsNote')],
+  window: [() => t('corners.window'), () => t('corners.windowNote')]
 };
 
 const presets: Record<(typeof CORNER_PRESETS)[number]['name'], () => string> = {

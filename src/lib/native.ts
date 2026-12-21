@@ -4,6 +4,21 @@ import type { LoadedSoundSettings, SoundSettings } from '../core/sound-events.ts
 import { webApi, openWebTransport, proxyInfo } from './web.svelte.ts';
 import type { InstallState } from '../core/update-check.ts';
 import { WebSocketTransport } from '../core/ws-transport.ts';
+import type { DesktopFrame } from './theme-plugin.ts';
+
+export interface WindowFrameState {
+  mode: DesktopFrame;
+  maximized: boolean;
+  fullscreen: boolean;
+  snapped: boolean;
+}
+
+// For plugins: the window placement (data-window-state on .app-frame)
+export const windowState = (s: WindowFrameState) => {
+  if (s.fullscreen) return 'fullscreen';
+  if (s.maximized) return 'maximized';
+  return s.snapped ? 'snapped' : 'normal';
+};
 
 // What both the desktop app and the browser build (through the web proxy) provide
 export interface PlatformApi {
@@ -57,6 +72,12 @@ interface NativeApi extends PlatformApi {
   showWindow(): void;
   // Bring one of the app's pop-up windows forward, by its frame name
   raiseWindow(name: string): void;
+  windowFrame: {
+    setMode(mode: DesktopFrame): void;
+    control(action: 'minimize' | 'maximize' | 'close', popup?: string): void;
+    onState(fn: (state: WindowFrameState) => void): () => void;
+    onPopupState(name: string, fn: (state: WindowFrameState) => void): () => void;
+  };
   // Whether the window is on screen (not minimized or in the tray), now and on every change
   onWindowShown(fn: (shown: boolean) => void): () => void;
   linkPreview(url: string): Promise<LinkPreviewData | null>;

@@ -133,6 +133,13 @@ try {
   assert.equal(JSON.parse(await readFile(path.join(directory, 'sounds.json'), 'utf8')).packs.length, 1);
   assert.equal(await readFile(path.join(directory, 'sounds.json.damaged'), 'utf8'), '{"packs":[');
   assert.deepEqual(failures, []);
+  // Quit while the volume change is still waiting for the slider's debounce timer.
+  await page.locator('#snd-vol').evaluate((input: HTMLInputElement) => {
+    input.value = '0.35';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await app.close();
+  assert.equal(JSON.parse(await readFile(path.join(directory, 'sounds.json'), 'utf8')).volume, 0.35);
   console.log('DESKTOP SOUND E2E PASSED: bundled playback, native ZIP storage, config source, reload, preview and legacy migration');
 } finally {
   await app.close();

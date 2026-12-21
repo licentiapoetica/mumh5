@@ -27,6 +27,12 @@ public class VoicePlugin extends Plugin {
     @Override
     public void load() { current = this; }
 
+    @Override
+    protected void handleOnDestroy() {
+        if (current == this) current = null;
+        super.handleOnDestroy();
+    }
+
     // From the notification buttons, to the page
     static void emitAction(String action) {
         if (current == null) return;

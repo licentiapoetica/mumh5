@@ -226,7 +226,9 @@ try {
   const rootCorner = (px: string) => page.waitForFunction(v => getComputedStyle(document.documentElement).getPropertyValue('--r-icons').trim() === v, px);
   await settingsPopup.getByRole('slider', { name: 'Icon buttons' }).fill('6');
   await rootCorner('6px');
-  await settingsPopup.waitForFunction(() => getComputedStyle(document.querySelector('.modal header .icon-btn')!).borderTopLeftRadius === '6px');
+  await settingsPopup.waitForFunction(() => getComputedStyle(document.documentElement).getPropertyValue('--r-icons').trim() === '6px');
+  // The window's own close button is enough; the dialog adds none
+  assert.equal(await settingsPopup.getByRole('dialog', { name: 'Settings' }).getByRole('button', { name: 'Close', exact: true }).count(), 0);
   // The question of a reset is asked in that window
   await settingsPopup.getByRole('button', { name: 'Reset rounded corners', exact: true }).click();
   await settingsPopup.getByRole('button', { name: 'Reset', exact: true }).click();
@@ -308,7 +310,7 @@ try {
   await page.getByLabel('Address').fill(host);
   // The right-click menu opens at the pointer, also with the page zoomed
   await page.evaluate(() => addEventListener('contextmenu', e => { (window as any).__menuAt = [e.clientX, e.clientY]; }, true));
-  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1.25));
+  await app.evaluate(({ webContents }) => webContents.getAllWebContents().find(w => w.getURL().endsWith('/dist/index.html'))!.setZoomFactor(1.25));
   await page.waitForTimeout(200);
   await page.getByLabel('Address').click({ button: 'right' });
   await page.locator('.menu[role=menu]').waitFor();
@@ -319,7 +321,7 @@ try {
   assert.ok(Math.abs(menuAt[0] - pointerAt[0]) <= 1 && Math.abs(menuAt[1] - pointerAt[1]) <= 4, `menu ${menuAt} at pointer ${pointerAt}`);
   await page.locator('.catcher').click({ position: { x: 5, y: 5 } });
   await page.locator('.menu[role=menu]').waitFor({ state: 'detached' });
-  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1));
+  await app.evaluate(({ webContents }) => webContents.getAllWebContents().find(w => w.getURL().endsWith('/dist/index.html'))!.setZoomFactor(1));
   await page.waitForTimeout(200);
   console.log('ok: text menu opens at the pointer when zoomed');
   await page.getByLabel('Port').fill(port);
@@ -1172,7 +1174,7 @@ try {
   await trayUntil('muted again', t => /muted/.test(t.tooltip));
   console.log('ok: tray icon follows voice state and its menu mutes');
   // Clicking the tray icon hides a shown window and shows it again
-  const winVisible = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isVisible());
+  const winVisible = () => app.evaluate(({ BaseWindow }) => BaseWindow.getAllWindows().find(w => w.title === 'mumh5')!.isVisible());
   await app.evaluate(() => (globalThis as any).__mumh5Tray.activate());
   await within((async () => { while (await winVisible()) await new Promise(r => setTimeout(r, 100)); })(), 'tray click hides the window');
   await app.evaluate(() => (globalThis as any).__mumh5Tray.activate());
@@ -1466,7 +1468,7 @@ try {
     document.hasFocus = () => false;
   });
   // The window loses focus in main too, so the taskbar flashes and the tray icon blinks
-  const unfocused = await app.evaluate(({ BrowserWindow }) => { const w = BrowserWindow.getAllWindows()[0]; w.blur(); return !w.isFocused(); });
+  const unfocused = await app.evaluate(({ BaseWindow }) => { const w = BaseWindow.getAllWindows().find(w => w.title === 'mumh5')!; w.blur(); return !w.isFocused(); });
   bob.sendText({ users: [aliceId] }, encodePoke('Wake up <b>now</b>'));
   const pokeDialog = page.getByRole('dialog', { name: 'bob poked you' });
   await pokeDialog.locator('.note', { hasText: 'Wake up <b>now</b>' }).waitFor();
@@ -1475,7 +1477,7 @@ try {
   const blinking = () => app.evaluate(() => (globalThis as any).__mumh5Tray.blinking as boolean);
   if (unfocused) {
     await within((async () => { while (!(await blinking())) await new Promise(r => setTimeout(r, 100)); })(), 'tray icon blinks');
-    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].focus());
+    await app.evaluate(({ BaseWindow }) => BaseWindow.getAllWindows().find(w => w.title === 'mumh5')!.focus());
     await within((async () => { while (await blinking()) await new Promise(r => setTimeout(r, 100)); })(), 'blinking stops on focus');
     console.log('ok: tray icon blinks until the window is focused');
   } else console.log('skip: window cannot lose focus on this display, tray blinking not checked');

@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 // What a dev run needs to look like the user's app; Chromium's caches rebuild themselves
-const COPIED = ['identities.json', 'saved-state.json', 'saved-state.json.bak', 'sounds', 'sounds.json', 'tray.json', 'Preferences', 'Local Storage', 'IndexedDB'];
+const COPIED = ['identities.json', 'saved-state.json', 'saved-state.json.bak', 'sounds', 'sounds.json', 'tray.json', 'window-frame.json', 'Preferences', 'Local Storage', 'IndexedDB'];
 
 // Lock files belong to the running copy, and file__ databases to the installed app's page
 const wanted = (source: string) => {

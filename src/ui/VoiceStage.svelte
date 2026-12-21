@@ -13,7 +13,7 @@
   import ResizeHandle from './ResizeHandle.svelte';
   import ShareStats from './ShareStats.svelte';
   import ZoomView from './ZoomView.svelte';
-  import { raiseWindow } from '../lib/popup-look.ts';
+  import { popupContent, raiseWindow } from '../lib/popup-look.ts';
   import { mount, unmount } from 'svelte';
   import { t } from '../lib/i18n.svelte.ts';
 
@@ -207,7 +207,7 @@
   // empty page that gets the same stream; sound keeps coming from the main window.
   let popup: Window | null = null;
   let popView: ReturnType<typeof mount> | null = null;
-  let popTheme: MutationObserver | null = null;
+  let disposePopup: (() => void) | null = null;
   // Props of the picture in the window; it follows them like any component
   const popProps = $state<{ stream: MediaStream | null; mirror: boolean; ondblclick?: () => void }>({ stream: null, mirror: false });
   let spotVideo = $state<HTMLVideoElement>();
@@ -228,34 +228,19 @@
     popup = w;
     share.poppedOut = true;
     const doc = w.document;
-    // The app's styles and theme, so the zoom panel looks as it does here
-    for (const el of document.querySelectorAll<HTMLLinkElement | HTMLStyleElement>('link[rel="stylesheet"], style')) {
-      const copy = el.cloneNode(true) as HTMLElement;
-      // The empty page has no address of its own to resolve a relative one against
-      if (el instanceof HTMLLinkElement) copy.setAttribute('href', el.href);
-      doc.head.append(copy);
-    }
-    const theme = () => {
-      for (const a of [...doc.documentElement.attributes]) doc.documentElement.removeAttribute(a.name);
-      for (const a of document.documentElement.attributes) doc.documentElement.setAttribute(a.name, a.value);
-    };
-    theme();
-    popTheme = new MutationObserver(theme);
-    popTheme.observe(document.documentElement, { attributes: true });
-    doc.body.style.cssText = 'margin:0;background:#000;overflow:hidden';
-    const box = doc.createElement('div');
-    box.style.cssText = 'position:relative;width:100vw;height:100vh;display:flex;overflow:hidden;user-select:none';
-    doc.body.replaceChildren(box);
+    const { content, dispose } = popupContent(w, 'mumh5-stream');
+    disposePopup = dispose;
+    content.style.cssText += 'position:relative;display:flex;overflow:hidden;background:#000;user-select:none';
     popProps.stream = focused;
-    popProps.ondblclick = () => { if (doc.fullscreenElement) doc.exitFullscreen(); else box.requestFullscreen().catch(() => {}); };
-    popView = mount(ZoomView, { target: box, props: popProps });
+    popProps.ondblclick = () => { if (doc.fullscreenElement) doc.exitFullscreen(); else content.requestFullscreen().catch(() => {}); };
+    popView = mount(ZoomView, { target: content, props: popProps });
     w.addEventListener('pagehide', () => { if (popup === w) closePopup(); });
   }
   function closePopup() {
     if (popView) unmount(popView);
     popView = null;
-    popTheme?.disconnect();
-    popTheme = null;
+    disposePopup?.();
+    disposePopup = null;
     popup = null;
     share.poppedOut = false;
   }

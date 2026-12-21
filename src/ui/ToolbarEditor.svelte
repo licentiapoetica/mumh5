@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { captionHeight } from '../lib/caption-height.ts';
   import Icon from './Icon.svelte';
   import { store } from '../lib/settings.svelte.ts';
   import { ui } from '../lib/ui.svelte.ts';
@@ -24,7 +25,7 @@
     const r = el.getBoundingClientRect();
     pos = {
       x: Math.max(8, Math.min(q.x, window.innerWidth - r.width - 8)),
-      y: Math.max(8, Math.min(q.y, window.innerHeight - r.height - 8))
+      y: Math.max(captionHeight() + 8, Math.min(q.y, window.innerHeight - r.height - 8))
     };
   });
 
@@ -119,8 +120,8 @@
 </div>
 
 <style>
-  .catcher { position: fixed; inset: 0; z-index: 200; }
-  .pop { position: fixed; z-index: 201; width: min(320px, calc(100vw - 16px)); max-height: calc(100dvh - 16px); display: flex; flex-direction: column; padding: 10px; background: var(--bg-1); border: 1px solid var(--line-strong); }
+  .catcher { position: fixed; inset: var(--caption-h, 0px) 0 0; z-index: 200; }
+  .pop { position: fixed; z-index: 201; width: min(320px, calc(100vw - 16px)); max-height: calc(100dvh - 16px - var(--caption-h, 0px)); display: flex; flex-direction: column; padding: 10px; background: var(--bg-1); border: 1px solid var(--line-strong); }
   h2 { margin: 2px 4px 8px; font-size: 11px; font-weight: 650; letter-spacing: 0.07em; text-transform: uppercase; color: var(--text-dim); }
   ol { flex: 1; min-height: 0; overflow-y: auto; margin: 0; padding: 0; list-style: none; }
   li { display: flex; align-items: center; gap: 2px; min-height: 30px; padding-right: 2px; }

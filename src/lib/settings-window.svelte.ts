@@ -1,7 +1,7 @@
 import { mount, unmount } from 'svelte';
 import SettingsWindow from '../ui/SettingsWindow.svelte';
 import { startHints } from './hints.ts';
-import { followLook, raiseWindow } from './popup-look.ts';
+import { popupContent, raiseWindow } from './popup-look.ts';
 import { fixSelects } from './popup-select.ts';
 import { desktop } from './native.ts';
 import { ui } from './ui.svelte.ts';
@@ -51,11 +51,8 @@ class SettingsWindowStore {
     const doc = w.document;
     doc.head.replaceChildren();
     doc.title = t('settings.title');
-    this.unfollow = followLook(doc);
-
-    const box = doc.createElement('div');
-    box.style.height = '100%';
-    doc.body.replaceChildren(box);
+    const { content, dispose } = popupContent(w, 'mumh5-settings');
+    this.unfollow = dispose;
     startHints(doc);
 
     this.win = w;
@@ -73,7 +70,7 @@ class SettingsWindowStore {
 
     const props = $state({ tab, jump: null as { tab: Tab } | null, onclose: () => this.close(), asking: () => this.promptHere });
     this.props = props;
-    this.view = mount(SettingsWindow, { target: box, props });
+    this.view = mount(SettingsWindow, { target: content, props });
     this.isOpen = true;
     w.focus();
     return true;

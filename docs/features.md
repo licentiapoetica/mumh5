@@ -70,6 +70,7 @@
 
 - Three layouts: channels on top (the default), channels left and members right, or chat left and channels right
 - 100 color schemes with a search box. Eleven are made by hand, the rest are generated from a hue and an accent
+- [Theme plugins](theme-plugins.md) add variants and CSS effects, and can draw their own window frame in the desktop app. Import and export plugins under Settings → Appearance
 
 ## Sounds
 

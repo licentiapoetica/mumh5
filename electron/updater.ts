@@ -3,7 +3,7 @@
 // install.sh); the deb, the copy in /opt and macOS keep the link to the release page. Nothing is
 // contacted until the user asks: the renderer's check says a build is out, and "Download and
 // restart" is the first request for the update files.
-import { app, BrowserWindow, ipcMain } from 'electron';
+import { app, ipcMain } from 'electron';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { autoUpdater as builtinUpdater, BaseUpdater, type AppUpdater } from 'electron-updater';
@@ -66,10 +66,11 @@ export function installSupported(): boolean {
 
 let state: InstallState = IDLE_INSTALL;
 let updater: AppUpdater | null = null;
+let reportState: (state: InstallState) => void;
 
 function set(next: Partial<InstallState>): void {
   state = { ...state, ...next };
-  for (const win of BrowserWindow.getAllWindows()) if (!win.isDestroyed()) win.webContents.send('update:state', state);
+  reportState(state);
 }
 
 function configure(): AppUpdater {
@@ -114,7 +115,8 @@ async function download(): Promise<void> {
   }
 }
 
-export function setupUpdater(): void {
+export function setupUpdater(report: (state: InstallState) => void): void {
+  reportState = report;
   ipcMain.handle('update:supported', () => installSupported());
   ipcMain.handle('update:state', () => state);
   ipcMain.handle('update:download', () => download());

@@ -3,6 +3,7 @@
   import { ui } from '../lib/ui.svelte.ts';
   import { settingsWindow } from '../lib/settings-window.svelte.ts';
   import { t } from '../lib/i18n.svelte.ts';
+  import { captionHeight } from '../lib/caption-height.ts';
 
   const q = $derived(ui.quickAudio!);
   const s = voice.settings;
@@ -18,7 +19,7 @@
     const below = q.bottom + 8;
     pos = {
       x: Math.max(8, Math.min(q.x - r.width / 2, window.innerWidth - r.width - 8)),
-      y: below + r.height <= window.innerHeight - 8 ? below : Math.max(8, q.top - r.height - 8)
+      y: Math.max(captionHeight() + 8, below + r.height <= window.innerHeight - 8 ? below : q.top - r.height - 8)
     };
   });
 
@@ -70,8 +71,8 @@
 </div>
 
 <style>
-  .catcher { position: fixed; inset: 0; z-index: 200; }
-  .pop { position: fixed; z-index: 201; width: 260px; padding: 12px 14px 10px; background: var(--bg-1); border: 1px solid var(--line-strong); }
+  .catcher { position: fixed; inset: var(--caption-h, 0px) 0 0; z-index: 200; }
+  .pop { position: fixed; z-index: 201; width: 260px; max-height: calc(100dvh - 16px - var(--caption-h, 0px)); overflow-y: auto; padding: 12px 14px 10px; background: var(--bg-1); border: 1px solid var(--line-strong); }
   label { margin-top: 10px; }
   label:first-child { margin-top: 0; }
   select { font-size: 13px; padding: 6px 8px; }
