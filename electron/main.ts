@@ -458,6 +458,11 @@ function createFrame(view: WebContentsView, mode: DesktopFrame, bounds?: Rectang
   win.on('hide', visibility);
   win.on('minimize', visibility);
   win.on('restore', visibility);
+  // A frame change waits while the window is minimized (switchFrame). Focus too, in case a Wayland
+  // compositor brings it back without a restore. Not from inside the window's own event.
+  const resume = () => { if (frameMode !== requestedFrameMode) setImmediate(switchFrame); };
+  win.on('restore', resume);
+  win.on('focus', resume);
   win.on('maximize', reportFrame);
   win.on('unmaximize', reportFrame);
   if (emulatedMaximize(mode)) win.on('resize', reportFrame);
@@ -472,32 +477,22 @@ function createFrame(view: WebContentsView, mode: DesktopFrame, bounds?: Rectang
 function switchFrame() {
   const win = mainWindow, view = mainView;
   if (!win || !view || frameMode === requestedFrameMode || win.isFullScreen()) return;
+  // A new window cannot be put into the taskbar minimized: a window never shown does not minimize on
+  // Linux, and a Wayland compositor may ignore minimize() on a window it has not set up yet, without
+  // Electron being able to tell. So a minimized window keeps its frame until it comes back (restore
+  // or focus in createFrame).
+  if (win.isMinimized() && !win.isFocused()) return;
   const bounds = win.getNormalBounds();
-  const shown = win.isVisible(), focused = win.isFocused();
-  const minimized = win.isMinimized(), maximized = isMaximized(win, frameMode);
+  // A focused window is on screen even where Electron still counts it as minimized, so not visible
+  const focused = win.isFocused(), shown = win.isVisible() || focused;
+  const maximized = isMaximized(win, frameMode);
   // The frame is a constructor option. Move the view so live connections, popups and drafts stay.
   win.contentView.removeChildView(view);
   const next = createFrame(view, requestedFrameMode, bounds);
   mainWindow = next;
   frameMode = requestedFrameMode;
-  // A window never shown cannot be minimized into the taskbar on Linux, so a minimized one is shown
-  // and then minimized (minimized windows also count as not visible there, so this comes first).
-  // maximize() shows a hidden window: in the tray it stays hidden and maximizes once shown.
-  if (minimized) {
-    // Only a mapped window minimizes, and Electron does not say when a Wayland compositor has set it
-    // up, so it is asked again until it took (measured: ignored right after showing, taken later)
-    next.once('show', () => {
-      let tries = 0;
-      const minimize = () => {
-        if (next.isDestroyed() || next.isMinimized() || tries++ >= 20) return;
-        next.minimize();
-        setTimeout(minimize, 100);
-      };
-      setImmediate(minimize);
-    });
-    if (maximized) next.maximize();
-    next.showInactive();
-  } else if (!shown) {
+  // maximize() shows a hidden window: in the tray it stays hidden and maximizes once shown
+  if (!shown) {
     if (maximized) next.once('show', () => next.maximize());
   } else {
     if (maximized) next.maximize();

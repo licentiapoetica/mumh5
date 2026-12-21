@@ -43,8 +43,15 @@ try {
   const appFrame = page.locator('.app-frame');
   const caption = page.locator('.window-caption');
   const configure = page.getByRole('button', { name: 'Configure', exact: true });
-  const frame = (on = app) => on.evaluate(({ BaseWindow, WebContentsView }) => {
-    const main = BaseWindow.getAllWindows().find(w => w.contentView.children.some(view => view instanceof WebContentsView))!;
+  const frame = (on = app) => on.evaluate(async ({ BaseWindow, WebContentsView }) => {
+    // While the frame switches, the page moves from the old window to the new one
+    const find = () => BaseWindow.getAllWindows().find(w => !w.isDestroyed() && w.contentView.children.some(view => view instanceof WebContentsView));
+    let main = find();
+    for (let attempt = 0; !main && attempt < 40; attempt++) {
+      await new Promise(resolve => setTimeout(resolve, 50));
+      main = find();
+    }
+    if (!main) throw new Error('No window holds the page');
     const view = main.contentView.children.find(v => v instanceof WebContentsView) as Electron.WebContentsView;
     return {
       id: main.id, contents: view.webContents.id, maximized: main.isMaximized(), minimized: main.isMinimized(),
@@ -187,17 +194,22 @@ try {
 
   await caption.getByRole('button', { name: 'Minimize window' }).click();
   await waitFor(async () => (await frame()).minimized);
-  // A frame change while minimized keeps the new window minimized in the taskbar, not lost
+  // A frame change waits while minimized (a new window cannot go to the taskbar minimized) and
+  // happens when the window comes back
   const minimizedWindow = await frame();
   await page.evaluate(() => window.mumh5Native!.windowFrame.setMode('custom'));
-  await waitFor(async () => (await frame()).id !== minimizedWindow.id);
-  // Minimized counts as not visible on Linux; a window that was never mapped never minimizes
-  await waitFor(async () => (await frame()).minimized);
-  const replaced = await frame();
-  await page.evaluate(() => window.mumh5Native!.windowFrame.setMode('transparent'));
-  await waitFor(async () => (await frame()).id !== replaced.id);
+  await new Promise(resolve => setTimeout(resolve, 500));
+  const waiting = await frame();
+  assert.equal(waiting.id, minimizedWindow.id, 'a minimized window keeps its frame');
+  assert.ok(waiting.minimized);
   await page.evaluate(() => window.mumh5Native!.showWindow());
-  await waitFor(async () => !(await frame()).minimized);
+  await waitFor(async () => (await frame()).id !== minimizedWindow.id);
+  await waitFor(async () => { const now = await frame(); return now.visible && !now.minimized; });
+  await page.locator('.app-frame[data-window-frame="custom"]').waitFor();
+  const restored = await frame();
+  await page.evaluate(() => window.mumh5Native!.windowFrame.setMode('transparent'));
+  await waitFor(async () => (await frame()).id !== restored.id);
+  await page.locator('.app-frame[data-window-frame="transparent"]').waitFor();
   if (process.platform !== 'darwin') {
     await caption.getByRole('button', { name: 'Close window' }).click();
     await waitFor(async () => !(await frame()).visible);

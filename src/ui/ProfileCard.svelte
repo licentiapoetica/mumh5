@@ -80,6 +80,8 @@
       if (sheet || !el) return;
       const a = anchorBox(o);
       const vw = window.innerWidth, vh = window.innerHeight, w = el.offsetWidth, h = el.offsetHeight;
+      // A frameless theme's caption (WindowCaption) covers the top of the window
+      const top = (parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--caption-h')) || 0) + EDGE;
       // The row scrolled out of sight: nothing left to point at
       if (o.el?.isConnected && (a.bottom < 0 || a.top > vh)) return close();
       let x: number, y: number;
@@ -95,7 +97,7 @@
         if (!right && x < EDGE && a.right + SIDE_GAP + w <= vw - EDGE) { x = a.right + SIDE_GAP; side = 'right'; }
         y = a.top;
       }
-      pos = { x: Math.max(EDGE, Math.min(x, vw - w - EDGE)), y: Math.max(EDGE, Math.min(y, vh - h - EDGE)) };
+      pos = { x: Math.max(EDGE, Math.min(x, vw - w - EDGE)), y: Math.max(top, Math.min(y, vh - h - EDGE)) };
     };
     place();
     const ro = new ResizeObserver(place);
@@ -193,7 +195,7 @@
 <style>
   .scrim { position: fixed; inset: 0; z-index: 90; background: rgb(0 0 0 / 0.5); }
   .card {
-    position: fixed; z-index: 91; width: 320px; max-height: calc(100vh - 16px); overflow-y: auto;
+    position: fixed; z-index: 91; width: 320px; max-height: calc(100vh - 16px - var(--caption-h, 0px)); overflow-y: auto;
     background: var(--bg-1); border: 1px solid var(--line-strong);
     animation: pop 130ms var(--ease);
     /* Still scrolls in a short window, without a scrollbar cutting into the banner */

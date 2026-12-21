@@ -7,12 +7,16 @@
   const maxLabel = $derived(maximized ? t('window.restore') : t('window.maximize'));
 
   // Dialogs and the docked theme creator of the main window are fixed to the viewport; they start
-  // below the caption (where a theme puts it), so their own close buttons are not under ours.
+  // below the caption, so their own close buttons are not under ours. Only a caption along the top
+  // counts: one a theme moves to the bottom or a side would leave them no room.
   // Popups place their content below the caption themselves (.popup-content).
   function offset(node: HTMLElement) {
     if (popup) return;
     const root = node.ownerDocument.documentElement, view = node.ownerDocument.defaultView!;
-    const set = () => root.style.setProperty('--caption-h', `${Math.max(0, Math.round(node.getBoundingClientRect().bottom))}px`);
+    const set = () => {
+      const bottom = Math.round(node.getBoundingClientRect().bottom);
+      root.style.setProperty('--caption-h', `${bottom > 0 && bottom < view.innerHeight / 2 ? bottom : 0}px`);
+    };
     const resize = new ResizeObserver(set);
     resize.observe(node);
     view.addEventListener('resize', set);
