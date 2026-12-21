@@ -226,7 +226,9 @@ try {
   const rootCorner = (px: string) => page.waitForFunction(v => getComputedStyle(document.documentElement).getPropertyValue('--r-icons').trim() === v, px);
   await settingsPopup.getByRole('slider', { name: 'Icon buttons' }).fill('6');
   await rootCorner('6px');
-  await settingsPopup.waitForFunction(() => getComputedStyle(document.querySelector('.modal header .icon-btn')!).borderTopLeftRadius === '6px');
+  await settingsPopup.waitForFunction(() => getComputedStyle(document.documentElement).getPropertyValue('--r-icons').trim() === '6px');
+  // The window's own close button is enough; the dialog adds none
+  assert.equal(await settingsPopup.getByRole('dialog', { name: 'Settings' }).getByRole('button', { name: 'Close', exact: true }).count(), 0);
   // The question of a reset is asked in that window
   await settingsPopup.getByRole('button', { name: 'Reset rounded corners', exact: true }).click();
   await settingsPopup.getByRole('button', { name: 'Reset', exact: true }).click();

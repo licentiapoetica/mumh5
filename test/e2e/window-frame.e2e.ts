@@ -45,14 +45,16 @@ try {
   const configure = page.getByRole('button', { name: 'Configure', exact: true });
   const frame = (on = app) => on.evaluate(async ({ BaseWindow, WebContentsView }) => {
     // While the frame switches, the page moves from the old window to the new one
-    const find = () => BaseWindow.getAllWindows().find(w => !w.isDestroyed() && w.contentView.children.some(view => view instanceof WebContentsView));
+    // Popups are views in windows too; theirs start as about:blank
+    const isMain = (v: unknown) => v instanceof WebContentsView && v.webContents.getURL() !== 'about:blank';
+    const find = () => BaseWindow.getAllWindows().find(w => !w.isDestroyed() && w.contentView.children.some(isMain));
     let main = find();
     for (let attempt = 0; !main && attempt < 40; attempt++) {
       await new Promise(resolve => setTimeout(resolve, 50));
       main = find();
     }
     if (!main) throw new Error('No window holds the page');
-    const view = main.contentView.children.find(v => v instanceof WebContentsView) as Electron.WebContentsView;
+    const view = main.contentView.children.find(isMain) as Electron.WebContentsView;
     return {
       id: main.id, contents: view.webContents.id, maximized: main.isMaximized(), minimized: main.isMinimized(),
       visible: main.isVisible(), fullscreen: main.isFullScreen()
@@ -145,7 +147,8 @@ try {
 
   // Transparent: the desktop shows where the plugin leaves the window clear
   const png = await app.evaluate(async ({ BaseWindow, WebContentsView }) => {
-    const view = BaseWindow.getAllWindows().flatMap(w => w.contentView.children).find(v => v instanceof WebContentsView)!;
+    const view = BaseWindow.getAllWindows().flatMap(w => w.contentView.children)
+      .find(v => v instanceof WebContentsView && v.webContents.getURL() !== 'about:blank') as Electron.WebContentsView;
     return (await view.webContents.capturePage()).toPNG().toString('base64');
   });
   const alpha = await page.evaluate(async data => {
@@ -174,12 +177,20 @@ try {
     el.value = String(v);
     el.dispatchEvent(new Event('input', { bubbles: true }));
   }, value);
+  // The open Settings window moves into the new frame too, with its page kept
+  const prefsCaption = prefs.locator('.popup-frame .window-caption');
+  await prefsCaption.waitFor();
+  await prefs.evaluate(() => { (window as unknown as { kept: boolean }).kept = true; });
   await frameChoice('System').click();
   await caption.waitFor({ state: 'detached' });
   assert.equal(await appFrame.getAttribute('data-window-frame'), 'system');
+  await prefsCaption.waitFor({ state: 'detached' });
   await frameChoice('From theme').click();
   await caption.waitFor();
   assert.equal(await appFrame.getAttribute('data-window-frame'), 'transparent');
+  await prefs.locator('.popup-frame[data-window-frame="transparent"] .window-caption').waitFor();
+  assert.ok(await prefs.evaluate(() => (window as unknown as { kept?: boolean }).kept), 'the settings page was not reloaded');
+  assert.equal(await prefs.getByRole('dialog', { name: 'Settings' }).getByRole('button', { name: 'Close', exact: true }).count(), 0);
   assert.equal(await radius(), '48px');
   await windowCorner(10);
   await page.waitForFunction(() => getComputedStyle(document.querySelector('.app-frame')!).borderTopLeftRadius === '10px');

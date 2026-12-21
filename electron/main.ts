@@ -320,7 +320,10 @@ ipcMain.on('window:show', e => {
 
 // The app's own pop-up windows by frame name. A page's focus() does not bring one forward on
 // Wayland (seen on KDE), asking from here does.
-const popups = new Map<string, { win: BrowserWindow; mode: DesktopFrame }>();
+// Each is a native window around the page's view, like the main window, so a frame change can move
+// the page into a new window without reloading it.
+interface Popup { name: string; win: BaseWindow; view: WebContentsView; mode: DesktopFrame; options: BrowserWindowConstructorOptions }
+const popups = new Map<string, Popup>();
 ipcMain.on('window:raise', (_e, name: string) => {
   const win = popups.get(String(name))?.win;
   if (!win) return;
@@ -375,7 +378,9 @@ const popupOptions = new Map<string, BrowserWindowConstructorOptions>([
 ]);
 
 function windowFor(contents: WebContents): BaseWindow | null {
-  return mainView?.webContents === contents ? mainWindow : BrowserWindow.fromWebContents(contents);
+  if (mainView?.webContents === contents) return mainWindow;
+  for (const popup of popups.values()) if (popup.view.webContents === contents) return popup.win;
+  return BrowserWindow.fromWebContents(contents);
 }
 
 function reportFrame() {
@@ -390,6 +395,7 @@ ipcMain.on('window:setFrameMode', (e, mode: unknown) => {
   requestedFrameMode = mode;
   switchFrame();
   reportFrame();
+  switchPopups();
 });
 
 ipcMain.handle('window:popupFrame', (e, name: unknown) => {
@@ -503,6 +509,107 @@ function switchFrame() {
   reportFrame();
 }
 
+function reportPopup(popup: Popup) {
+  const { win, mode, name } = popup;
+  if (win.isDestroyed() || !mainView || mainView.webContents.isDestroyed()) return;
+  mainView.webContents.send('window:popupFrameState', name, { mode, maximized: isMaximized(win, mode), fullscreen: win.isFullScreen() });
+}
+
+function popupFrame(popup: Popup, bounds?: Rectangle): BaseWindow {
+  const { view, mode, options } = popup;
+  const transparent = mode === 'transparent';
+  const background = transparent ? '#00000000' : options.backgroundColor ?? '#141518';
+  const win = new BaseWindow({
+    width: options.width, height: options.height, minWidth: options.minWidth, minHeight: options.minHeight, ...bounds,
+    title: options.title, backgroundColor: background,
+    frame: mode === 'system', transparent, show: false, autoHideMenuBar: true,
+    icon: path.join(__dirname, '../dist/icon.png')
+  });
+  const fit = () => {
+    const [width, height] = win.getContentSize();
+    view.setBounds({ x: 0, y: 0, width, height });
+  };
+  view.setBackgroundColor(background);
+  win.contentView.addChildView(view);
+  fit();
+  win.on('resize', fit);
+  win.on('focus', () => view.webContents.focus());
+  const report = () => reportPopup(popup);
+  win.on('maximize', report);
+  win.on('unmaximize', report);
+  if (emulatedMaximize(mode)) win.on('resize', report);
+  win.on('enter-full-screen', report);
+  win.on('leave-full-screen', () => {
+    report();
+    setImmediate(switchPopups);
+  });
+  // Like the main window, a minimized one changes its frame when it comes back
+  const resume = () => { if (popup.mode !== requestedFrameMode) setImmediate(switchPopups); };
+  win.on('restore', resume);
+  win.on('focus', resume);
+  win.on('closed', () => {
+    if (popup.win !== win) return;
+    if (popups.get(popup.name) === popup) popups.delete(popup.name);
+    if (!view.webContents.isDestroyed()) view.webContents.close();
+  });
+  return win;
+}
+
+// window.open of the app's own windows: the page Chromium made for it goes into a view of ours
+function openPopup(name: string, options: BrowserWindowConstructorOptions, created: BrowserWindowConstructorOptions): WebContents {
+  const guest = (created as { webContents?: WebContents }).webContents;
+  const view = new WebContentsView(guest ? { webContents: guest } : { webPreferences: created.webPreferences });
+  const popup: Popup = {
+    name, view, mode: requestedFrameMode,
+    options: { ...options, width: created.width ?? options.width, height: created.height ?? options.height },
+    win: null as unknown as BaseWindow
+  };
+  popup.win = popupFrame(popup);
+  popups.set(name, popup);
+  const contents = view.webContents;
+  contents.on('page-title-updated', (_e, title) => {
+    popup.options.title = title;
+    if (!popup.win.isDestroyed()) popup.win.setTitle(title);
+  });
+  // window.close() from the page (or from the app, which opened it) closes only a BrowserWindow by itself
+  (contents as unknown as NodeJS.EventEmitter).on('close', () => { if (!popup.win.isDestroyed()) popup.win.close(); });
+  contents.on('destroyed', () => { if (!popup.win.isDestroyed()) popup.win.destroy(); });
+  // Links in those windows (the update download) go to the browser, like those in the app
+  contents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:\/\//i.test(url)) shell.openExternal(url);
+    return { action: 'deny' };
+  });
+  contents.on('will-navigate', (e, url) => {
+    e.preventDefault();
+    if (/^https?:\/\//i.test(url)) shell.openExternal(url);
+  });
+  popup.win.show();
+  reportPopup(popup);
+  return contents;
+}
+
+// Open popups move into windows with the new frame, as the main window does (switchFrame)
+function switchPopups() {
+  for (const popup of popups.values()) {
+    const win = popup.win;
+    if (win.isDestroyed() || popup.mode === requestedFrameMode || win.isFullScreen()) continue;
+    if (win.isMinimized() && !win.isFocused()) continue;
+    const bounds = win.getNormalBounds();
+    const focused = win.isFocused(), shown = win.isVisible() || focused;
+    const maximized = isMaximized(win, popup.mode);
+    win.contentView.removeChildView(popup.view);
+    popup.mode = requestedFrameMode;
+    popup.win = popupFrame(popup, bounds);
+    if (shown) {
+      if (maximized) popup.win.maximize();
+      if (focused) popup.win.show();
+      else popup.win.showInactive();
+    }
+    win.destroy();
+    reportPopup(popup);
+  }
+}
+
 function createWindow() {
   const view = new WebContentsView({
     webPreferences: {
@@ -528,42 +635,10 @@ function createWindow() {
   contents.setWindowOpenHandler(({ url, frameName }) => {
     const options = popupOptions.get(frameName);
     if (options && (url === 'about:blank' || url === '')) {
-      const transparent = requestedFrameMode === 'transparent';
-      return {
-        action: 'allow', overrideBrowserWindowOptions: {
-          ...options, autoHideMenuBar: true, frame: requestedFrameMode === 'system',
-          transparent, backgroundColor: transparent ? '#00000000' : options.backgroundColor
-        }
-      };
+      return { action: 'allow', createWindow: created => openPopup(frameName, options, created) };
     }
     if (/^https?:\/\//i.test(url)) shell.openExternal(url);
     return { action: 'deny' };
-  });
-  // Links in those windows (the update download) go to the browser, like those in the app
-  contents.on('did-create-window', (child, { frameName, options }) => {
-    const mode: DesktopFrame = options.transparent ? 'transparent' : options.frame === false ? 'custom' : 'system';
-    const popup = { win: child, mode };
-    popups.set(frameName, popup);
-    child.on('closed', () => { if (popups.get(frameName) === popup) popups.delete(frameName); });
-    const report = () => {
-      if (!child.isDestroyed() && !contents.isDestroyed()) {
-        contents.send('window:popupFrameState', frameName, { mode, maximized: isMaximized(child, mode), fullscreen: child.isFullScreen() });
-      }
-    };
-    child.on('maximize', report);
-    child.on('unmaximize', report);
-    if (emulatedMaximize(mode)) child.on('resize', report);
-    child.on('enter-full-screen', report);
-    child.on('leave-full-screen', report);
-    report();
-    child.webContents.setWindowOpenHandler(({ url }) => {
-      if (/^https?:\/\//i.test(url)) shell.openExternal(url);
-      return { action: 'deny' };
-    });
-    child.webContents.on('will-navigate', (e, url) => {
-      e.preventDefault();
-      if (/^https?:\/\//i.test(url)) shell.openExternal(url);
-    });
   });
   contents.on('will-navigate', (e, url) => {
     if (devUrl && url.startsWith(devUrl)) return;

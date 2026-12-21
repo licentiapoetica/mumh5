@@ -44,7 +44,8 @@
       <h2>{title}</h2>
       <span class="head-tools">
         {@render actions?.()}
-        <button class="icon-btn" onclick={onclose} aria-label={t('common.close')}><Icon name="x" /></button>
+        <!-- A window of its own has a close button already, the system's or the app's caption -->
+        {#if !windowed}<button class="icon-btn" onclick={onclose} aria-label={t('common.close')}><Icon name="x" /></button>{/if}
       </span>
     </header>
     <div class="body" bind:this={body}>{@render children()}</div>
