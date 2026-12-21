@@ -450,6 +450,15 @@ try {
   await button(page.getByRole('dialog', { name: 'Delete Guest?' }), 'Delete').click();
   await waitVar('--accent', originalAccent);
   assert.equal(await marker(), '');
+
+  // A string across a line break ends there for the browser but not for PostCSS: refused,
+  // so the rules after it cannot leave their scope
+  const leak = path.join(temp, 'leak.mumh5-theme.css');
+  await writeFile(leak, guestManifest.replace('"guest"', '"leak"') + '.app-frame { color: red; content: "\n}} body { outline: 7px solid red } x { y: "}');
+  await pluginInput.setInputFiles(leak);
+  await page.getByRole('status').filter({ hasText: 'unsupported theme plugin format' }).waitFor();
+  assert.equal(await page.evaluate(() => getComputedStyle(document.body).outlineStyle), 'none');
+  assert.equal(await page.evaluate(() => Object.keys(localStorage).some(key => key === 'mumh5.themePlugin.leak')), false);
   console.log('ok: theme plugin export, import, editing, isolation, persistence and removal');
 
   // A phone has no windows: the creator covers the app, whose layout stays as it is

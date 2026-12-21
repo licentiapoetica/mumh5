@@ -90,6 +90,31 @@ function scopedCss(nodes: ChildNode[], scope: string, namespace: string): string
   }).join('\n');
 }
 
+// PostCSS reads a string on past a line break, the browser ends it there, so the two would
+// disagree on where a rule ends. Without backslashes and comments every quote opens or closes one.
+function multilineString(css: string): boolean {
+  let quote = '';
+  for (const char of css) {
+    if (quote) {
+      if (char === quote) quote = '';
+      else if (char === '\n' || char === '\r' || char === '\f') return true;
+    } else if (char === '"' || char === "'") quote = char;
+  }
+  return quote !== '';
+}
+
+// The browser's own reading of the compiled sheet: one rule per source rule, and every style
+// rule inside an @scope, so nothing can reach other themes.
+function contained(compiled: string, expected: number): boolean {
+  const sheet = new CSSStyleSheet();
+  sheet.replaceSync(compiled);
+  const inside = (rules: CSSRuleList): boolean => Array.from(rules).every(rule =>
+    rule instanceof CSSScopeRule || rule instanceof CSSKeyframesRule
+    || (typeof CSSPropertyRule !== 'undefined' && rule instanceof CSSPropertyRule)
+    || ((rule instanceof CSSMediaRule || rule instanceof CSSSupportsRule) && inside(rule.cssRules)));
+  return sheet.cssRules.length === expected && inside(sheet.cssRules);
+}
+
 /** Reads a version 1 package and compiles its CSS for the app and each variant's preview. */
 export function parseThemePlugin(source: string): ThemePlugin | null {
   if (new TextEncoder().encode(source).length > THEME_PLUGIN_MAX) return null;
@@ -108,13 +133,15 @@ export function parseThemePlugin(source: string): ThemePlugin | null {
     // Check names before handing the sheet to the browser. The allowlist keeps CSS resource
     // loading out of this format, including inside custom properties and nested rules.
     const css = source.slice(header[0].length).replace(/\/\*[\s\S]*?\*\//g, '');
-    if (css.includes('\\') || css.includes('/*')
+    if (css.includes('\\') || css.includes('/*') || multilineString(css)
       || Array.from(css.matchAll(/([a-z_-][\w-]*)\(/gi), m => m[1].toLowerCase()).some(name => !functions.has(name))
       || Array.from(css.matchAll(/@([\w-]+)/g), m => m[1].toLowerCase()).some(name => !atRules.has(name))) return null;
 
     const scope = variants.flatMap(({ id }) => [`:root[data-theme="${id}"]`, `[data-theme-preview="${id}"]`]).join(', ');
-    const compiled = scopedCss(parse(css).nodes, scope, meta.id);
-    return compiled.includes('@scope (') ? { id: meta.id, name: meta.name.trim(), variants, source, css: compiled } : null;
+    const nodes = parse(css).nodes;
+    const compiled = scopedCss(nodes, scope, meta.id);
+    return compiled.includes('@scope (') && contained(compiled, nodes.filter(node => node.type !== 'comment').length)
+      ? { id: meta.id, name: meta.name.trim(), variants, source, css: compiled } : null;
   } catch {
     return null;
   }
