@@ -35,11 +35,10 @@
   import { identities } from './lib/identities.svelte.ts';
   import { session, sessions } from './lib/session.svelte.ts';
   import { ui } from './lib/ui.svelte.ts';
-  import { desktop, mumpeerSupported, windowState } from './lib/native.ts';
+  import { desktop, mumpeerSupported, windowState, type WindowFrameState } from './lib/native.ts';
   import { store, type SavedServer } from './lib/settings.svelte.ts';
   import { applyThemeStyle } from './lib/custom-themes.ts';
   import { studio } from './lib/theme-studio.svelte.ts';
-  import type { DesktopFrame } from './lib/theme-plugin.ts';
   import ThemeCreator from './ui/ThemeCreator.svelte';
   import { applyCorners, windowCorners } from './lib/corners.ts';
   import { settingsWindow } from './lib/settings-window.svelte.ts';
@@ -48,7 +47,7 @@
 
   $effect(() => startShortcuts());
 
-  let windowFrame = $state<{ mode: DesktopFrame; maximized: boolean; fullscreen: boolean }>({ mode: 'system', maximized: false, fullscreen: false });
+  let windowFrame = $state<WindowFrameState>({ mode: 'system', maximized: false, fullscreen: false, snapped: false });
   $effect(() => desktop?.windowFrame.onState(state => (windowFrame = state)));
   $effect(() => desktop?.windowFrame.setMode(studio.desktopFrame));
 

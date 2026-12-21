@@ -18,6 +18,9 @@ import { pickColor } from './portal-color.ts';
 import { seedDevProfile } from './dev-profile.ts';
 import { setupUpdater } from './updater.ts';
 import type { DesktopFrame } from '../src/lib/theme-plugin.ts';
+import type { WindowFrameState } from '../src/lib/native.ts';
+import { watchKWinSnap } from './kwin-snap.ts';
+import { watchX11Snap } from './x11-snap.ts';
 
 const devUrl = process.env.VITE_DEV_SERVER_URL;
 
@@ -347,6 +350,43 @@ let mainWindow: BaseWindow | null = null;
 let mainView: WebContentsView | null = null;
 let frameMode: DesktopFrame = 'system';
 let requestedFrameMode: DesktopFrame = 'system';
+let snappedTitles: ReadonlySet<string> = new Set();
+let snappedXids: ReadonlySet<number> = new Set();
+let kwinSnapMonitor: Promise<(() => void) | void> | undefined;
+let x11SnapMonitor: Promise<(() => void) | void> | undefined;
+
+function xid(win: BaseWindow) {
+  const handle = win.getNativeWindowHandle();
+  return os.endianness() === 'LE' ? handle.readUInt32LE() : handle.readUInt32BE(handle.length - 4);
+}
+
+function reportWindowSnap() {
+  reportFrame();
+  for (const popup of popups.values()) reportPopup(popup);
+}
+
+function watchWindowSnap(mode: DesktopFrame) {
+  if (mode === 'system' || process.platform !== 'linux') return;
+  if (process.env.DISPLAY && !onWayland()) {
+    x11SnapMonitor ??= watchX11Snap(() => {
+      const ids = [...popups.values()].filter(popup => popup.mode !== 'system').map(popup => xid(popup.win));
+      if (mainWindow && frameMode !== 'system') ids.push(xid(mainWindow));
+      return ids;
+    }, ids => {
+      snappedXids = ids;
+      reportWindowSnap();
+    }).catch(() => {});
+  }
+  kwinSnapMonitor ??= watchKWinSnap(titles => {
+    snappedTitles = titles;
+    reportWindowSnap();
+  }).catch(() => {});
+}
+
+app.on('will-quit', () => {
+  void kwinSnapMonitor?.then(stop => stop?.());
+  void x11SnapMonitor?.then(stop => stop?.());
+});
 
 // The page says which frame its theme wants only after it loaded; the last answer opens the first
 // window, so a frameless theme does not start in a framed window that is then replaced
@@ -383,9 +423,16 @@ function windowFor(contents: WebContents): BaseWindow | null {
   return BrowserWindow.fromWebContents(contents);
 }
 
+function windowFrameState(win: BaseWindow, mode: DesktopFrame): WindowFrameState {
+  return {
+    mode, maximized: isMaximized(win, mode), fullscreen: win.isFullScreen(),
+    snapped: mode !== 'system' && (snappedTitles.has(win.getTitle()) || (snappedXids.size > 0 && snappedXids.has(xid(win))))
+  };
+}
+
 function reportFrame() {
-  if (!mainWindow || !mainView) return;
-  mainView.webContents.send('window:frame', { mode: frameMode, maximized: isMaximized(mainWindow, frameMode), fullscreen: mainWindow.isFullScreen() });
+  if (!mainWindow || !mainView || mainWindow.isDestroyed() || mainView.webContents.isDestroyed()) return;
+  mainView.webContents.send('window:frame', windowFrameState(mainWindow, frameMode));
 }
 
 ipcMain.on('window:setFrameMode', (e, mode: unknown) => {
@@ -401,7 +448,7 @@ ipcMain.on('window:setFrameMode', (e, mode: unknown) => {
 ipcMain.handle('window:popupFrame', (e, name: unknown) => {
   if (e.sender !== mainView?.webContents || e.senderFrame !== e.sender.mainFrame || typeof name !== 'string') return null;
   const popup = popups.get(name);
-  return popup ? { mode: popup.mode, maximized: isMaximized(popup.win, popup.mode), fullscreen: popup.win.isFullScreen() } : null;
+  return popup ? windowFrameState(popup.win, popup.mode) : null;
 });
 
 ipcMain.on('window:frameControl', (e, action: unknown, name: unknown) => {
@@ -425,6 +472,7 @@ function focusPage(win: BaseWindow, view: WebContentsView) {
 }
 
 function createFrame(view: WebContentsView, mode: DesktopFrame, bounds?: Rectangle) {
+  watchWindowSnap(mode);
   const transparent = mode === 'transparent';
   const background = transparent ? '#00000000' : '#111214';
   const win = new BaseWindow({
@@ -519,11 +567,12 @@ function switchFrame() {
 function reportPopup(popup: Popup) {
   const { win, mode, name } = popup;
   if (win.isDestroyed() || !mainView || mainView.webContents.isDestroyed()) return;
-  mainView.webContents.send('window:popupFrameState', name, { mode, maximized: isMaximized(win, mode), fullscreen: win.isFullScreen() });
+  mainView.webContents.send('window:popupFrameState', name, windowFrameState(win, mode));
 }
 
 function popupFrame(popup: Popup, bounds?: Rectangle): BaseWindow {
   const { view, mode, options } = popup;
+  watchWindowSnap(mode);
   const transparent = mode === 'transparent';
   const background = transparent ? '#00000000' : options.backgroundColor ?? '#141518';
   const win = new BaseWindow({
@@ -577,6 +626,7 @@ function openPopup(name: string, options: BrowserWindowConstructorOptions, creat
   contents.on('page-title-updated', (_e, title) => {
     popup.options.title = title;
     if (!popup.win.isDestroyed()) popup.win.setTitle(title);
+    reportPopup(popup);
   });
   // window.close() from the page (or from the app, which opened it) closes only a BrowserWindow by itself
   (contents as unknown as NodeJS.EventEmitter).on('close', () => { if (!popup.win.isDestroyed()) popup.win.close(); });

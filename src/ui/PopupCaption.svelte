@@ -3,7 +3,7 @@
   import WindowCaption from './WindowCaption.svelte';
 
   let { name, root, frame }: { name: string; root: HTMLElement; frame: HTMLElement } = $props();
-  let state = $state<WindowFrameState>({ mode: 'system', maximized: false, fullscreen: false });
+  let state = $state<WindowFrameState>({ mode: 'system', maximized: false, fullscreen: false, snapped: false });
 
   $effect(() => desktop?.windowFrame.onPopupState(name, next => (state = next)));
   $effect(() => {

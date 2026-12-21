@@ -1,5 +1,5 @@
-// Just enough of the D-Bus wire protocol to talk to the desktop portal: marshalling, the session
-// bus connection with EXTERNAL authentication, method calls and signals.
+// The D-Bus wire protocol used by the desktop integrations: marshalling, the session bus
+// connection with EXTERNAL authentication, method calls and signals.
 // Values: numbers for y b n q i u d (b also as boolean), bigint for x t, strings for s o g,
 // [signature, value] for v, arrays for a and ( ), arrays of [key, value] for a{..}.
 import net from 'node:net';
@@ -293,6 +293,7 @@ export class Bus {
   private serial = 0;
   private pending = new Map<number, { resolve: (m: Message) => void; reject: (e: Error) => void }>();
   private listeners = new Set<(m: Message) => void>();
+  private methodHandler?: (m: Message) => boolean;
   private incoming = Buffer.alloc(0);
   private readonly socket: net.Socket;
 
@@ -363,6 +364,16 @@ export class Bus {
       for (const l of this.listeners) l(m);
       return;
     }
+    if (m.kind === Kind.Call && m.sender) {
+      const handled = this.methodHandler?.(m);
+      this.socket.write(encodeMessage({
+        kind: handled ? Kind.Return : Kind.Error,
+        serial: ++this.serial, destination: m.sender, replySerial: m.serial,
+        errorName: handled ? undefined : 'org.freedesktop.DBus.Error.UnknownMethod'
+      }));
+      return;
+    }
+    if (m.kind !== Kind.Return && m.kind !== Kind.Error) return;
     const p = m.replySerial !== undefined ? this.pending.get(m.replySerial) : undefined;
     if (!p) return;
     this.pending.delete(m.replySerial!);
@@ -371,6 +382,7 @@ export class Bus {
   }
 
   async call(o: CallOptions): Promise<Value[]> {
+    if (this.socket.destroyed) throw new Error('The D-Bus connection closed');
     const serial = ++this.serial;
     const reply = new Promise<Message>((resolve, reject) => this.pending.set(serial, { resolve, reject }));
     this.socket.write(encodeMessage({ kind: Kind.Call, serial, ...o }));
@@ -381,6 +393,8 @@ export class Bus {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
   }
+
+  onMethodCall(handler: (m: Message) => boolean) { this.methodHandler = handler; }
 
   close() { this.socket.destroy(); }
 }

@@ -10,11 +10,15 @@ export interface WindowFrameState {
   mode: DesktopFrame;
   maximized: boolean;
   fullscreen: boolean;
+  snapped: boolean;
 }
 
-// For plugins: where the window's edges are (data-window-state on .app-frame)
-export const windowState = (s: { maximized: boolean; fullscreen: boolean }) =>
-  s.fullscreen ? 'fullscreen' : s.maximized ? 'maximized' : 'normal';
+// For plugins: the window placement (data-window-state on .app-frame)
+export const windowState = (s: WindowFrameState) => {
+  if (s.fullscreen) return 'fullscreen';
+  if (s.maximized) return 'maximized';
+  return s.snapped ? 'snapped' : 'normal';
+};
 
 // What both the desktop app and the browser build (through the web proxy) provide
 export interface PlatformApi {
