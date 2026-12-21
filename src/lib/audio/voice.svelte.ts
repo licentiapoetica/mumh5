@@ -106,8 +106,9 @@ class VoiceEngine {
   private playback: AudioWorkletNode | null = null;
   private denoiser: AudioWorkletNode | null = null;
   private wakeLock: WakeLockSentinel | null = null;
-  // Phones: voice plays through a media element, see startOutputElement
+  // Phones, and another device in Firefox: voice plays through a media element, see startOutputElement
   private outputEl: HTMLAudioElement | null = null;
+  private outputDest: MediaStreamAudioDestinationNode | null = null;
   private direct = false;        // the output gain also feeds the context's own destination
   playingMedia = $state(false);  // the media element is playing (Media Session controls apply)
   private denoiseRun = 0;        // a load or node from an earlier run is stale
@@ -189,8 +190,12 @@ class VoiceEngine {
   async refreshDevices(): Promise<void> {
     if (!navigator.mediaDevices?.enumerateDevices) return;
     const all = await navigator.mediaDevices.enumerateDevices();
-    const map = (kind: MediaDeviceKind) => all.filter(d => d.kind === kind && d.deviceId !== 'communications')
-      .map(d => ({ id: d.deviceId, label: d.label || (d.deviceId === 'default' ? t('common.systemDefault') : t('voice.unnamedDevice')) }));
+    const map = (kind: MediaDeviceKind) => {
+      const list = all.filter(d => d.kind === kind && d.deviceId !== 'communications')
+        .map(d => ({ id: d.deviceId, label: d.label || (d.deviceId === 'default' ? t('common.systemDefault') : t('voice.unnamedDevice')) }));
+      // Firefox lists no default entry, which would leave no way back to following the system
+      return list.some(d => d.id === 'default') ? list : [{ id: 'default', label: t('common.systemDefault') }, ...list];
+    };
     this.inputDevices = map('audioinput');
     this.outputDevices = map('audiooutput');
   }
@@ -249,7 +254,6 @@ class VoiceEngine {
       for (const [s, g] of this.sessionGains) this.playback.port.postMessage({ session: s, gain: g });
       this.playback.connect(this.outputGainNode).connect(ctx.destination);
       this.direct = true;
-      if (android && !inAndroidShell()) this.startOutputElement(ctx);  // the shell has its own service notification
 
       this.inputGainNode = new GainNode(ctx, { gain: this.settings.inputGain });
       this.capture = new AudioWorkletNode(ctx, 'mumh5-capture', { numberOfOutputs: 0 });
@@ -514,8 +518,16 @@ class VoiceEngine {
 
   // Android stops a page in the background unless it plays media it knows about, which shows as a
   // notification with controls. Web Audio alone does not count, so on phones the mix goes through
-  // an audio element. The context's own output carries it until the element really plays, and
-  // again whenever the element is paused (blocked autoplay, or the system took the audio).
+  // an audio element (the shell has its own service notification). Firefox can send only media
+  // elements to another device (no setSinkId on the context), so there it does too while one is
+  // chosen. The context's own output carries the mix until the element really plays, and again
+  // whenever the element is paused (blocked autoplay, or the system took the audio).
+  private wantsOutputElement(ctx: AudioContext): boolean {
+    if (android && !inAndroidShell()) return true;
+    return this.settings.outputDevice !== 'default' && !('setSinkId' in ctx) && 'setSinkId' in HTMLMediaElement.prototype;
+  }
+
+  // Not played here: the device is set first, so nothing starts on the wrong one
   private startOutputElement(ctx: AudioContext): void {
     const out = this.outputGainNode;
     if (!out) return;
@@ -525,7 +537,7 @@ class VoiceEngine {
     el.srcObject = dest.stream;
     const route = (viaElement: boolean) => {
       if (this.outputEl !== el) return;
-      this.playingMedia = viaElement;
+      if (android) this.playingMedia = viaElement;
       if (viaElement && this.direct) { out.disconnect(ctx.destination); this.direct = false; }
       if (!viaElement && !this.direct) { out.connect(ctx.destination); this.direct = true; }
     };
@@ -533,8 +545,8 @@ class VoiceEngine {
     el.addEventListener('pause', () => { this.mediaNote('paused'); route(false); });
     el.addEventListener('error', () => this.mediaNote(`error ${el.error?.code ?? ''}`.trim()));
     this.outputEl = el;
+    this.outputDest = dest;
     this.mediaNote('started');
-    el.play().catch(e => this.mediaNote(`blocked (${(e as Error).name}), waiting for a tap`));
   }
 
   private lastMediaNote = '';
@@ -548,19 +560,38 @@ class VoiceEngine {
 
   private stopOutputElement(): void {
     const el = this.outputEl;
+    const dest = this.outputDest;
     this.outputEl = null;
+    this.outputDest = null;
     this.lastMediaNote = '';
     this.playingMedia = false;
     if (!el) return;
     el.pause();
     el.srcObject = null;
+    const out = this.outputGainNode;
+    if (!out || !this.ctx || this.ctx.state === 'closed') return;
+    if (dest) out.disconnect(dest);
+    if (!this.direct) { out.connect(this.ctx.destination); this.direct = true; }
   }
 
   private async applyOutputDevice(): Promise<void> {
     const device = this.settings.outputDevice === 'default' ? '' : this.settings.outputDevice;
-    const el = this.outputEl as (HTMLAudioElement & { setSinkId?: (id: string) => Promise<void> }) | null;
-    if (el?.setSinkId) await el.setSinkId(device).catch(() => {});
     const ctx = this.ctx as (AudioContext & { setSinkId?: (id: string) => Promise<void> }) | null;
+    if (ctx) {
+      const want = this.wantsOutputElement(ctx);
+      if (want && !this.outputEl) this.startOutputElement(ctx);
+      else if (!want && this.outputEl) this.stopOutputElement();
+    }
+    const el = this.outputEl as (HTMLAudioElement & { setSinkId?: (id: string) => Promise<void> }) | null;
+    if (el) {
+      try {
+        if (el.setSinkId) await el.setSinkId(device);
+      } catch (e) {
+        // Only the element carries voice where the context cannot change its device
+        if (!ctx?.setSinkId) this.error = t('voice.outputUnavailable', { error: (e as Error).message });
+      }
+      if (this.outputEl === el && el.paused) el.play().catch(e => this.mediaNote(`blocked (${(e as Error).name}), waiting for a tap`));
+    }
     if (!ctx?.setSinkId) return;
     try {
       await ctx.setSinkId(device);
