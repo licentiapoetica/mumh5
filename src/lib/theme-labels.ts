@@ -1,4 +1,5 @@
-import { t } from './i18n.svelte.ts';
+import { currentLanguage, t } from './i18n.svelte.ts';
+import type { ThemeLabels } from './theme-plugin.ts';
 // Names and notes of the built-in color schemes. A scheme without an entry shows its own English.
 // test/i18n-catalogs.test.ts checks that every scheme has one.
 const labels: Record<string, [() => string, () => string]> = {
@@ -104,5 +105,8 @@ const labels: Record<string, [() => string, () => string]> = {
   fog: [() => t('theme.fog'), () => t('themeNote.fog')]
 };
 
-export const themeName = (scheme: { id: string; name: string }): string => labels[scheme.id]?.[0]() ?? scheme.name;
-export const themeNote = (scheme: { id: string; note: string }): string => labels[scheme.id]?.[1]() ?? scheme.note;
+type Scheme = { id: string; labels?: Record<string, ThemeLabels> };
+export const themeName = (scheme: Scheme & { name: string }): string =>
+  labels[scheme.id]?.[0]() ?? scheme.labels?.[currentLanguage()]?.name ?? scheme.name;
+export const themeNote = (scheme: Scheme & { note: string }): string =>
+  labels[scheme.id]?.[1]() ?? scheme.labels?.[currentLanguage()]?.note ?? scheme.note;

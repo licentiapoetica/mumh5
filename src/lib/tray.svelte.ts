@@ -4,7 +4,6 @@ import { session, sessions } from './session.svelte.ts';
 import { voice, type TransmitMode } from './audio/voice.svelte.ts';
 import { ui } from './ui.svelte.ts';
 import { settingsWindow } from './settings-window.svelte.ts';
-import { store } from './settings.svelte.ts';
 import { studio } from './theme-studio.svelte.ts';
 import { INK, LAMP, lampStops } from './lamp.ts';
 import { t } from './i18n.svelte.ts';
@@ -121,7 +120,7 @@ export function startTray(): void {
         : deafened ? 'deafened' : muted ? 'muted' : voice.transmitting ? 'talking' : 'idle';
       const server = voiceSession?.server?.label ?? session.server?.label ?? '';
       const orbs = studio.shown?.indicator;
-      const accent = orbs ? orbs[look === 'talking' ? 'talking' : 'idle'].color : accentOf(store.settings.theme);
+      const accent = orbs ? orbs[look === 'talking' ? 'talking' : 'idle'].color : accentOf(studio.scheme);
       const state = { offline: t('tray.offline'), idle: t('home.connected'), talking: t('tray.talking'), muted: t('tray.muted'), deafened: t('tray.deafened') }[look];
       api.updateTray({
         icon: drawIcon(look, accent),

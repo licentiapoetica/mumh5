@@ -1,4 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron';
+import type { DesktopFrame } from '../src/lib/theme-plugin.ts';
+import type { WindowFrameState } from '../src/lib/native.ts';
 
 type Listener = (connId: string, ...args: any[]) => void;
 const listeners = {
@@ -39,6 +41,31 @@ contextBridge.exposeInMainWorld('mumh5Native', {
   attention: () => ipcRenderer.send('window:attention'),
   showWindow: () => ipcRenderer.send('window:show'),
   raiseWindow: (name: string) => ipcRenderer.send('window:raise', name),
+  windowFrame: {
+    setMode: (mode: DesktopFrame) => ipcRenderer.send('window:setFrameMode', mode),
+    control: (action: 'minimize' | 'maximize' | 'close', popup?: string) => ipcRenderer.send('window:frameControl', action, popup),
+    onState: (fn: (state: WindowFrameState) => void) => {
+      const listener = (_e: unknown, state: WindowFrameState) => fn(state);
+      ipcRenderer.on('window:frame', listener);
+      return () => { ipcRenderer.removeListener('window:frame', listener); };
+    },
+    onPopupState: (name: string, fn: (state: WindowFrameState) => void) => {
+      let waiting = true;
+      const listener = (_e: unknown, popup: string, state: WindowFrameState) => {
+        if (popup !== name) return;
+        waiting = false;
+        fn(state);
+      };
+      ipcRenderer.on('window:popupFrameState', listener);
+      ipcRenderer.invoke('window:popupFrame', name).then((state: WindowFrameState | null) => {
+        if (waiting && state) fn(state);
+      }).catch(() => {});
+      return () => {
+        waiting = false;
+        ipcRenderer.removeListener('window:popupFrameState', listener);
+      };
+    }
+  },
   // Calls fn with the current state, then on every change; returns the unsubscribe
   onWindowShown: (fn: (shown: boolean) => void) => {
     const listener = (_e: unknown, shown: boolean) => fn(shown);

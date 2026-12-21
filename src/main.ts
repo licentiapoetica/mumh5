@@ -19,6 +19,7 @@ import { useWorkerTimers } from './lib/worker-timer.ts';
 import { startAndroidControls } from './lib/android-controls.svelte.ts';
 import { connLog } from './lib/conn-log.svelte.ts';
 import { startMediaControls } from './lib/media-controls.svelte.ts';
+import { themePlugins } from './lib/theme-plugins.svelte.ts';
 
 if (isWeb) { proxyInfo.load(); useWorkerTimers(); }
 // Web build: the service worker makes the page installable and lets it open offline
@@ -26,6 +27,7 @@ if (isWeb && import.meta.env.PROD && 'serviceWorker' in navigator) {
   navigator.serviceWorker.register('./sw.js').catch(e => console.warn('Service worker not registered:', e));
 }
 
+themePlugins.start();
 mount(App, { target: document.getElementById('app')! });
 startTray();
 startTextMenu();

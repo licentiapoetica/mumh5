@@ -1,7 +1,7 @@
 import { mount, unmount } from 'svelte';
 import ThemeCreator from '../ui/ThemeCreator.svelte';
 import { startHints } from './hints.ts';
-import { followLook, raiseWindow } from './popup-look.ts';
+import { popupContent, raiseWindow } from './popup-look.ts';
 import { desktop } from './native.ts';
 import { studio } from './theme-studio.svelte.ts';
 import { t } from './i18n.svelte.ts';
@@ -30,11 +30,8 @@ class ThemeWindow {
     const doc = w.document;
     doc.head.replaceChildren();
     doc.title = t('creator.title');
-    this.unfollow = followLook(doc);
-
-    const box = doc.createElement('div');
-    box.style.height = '100%';
-    doc.body.replaceChildren(box);
+    const { content, dispose } = popupContent(w, 'mumh5-themes');
+    this.unfollow = dispose;
     startHints(doc);
 
     this.win = w;
@@ -47,7 +44,7 @@ class ThemeWindow {
     // Without this it would outlive the app, and keep it running with nothing behind it
     window.addEventListener('pagehide', () => this.close(), { signal: listeners.signal });
 
-    this.view = mount(ThemeCreator, { target: box });
+    this.view = mount(ThemeCreator, { target: content });
     studio.place = 'window';
     w.focus();
   }

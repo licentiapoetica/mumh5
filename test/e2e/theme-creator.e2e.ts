@@ -46,6 +46,7 @@ try {
     await on.screenshot({ path: path.join(process.env.SHOTS_DIR, `${name}.png`), animations: 'disabled' });
   };
   const settings = page.getByRole('dialog', { name: 'Settings' });
+  const appFrame = page.locator('.app-frame');
   const appearance = async () => {
     await button(page, 'Configure').click();
     await settings.getByRole('tab', { name: 'Appearance' }).click();
@@ -53,12 +54,12 @@ try {
 
   await appearance();
   const originalAccent = await rootVar('--accent');
-  const frameBefore = (await page.locator('.frame').boundingBox())!;
+  const frameBefore = (await appFrame.boundingBox())!;
 
   // Its own window: the app keeps its size and layout
   let win = await opening(button(page, 'Create theme'));
   assert.equal(await settings.count(), 0, 'Settings makes way for the preview');
-  assert.deepEqual(await page.locator('.frame').boundingBox(), frameBefore, 'the app is not resized');
+  assert.deepEqual(await appFrame.boundingBox(), frameBefore, 'the app is not resized');
   assert.equal(await panel(page).count(), 0, 'nothing is added to the app');
   assert.equal(await win.title(), 'Theme creator');
   console.log('ok: opens in its own window, the app keeps its layout');
@@ -359,6 +360,92 @@ try {
   await page.getByRole('radio', { name: 'Amoled', exact: true }).waitFor({ state: 'detached' });
   console.log('ok: a main button stays readable under the pointer');
 
+  // A plugin with two schemes: picked, edited in the creator, exported, removed and imported again
+  const sampleFile = path.join(temp, 'sample.mumh5-theme.css');
+  const palette = (accent: string, light: boolean) => light
+    ? `--bg-0: #e4e8ee; --bg-1: #eef1f5; --bg-2: #f8f9fb; --bg-3: #e9edf2; --bg-hover: #dde3ea; --bg-active: #d2dae4; --line: #c4ccd6; --text: #151c25; --text-dim: #424c58; --text-faint: #58626e; --accent: ${accent}; --accent-hover: #164f8c; --accent-text: #ffffff; --link: #1a5ca6; color-scheme: light;`
+    : `--bg-0: #11151b; --bg-1: #181d25; --bg-2: #141920; --bg-3: #1e2430; --bg-hover: #262e3b; --bg-active: #2c3646; --line: #2f3744; --text: #eef2f6; --text-dim: #b0bac6; --text-faint: #8f99a6; --accent: ${accent}; --accent-hover: #f09a4a; --accent-text: #000000; --link: #6ab0f0; color-scheme: dark;`;
+  await writeFile(sampleFile, `/* mumh5-theme-plugin
+{"version":1,"id":"sample","name":"Sample","desktopFrame":"custom","variants":[
+  {"id":"day","name":"Sample day","note":"Test scheme","light":true},
+  {"id":"night","name":"Sample night","note":"Test scheme","light":false}]}
+*/
+:scope[data-theme="plugin:sample:day"], :scope[data-theme-preview="plugin:sample:day"] { ${palette('#1d63b0', true)} }
+:scope[data-theme="plugin:sample:night"], :scope[data-theme-preview="plugin:sample:night"] { ${palette('#e0801f', false)} }
+:scope[data-theme^="plugin:sample:"] .app-frame { --sample-marker: on; }
+`);
+  const pluginInput = page.getByLabel('Import theme plugin file');
+  const sampleDay = page.getByRole('radio', { name: 'Sample day', exact: true });
+  const sampleNight = page.getByRole('radio', { name: 'Sample night', exact: true });
+  const sampleMarker = () => appFrame.evaluate(el => getComputedStyle(el).getPropertyValue('--sample-marker').trim());
+  await pluginInput.setInputFiles(sampleFile);
+  await sampleDay.click();
+  await waitVar('--accent', '#1d63b0');
+  await sampleNight.click();
+  await waitVar('--accent', '#e0801f');
+  assert.equal(await sampleMarker(), 'on');
+  assert.equal(await page.locator('.window-caption').count(), 0, 'the browser uses its own window controls');
+
+  const sampleDownload = page.waitForEvent('download');
+  await button(page, 'Export Sample plugin').click();
+  const samplePackage = await sampleDownload;
+  assert.equal(samplePackage.suggestedFilename(), 'sample.mumh5-theme.css');
+  const exportedSample = path.join(temp, 'exported.mumh5-theme.css');
+  await samplePackage.saveAs(exportedSample);
+  assert.equal(await readFile(exportedSample, 'utf8'), await readFile(sampleFile, 'utf8'), 'exported as imported');
+
+  win = await opening(button(page, 'Edit Sample night'));
+  await setColor(win, 'Accent', '#00c2a8');
+  await waitVar('--accent', '#00c2a8', win);
+  await closing(win, button(panel(win), 'Save'));
+  await page.reload();
+  await waitVar('--accent', '#00c2a8');
+  await appearance();
+  assert.equal(await sampleNight.getAttribute('aria-checked'), 'true');
+  assert.equal(await sampleMarker(), 'on');
+
+  await button(page, 'Delete Sample plugin').click();
+  await button(page.getByRole('dialog', { name: 'Delete Sample?' }), 'Delete').click();
+  await sampleNight.waitFor({ state: 'detached' });
+  await waitVar('--accent', originalAccent);
+  assert.equal(await sampleMarker(), '');
+  await page.reload();
+  await appearance();
+  assert.equal(await sampleDay.count(), 0);
+  await pluginInput.setInputFiles(exportedSample);
+  await sampleNight.click();
+  await waitVar('--accent', '#00c2a8');
+  assert.equal(await sampleMarker(), 'on');
+
+  // An unrelated package is scoped to its own scheme and persisted on reload.
+  const guest = path.join(temp, 'guest.mumh5-theme.css');
+  const guestManifest = '/* mumh5-theme-plugin\n{"version":1,"id":"guest","name":"Guest","variants":[{"id":"ink","name":"Guest ink","note":"Test scheme","light":false}]}\n*/\n';
+  const guestCss = '.app-frame { --guest-marker: #123456; }';
+  await writeFile(guest, guestManifest + guestCss);
+  await pluginInput.setInputFiles(guest);
+  const guestScheme = page.getByRole('radio', { name: 'Guest ink', exact: true });
+  await guestScheme.waitFor();
+  const marker = () => appFrame.evaluate(el => getComputedStyle(el).getPropertyValue('--guest-marker').trim());
+  assert.equal(await marker(), '');
+  await guestScheme.click();
+  assert.equal(await marker(), '#123456');
+  await page.reload();
+  await appFrame.waitFor();
+  await page.waitForFunction(() => document.documentElement.dataset.theme === 'plugin:guest:ink');
+  assert.equal(await marker(), '#123456');
+  await appearance();
+
+  // A failed replacement leaves the installed plugin and its styles intact.
+  await writeFile(guest, guestManifest + guestCss + ' body { background: url(https://example.invalid/); }');
+  await pluginInput.setInputFiles(guest);
+  await page.getByRole('status').filter({ hasText: 'unsupported theme plugin format' }).waitFor();
+  assert.equal(await marker(), '#123456');
+  await button(page, 'Delete Guest plugin').click();
+  await button(page.getByRole('dialog', { name: 'Delete Guest?' }), 'Delete').click();
+  await waitVar('--accent', originalAccent);
+  assert.equal(await marker(), '');
+  console.log('ok: theme plugin export, import, editing, isolation, persistence and removal');
+
   // A phone has no windows: the creator covers the app, whose layout stays as it is
   await page.setViewportSize({ width: 400, height: 800 });
   const pagesBefore = context.pages().length;
@@ -367,7 +454,7 @@ try {
   assert.equal(context.pages().length, pagesBefore, 'no window on a phone');
   const phone = (await panel(page).boundingBox())!;
   assert.deepEqual([phone.width, phone.height], [400, 800]);
-  assert.equal((await page.locator('.frame').boundingBox())!.height, 800, 'the app is not squeezed');
+  assert.equal((await appFrame.boundingBox())!.height, 800, 'the app is not squeezed');
   assert.equal(await panel(page).evaluate(el => el.querySelector('.body')!.scrollWidth <= el.querySelector('.body')!.clientWidth), true, 'no sideways scrolling');
   await shot(page, 'theme-creator-phone');
   await button(page, 'Close theme creator').click();
@@ -379,7 +466,7 @@ try {
   await button(page, 'Create theme').click();
   await panel(page).waitFor();
   assert.equal((await panel(page).boundingBox())!.width, 420);
-  assert.equal((await page.locator('.frame').boundingBox())!.width, 1400, 'the app is not resized');
+  assert.equal((await appFrame.boundingBox())!.width, 1400, 'the app is not resized');
   await button(page, 'Close theme creator').click();
   await settings.waitFor();
   await page.evaluate(() => { window.open = (window as unknown as { realOpen: typeof window.open }).realOpen; });

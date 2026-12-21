@@ -29,15 +29,17 @@
   import Home from './ui/Home.svelte';
   import { share } from './lib/share.svelte.ts';
   import ResizeHandle from './ui/ResizeHandle.svelte';
+  import WindowCaption from './ui/WindowCaption.svelte';
   import Icon from './ui/Icon.svelte';
   import { updates } from './lib/updates.svelte.ts';
   import { identities } from './lib/identities.svelte.ts';
   import { session, sessions } from './lib/session.svelte.ts';
   import { ui } from './lib/ui.svelte.ts';
-  import { desktop, mumpeerSupported } from './lib/native.ts';
+  import { desktop, mumpeerSupported, windowState } from './lib/native.ts';
   import { store, type SavedServer } from './lib/settings.svelte.ts';
   import { applyThemeStyle } from './lib/custom-themes.ts';
   import { studio } from './lib/theme-studio.svelte.ts';
+  import type { DesktopFrame } from './lib/theme-plugin.ts';
   import ThemeCreator from './ui/ThemeCreator.svelte';
   import { applyCorners } from './lib/corners.ts';
   import { settingsWindow } from './lib/settings-window.svelte.ts';
@@ -45,6 +47,10 @@
   import { chatHistory } from './lib/chat-history.ts';
 
   $effect(() => startShortcuts());
+
+  let windowFrame = $state<{ mode: DesktopFrame; maximized: boolean; fullscreen: boolean }>({ mode: 'system', maximized: false, fullscreen: false });
+  $effect(() => desktop?.windowFrame.onState(state => (windowFrame = state)));
+  $effect(() => desktop?.windowFrame.setMode(studio.desktopFrame));
 
   $effect(() => {
     const enabled = store.settings.saveChatHistory, hours = store.settings.chatHistoryHours;
@@ -220,7 +226,7 @@
   $effect(() => applyLanguage());
 </script>
 
-<svelte:window bind:innerWidth={width} onclickcapture={e => { imageClick(e); codeCopy(e); }} />
+<svelte:window onclickcapture={e => { imageClick(e); codeCopy(e); }} />
 
 {#snippet rail()}
   <ServerRail canHide={!inDrawer} onadd={() => (editing = { server: null })} onbrowse={() => (ui.publicServers = true)}
@@ -231,7 +237,8 @@
     serverButton={railHidden && arrangement === 'classic' && !classicLeft} onmenu={() => (navOpen = true)} onpanel={togglePanel} />
 {/snippet}
 
-<div class="frame">
+<div class="app-frame" data-window-frame={windowFrame.mode} data-window-state={windowState(windowFrame)}>
+{#if windowFrame.mode !== 'system'}<WindowCaption maximized={windowFrame.maximized} />{/if}
 {#if updates.showBar}
   <div class="update-bar" role="status">
     <Icon name="download" size={16} />
@@ -257,7 +264,7 @@
     {/if}
   </div>
 {/if}
-<div class="app {layout} {arrangement}" class:home bind:this={appEl}>
+<div class="app {layout} {arrangement}" class:home bind:this={appEl} bind:clientWidth={width}>
   {#if home}
     {#if !railHidden}{@render rail()}{/if}
     <Home top={arrangement === 'stacked'} onadd={() => (editing = { server: null })} onedit={s => (editing = { server: s })} onbrowse={() => (ui.publicServers = true)} />
@@ -340,15 +347,15 @@
 
 <style>
   /* The update bar on top, whichever interface below it */
-  .frame { height: 100%; display: flex; flex-direction: column; }
-  .frame > .app, .frame > :global(.shell) { flex: 1; min-height: 0; height: auto; }
+  .app-frame { height: 100%; display: flex; flex-direction: column; }
+  .app-frame > .app { flex: 1; min-height: 0; height: auto; }
   .update-bar { flex: none; display: flex; align-items: center; gap: 10px; padding: 6px 8px 6px 14px; background: var(--bg-2); border-bottom: 1px solid var(--line); box-shadow: inset 2px 0 0 var(--accent); color: var(--text); }
   .update-bar .msg { flex: 1; min-width: 0; }
   .update-bar .btn { padding-block: 5px; text-decoration: none; }
   .app { position: relative; height: 100%; display: flex; overflow: hidden; }
   .nav { display: flex; flex: none; min-height: 0; }
-  .nav.drawer { position: absolute; z-index: 20; top: 0; bottom: 0; left: 0; max-width: calc(100% - 48px); border-right: 1px solid var(--line); }
-  .nav.drawer :global(.sidebar) { width: min(260px, calc(100vw - var(--rail-w) - 48px)); }
+  .nav.drawer { position: absolute; z-index: 20; top: 0; bottom: 0; left: 0; width: min(calc(260px + var(--rail-w) + 1px), calc(100% - 48px)); border-right: 1px solid var(--line); }
+  .nav.drawer :global(.sidebar) { flex: 1; min-width: 0; width: auto; }
   .stack { flex: 1; min-width: 0; display: flex; flex-direction: column; }
   /* Its minimum (the shortest chat and the message box) comes from Chat.svelte; the list above gives way to it */
   .stack > :global(.chat) { flex: 1; }

@@ -1,4 +1,4 @@
-import { app, BrowserWindow, desktopCapturer, dialog, ipcMain, net, shell, session, systemPreferences, type WebContents } from 'electron';
+import { app, BaseWindow, BrowserWindow, WebContentsView, desktopCapturer, dialog, ipcMain, net, shell, session, systemPreferences, type BrowserWindowConstructorOptions, type Rectangle, type WebContents } from 'electron';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -17,6 +17,7 @@ import { ShareAudio, pipewireAvailable, VIRTUAL_MIC_LABEL, type AudioTarget } fr
 import { pickColor } from './portal-color.ts';
 import { seedDevProfile } from './dev-profile.ts';
 import { setupUpdater } from './updater.ts';
+import type { DesktopFrame } from '../src/lib/theme-plugin.ts';
 
 const devUrl = process.env.VITE_DEV_SERVER_URL;
 
@@ -105,7 +106,7 @@ ipcMain.handle('identities:finishSetup', () => identities().finishSetup());
 // words: the dialog in the app's language
 ipcMain.handle('identities:export', async (e, id: string, password: string, words?: { title?: string; filter?: string }) => {
   const { bytes, name } = await identities().exportP12(String(id), String(password ?? ''));
-  const win = BrowserWindow.fromWebContents(e.sender);
+  const win = windowFor(e.sender);
   const opts = {
     title: String(words?.title || 'Save identity backup'),
     defaultPath: path.join(app.getPath('documents'), `${name.replace(/[^\w.-]+/g, '_') || 'identity'}.p12`),
@@ -292,17 +293,25 @@ ipcMain.on('tray:update', (_e, state: tray.TrayState) => tray.update(state));
 // A poke while the window is in the background: flash its taskbar entry and blink the tray icon until it is focused
 let wantsAttention = false;
 ipcMain.on('window:attention', e => {
-  const win = BrowserWindow.fromWebContents(e.sender);
+  const win = windowFor(e.sender);
   if (!win || win.isFocused()) return;
   win.flashFrame(true);
   tray.blink(true);
   if (wantsAttention) return;
   wantsAttention = true;
-  win.once('focus', () => { wantsAttention = false; win.flashFrame(false); tray.blink(false); });
+  const clear = () => {
+    win.removeListener('focus', clear);
+    win.removeListener('closed', clear);
+    wantsAttention = false;
+    if (!win.isDestroyed()) win.flashFrame(false);
+    tray.blink(false);
+  };
+  win.once('focus', clear);
+  win.once('closed', clear);
 });
 
 ipcMain.on('window:show', e => {
-  const win = BrowserWindow.fromWebContents(e.sender);
+  const win = windowFor(e.sender);
   if (!win) return;
   if (win.isMinimized()) win.restore();
   win.show();
@@ -311,39 +320,153 @@ ipcMain.on('window:show', e => {
 
 // The app's own pop-up windows by frame name. A page's focus() does not bring one forward on
 // Wayland (seen on KDE), asking from here does.
-const popups = new Map<string, BrowserWindow>();
+const popups = new Map<string, { win: BrowserWindow; mode: DesktopFrame }>();
 ipcMain.on('window:raise', (_e, name: string) => {
-  const win = popups.get(String(name));
+  const win = popups.get(String(name))?.win;
   if (!win) return;
   if (win.isMinimized()) win.restore();
   win.show();
   win.focus();
 });
 
-const isShown = (win: BrowserWindow) => win.isVisible() && !win.isMinimized();
+const isShown = (win: BaseWindow) => win.isVisible() && !win.isMinimized();
 ipcMain.handle('window:isShown', e => {
-  const win = BrowserWindow.fromWebContents(e.sender);
+  const win = windowFor(e.sender);
   return !!win && isShown(win);
 });
 
-setupUpdater();
+setupUpdater(state => mainView?.webContents.send('update:state', state));
 ipcMain.handle('platform:info', () => ({ os: process.platform, osVersion: os.release() }));
 
 // ─── Window ────────────────────────────────────────────────────────────────────
 
-let mainWindow: BrowserWindow | null = null;
+let mainWindow: BaseWindow | null = null;
+let mainView: WebContentsView | null = null;
+let frameMode: DesktopFrame = 'system';
+let requestedFrameMode: DesktopFrame = 'system';
 
-function createWindow() {
-  const win = new BrowserWindow({
-    width: 1280,
-    height: 800,
+const popupOptions = new Map<string, BrowserWindowConstructorOptions>([
+  ['mumh5-stream', { width: 960, height: 600, minWidth: 320, minHeight: 200, backgroundColor: '#000000', title: 'mumh5' }],
+  ['mumh5-settings', { width: 920, height: 820, minWidth: 360, minHeight: 420, backgroundColor: '#141518', title: 'Settings' }],
+  ['mumh5-themes', { width: 460, height: 820, minWidth: 360, minHeight: 420, backgroundColor: '#141518', title: 'Theme creator' }],
+  ['mumh5-roles', { width: 980, height: 760, minWidth: 360, minHeight: 420, backgroundColor: '#141518', title: 'Roles and members' }]
+]);
+
+function windowFor(contents: WebContents): BaseWindow | null {
+  return mainView?.webContents === contents ? mainWindow : BrowserWindow.fromWebContents(contents);
+}
+
+function reportFrame() {
+  if (!mainWindow || !mainView) return;
+  mainView.webContents.send('window:frame', { mode: frameMode, maximized: mainWindow.isMaximized(), fullscreen: mainWindow.isFullScreen() });
+}
+
+ipcMain.on('window:setFrameMode', (e, mode: unknown) => {
+  if (e.sender !== mainView?.webContents || e.senderFrame !== e.sender.mainFrame) return;
+  if (mode !== 'system' && mode !== 'custom' && mode !== 'transparent') return;
+  requestedFrameMode = mode;
+  switchFrame();
+  reportFrame();
+});
+
+ipcMain.handle('window:popupFrame', (e, name: unknown) => {
+  if (e.sender !== mainView?.webContents || e.senderFrame !== e.sender.mainFrame || typeof name !== 'string') return null;
+  const popup = popups.get(name);
+  return popup ? { mode: popup.mode, maximized: popup.win.isMaximized(), fullscreen: popup.win.isFullScreen() } : null;
+});
+
+ipcMain.on('window:frameControl', (e, action: unknown, name: unknown) => {
+  if (e.sender !== mainView?.webContents || e.senderFrame !== e.sender.mainFrame) return;
+  const target = typeof name === 'string' ? popups.get(name) : name === undefined ? { win: mainWindow, mode: frameMode } : null;
+  if (!target?.win || target.mode === 'system') return;
+  const { win } = target;
+  if (action === 'minimize') win.minimize();
+  if (action === 'maximize') {
+    if (win.isMaximized()) win.unmaximize();
+    else win.maximize();
+  }
+  if (action === 'close') win.close();
+});
+
+function createFrame(view: WebContentsView, mode: DesktopFrame, bounds?: Rectangle) {
+  const transparent = mode === 'transparent';
+  const background = transparent ? '#00000000' : '#111214';
+  const win = new BaseWindow({
+    width: 1280, height: 800, ...bounds,
     minWidth: 360,
     minHeight: 480,
-    backgroundColor: '#111214',
+    backgroundColor: background,
     title: 'mumh5',
+    frame: mode === 'system',
+    transparent,
+    show: false,
     // Window and taskbar icon on Linux (Windows and macOS take it from the package)
     icon: path.join(__dirname, '../dist/icon.png'),
-    autoHideMenuBar: true,
+    autoHideMenuBar: true
+  });
+  const fit = () => {
+    const [width, height] = win.getContentSize();
+    view.setBounds({ x: 0, y: 0, width, height });
+  };
+  view.setBackgroundColor(background);
+  win.contentView.addChildView(view);
+  fit();
+  win.on('resize', fit);
+  win.on('focus', () => view.webContents.focus());
+  win.on('close', e => {
+    if (tray.shouldHideOnClose()) {
+      e.preventDefault();
+      win.hide();
+    }
+  });
+  win.on('closed', () => {
+    if (mainWindow !== win) return;
+    mainWindow = null;
+    mainView = null;
+    view.webContents.close();
+  });
+  // With background throttling off the page cannot tell by itself
+  const visibility = () => {
+    if (mainWindow !== win) return;
+    tray.onWindowVisibility();
+    view.webContents.send('window:shown', isShown(win));
+  };
+  win.on('show', visibility);
+  win.on('hide', visibility);
+  win.on('minimize', visibility);
+  win.on('restore', visibility);
+  win.on('maximize', reportFrame);
+  win.on('unmaximize', reportFrame);
+  win.on('enter-full-screen', reportFrame);
+  win.on('leave-full-screen', () => {
+    switchFrame();
+    reportFrame();
+  });
+  return win;
+}
+
+function switchFrame() {
+  const win = mainWindow, view = mainView;
+  if (!win || !view || frameMode === requestedFrameMode || win.isFullScreen()) return;
+  const bounds = win.getNormalBounds();
+  const shown = win.isVisible(), focused = win.isFocused();
+  const minimized = win.isMinimized(), maximized = win.isMaximized();
+  // The frame is a constructor option. Move the view so live connections, popups and drafts stay.
+  win.contentView.removeChildView(view);
+  const next = createFrame(view, requestedFrameMode, bounds);
+  mainWindow = next;
+  frameMode = requestedFrameMode;
+  if (maximized) next.maximize();
+  if (minimized) next.minimize();
+  else if (!shown) next.hide();
+  else if (focused) next.show();
+  else next.showInactive();
+  win.destroy();
+  reportFrame();
+}
+
+function createWindow() {
+  const view = new WebContentsView({
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,
@@ -357,33 +480,42 @@ function createWindow() {
       spellcheck: false
     }
   });
+  const contents = view.webContents;
+  mainView = view;
+  frameMode = requestedFrameMode;
+  mainWindow = createFrame(view, frameMode);
 
   // Links from chat open in the system browser, never inside the app
-  win.webContents.setWindowOpenHandler(({ url, frameName }) => {
-    // The stream window: an empty page the app fills with the video itself
-    if (frameName === 'mumh5-stream' && (url === 'about:blank' || url === '')) {
-      return { action: 'allow', overrideBrowserWindowOptions: { width: 960, height: 600, minWidth: 320, minHeight: 200, backgroundColor: '#000000', autoHideMenuBar: true, title: 'mumh5' } };
-    }
-    // Settings beside the app; also an empty page the app fills itself
-    if (frameName === 'mumh5-settings' && (url === 'about:blank' || url === '')) {
-      return { action: 'allow', overrideBrowserWindowOptions: { width: 920, height: 820, minWidth: 360, minHeight: 420, backgroundColor: '#141518', autoHideMenuBar: true, title: 'Settings' } };
-    }
-    // The theme creator, filled the same way
-    if (frameName === 'mumh5-themes' && (url === 'about:blank' || url === '')) {
-      return { action: 'allow', overrideBrowserWindowOptions: { width: 460, height: 820, minWidth: 360, minHeight: 420, backgroundColor: '#141518', autoHideMenuBar: true, title: 'Theme creator' } };
-    }
-    // Roles and members, filled the same way
-    if (frameName === 'mumh5-roles' && (url === 'about:blank' || url === '')) {
-      return { action: 'allow', overrideBrowserWindowOptions: { width: 980, height: 760, minWidth: 360, minHeight: 420, backgroundColor: '#141518', autoHideMenuBar: true, title: 'Roles and members' } };
+  contents.setWindowOpenHandler(({ url, frameName }) => {
+    const options = popupOptions.get(frameName);
+    if (options && (url === 'about:blank' || url === '')) {
+      const transparent = requestedFrameMode === 'transparent';
+      return {
+        action: 'allow', overrideBrowserWindowOptions: {
+          ...options, autoHideMenuBar: true, frame: requestedFrameMode === 'system',
+          transparent, backgroundColor: transparent ? '#00000000' : options.backgroundColor
+        }
+      };
     }
     if (/^https?:\/\//i.test(url)) shell.openExternal(url);
     return { action: 'deny' };
   });
   // Links in those windows (the update download) go to the browser, like those in the app
-  win.webContents.on('did-create-window', (child, { frameName }) => {
-    popups.set(frameName, child);
-    child.on('closed', () => { if (popups.get(frameName) === child) popups.delete(frameName); });
-    if (frameName !== 'mumh5-settings' && frameName !== 'mumh5-themes' && frameName !== 'mumh5-roles') return;
+  contents.on('did-create-window', (child, { frameName, options }) => {
+    const mode: DesktopFrame = options.transparent ? 'transparent' : options.frame === false ? 'custom' : 'system';
+    const popup = { win: child, mode };
+    popups.set(frameName, popup);
+    child.on('closed', () => { if (popups.get(frameName) === popup) popups.delete(frameName); });
+    const report = () => {
+      if (!child.isDestroyed() && !contents.isDestroyed()) {
+        contents.send('window:popupFrameState', frameName, { mode, maximized: child.isMaximized(), fullscreen: child.isFullScreen() });
+      }
+    };
+    child.on('maximize', report);
+    child.on('unmaximize', report);
+    child.on('enter-full-screen', report);
+    child.on('leave-full-screen', report);
+    report();
     child.webContents.setWindowOpenHandler(({ url }) => {
       if (/^https?:\/\//i.test(url)) shell.openExternal(url);
       return { action: 'deny' };
@@ -393,38 +525,24 @@ function createWindow() {
       if (/^https?:\/\//i.test(url)) shell.openExternal(url);
     });
   });
-  win.webContents.on('will-navigate', (e, url) => {
+  contents.on('will-navigate', (e, url) => {
     if (devUrl && url.startsWith(devUrl)) return;
     e.preventDefault();
     if (/^https?:\/\//i.test(url)) shell.openExternal(url);
   });
 
-  mainWindow = win;
-  win.on('close', e => {
-    if (tray.shouldHideOnClose()) {
-      e.preventDefault();
-      win.hide();
-    }
-  });
   // No default menu in Electron: report what was right-clicked, the renderer shows its own menu
   // (custom menus call preventDefault, which suppresses this event)
-  win.webContents.on('context-menu', (_e, p) => {
-    win.webContents.send('context-menu', {
+  contents.on('context-menu', (_e, p) => {
+    contents.send('context-menu', {
       x: p.x, y: p.y, isEditable: p.isEditable, selectionText: p.selectionText, linkURL: p.linkURL,
       mediaType: p.mediaType, srcURL: p.srcURL, misspelledWord: p.misspelledWord,
       suggestions: p.dictionarySuggestions.slice(0, 5), editFlags: p.editFlags
     });
   });
-  win.on('show', () => tray.onWindowVisibility());
-  win.on('hide', () => tray.onWindowVisibility());
-  // With background throttling off the page cannot tell by itself; ambient animation stops on this
-  for (const ev of ['show', 'hide', 'minimize', 'restore'] as const) {
-    win.on(ev as 'show', () => { if (!win.isDestroyed()) win.webContents.send('window:shown', isShown(win)); });
-  }
-  win.on('closed', () => { if (mainWindow === win) mainWindow = null; });
-
-  if (devUrl) win.loadURL(devUrl);
-  else win.loadFile(path.join(__dirname, '../dist/index.html'));
+  mainWindow.show();
+  if (devUrl) contents.loadURL(devUrl);
+  else contents.loadFile(path.join(__dirname, '../dist/index.html'));
 }
 
 app.on('second-instance', () => {
@@ -461,8 +579,8 @@ app.whenReady().then(async () => {
     cb(['media', 'display-capture', 'clipboard-sanitized-write', 'notifications', 'fullscreen'].includes(permission));
   });
   createWindow();
-  await tray.setupTray(() => mainWindow, action => mainWindow?.webContents.send('tray:action', action));
-  app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
+  await tray.setupTray(() => mainWindow, action => mainView?.webContents.send('tray:action', action));
+  app.on('activate', () => { if (!mainWindow) createWindow(); });
 });
 
 app.on('window-all-closed', () => {

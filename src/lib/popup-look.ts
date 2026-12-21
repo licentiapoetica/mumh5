@@ -1,3 +1,5 @@
+import { mount, unmount } from 'svelte';
+import PopupCaption from '../ui/PopupCaption.svelte';
 import { desktop } from './native.ts';
 
 /** Brings a window the app opened forward. The desktop app needs its main process for that. */
@@ -6,10 +8,32 @@ export function raiseWindow(w: Window, name: string): void {
   desktop?.raiseWindow(name);
 }
 
+/** Creates the content area and attaches the native caption when the window opens with one. */
+export function popupContent(w: Window, name: string) {
+  const doc = w.document;
+  const content = doc.createElement('div');
+  const unfollow = followLook(doc);
+  if (!desktop) {
+    content.style.height = '100%';
+    doc.body.replaceChildren(content);
+    return { content, dispose: unfollow };
+  }
+  const root = doc.createElement('div');
+  root.className = 'popup-shell';
+  const frame = doc.createElement('div');
+  frame.className = 'popup-frame';
+  content.className = 'popup-content';
+  root.append(frame);
+  frame.append(content);
+  doc.body.replaceChildren(root);
+  const caption = mount(PopupCaption, { target: frame, anchor: content, props: { name, root, frame } });
+  return { content, dispose: () => { void unmount(caption); unfollow(); } };
+}
+
 // The look of the app in an empty window of its own (Settings, the theme creator): its stylesheets
 // and the attributes of its root element (color scheme, rounded corners). Both keep following the
 // app, so a hot reload during development, or a stylesheet added later, reaches the window too.
-export function followLook(doc: Document): () => void {
+function followLook(doc: Document): () => void {
   const copies = new Map<Element, HTMLElement>();
   const sheets = () => [...document.querySelectorAll<HTMLLinkElement | HTMLStyleElement>('link[rel="stylesheet"], style')];
 

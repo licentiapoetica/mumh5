@@ -5,6 +5,7 @@ import { DEFAULT_TOOLBAR, type ToolbarLayout } from '../core/toolbar.ts';
 import type { CustomThemeId } from './custom-themes.ts';
 import type { Corners } from './corners.ts';
 import type { LanguageId } from '../core/i18n.ts';
+import type { PluginThemeId } from './theme-plugin.ts';
 
 export interface SavedServer {
   id: string;
@@ -88,7 +89,7 @@ export interface BackgroundStyle {
   design: BackgroundDesign; fit: BackgroundFit; strength: number; color: string; mark: number | null; spacing: number | null;
 }
 
-export type ThemeId = 'dark' | 'light' | 'midnight' | 'frost' | 'forest' | 'ember' | 'ocean' | 'plum' | 'paper' | 'contrast' | 'win95' | typeof GENERATED_THEMES[number]['id'] | CustomThemeId;
+export type ThemeId = 'dark' | 'light' | 'midnight' | 'frost' | 'forest' | 'ember' | 'ocean' | 'plum' | 'paper' | 'contrast' | 'win95' | typeof GENERATED_THEMES[number]['id'] | CustomThemeId | PluginThemeId;
 
 // Hand-made schemes first, then the generated ones (scripts/gen-themes.mjs), dark before light
 export const THEMES: { id: ThemeId; name: string; note: string; light: boolean }[] = [

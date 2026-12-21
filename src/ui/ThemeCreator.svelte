@@ -6,7 +6,6 @@
   import PickColor from './PickColor.svelte';
   import PromptDialog from './PromptDialog.svelte';
   import SpeakOrb from './SpeakOrb.svelte';
-  import { THEMES } from '../lib/settings.svelte.ts';
   import { studio, type MainColor } from '../lib/theme-studio.svelte.ts';
   import {
     CHAT_SIZE, COLOR_GROUPS, WAVE_STRENGTH, ORB_GLOW_MAX, ORB_SHAPES, ORB_SIZE, THEME_FONTS, THEME_NAME_MAX, colorProblems, normalizeHex,
@@ -24,6 +23,7 @@
 
   let mode = $state<'quick' | 'all' | 'indicator'>('quick');
   const problems = $derived(studio.draft ? colorProblems(studio.draft.colors) : []);
+  const editedScheme = $derived(studio.schemes.find(scheme => scheme.id === studio.editing));
   const problemNames = $derived(problems.map(p => `${colorName(p.key)}: ${t('creator.ratioNeeds', { ratio: p.ratio.toFixed(1), min: p.min })}`).join('\n'));
 
   function typed(input: HTMLInputElement, current: string, set: (hex: string) => void) {
@@ -100,7 +100,7 @@
   {@const d = studio.draft}
   <section class="creator" class:docked aria-label={t('creator.title')}>
     <header>
-      <h2>{studio.editing ? themeName({ id: studio.editing, name: d.name }) : t('creator.title')}</h2>
+      <h2>{studio.editing ? (editedScheme ? themeName(editedScheme) : d.name) : t('creator.title')}</h2>
       {#if studio.editing}
         <button class="btn" title={t('creator.originalHint')} onclick={() => studio.restore()}>{t('creator.original')}</button>
       {/if}
@@ -164,7 +164,7 @@
             </optgroup>
           {/if}
           <optgroup label={t('creator.schemes')}>
-            {#each THEMES as scheme (scheme.id)}<option value={scheme.id}>{themeName(scheme)}</option>{/each}
+            {#each studio.schemes as scheme (scheme.id)}<option value={scheme.id}>{themeName(scheme)}</option>{/each}
           </optgroup>
         </select>
 

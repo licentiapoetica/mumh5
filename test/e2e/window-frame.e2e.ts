@@ -1,0 +1,185 @@
+// The theme plugin window frame in the built desktop app: frameless and transparent windows, the
+// caption controls, popups and data-window-state. Requires a window manager on Linux.
+// MUMH5_E2E_WAYLAND=1 runs it as a native Wayland client; WAYLAND_DISPLAY must name a compositor
+// (headless: kwin_wayland --virtual with its own XDG_RUNTIME_DIR and D-Bus).
+import './english.ts';
+import { _electron as electron } from 'playwright-core';
+import electronPath from 'electron';
+import assert from 'node:assert/strict';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { IdentityStore } from '../../electron/identity-store.ts';
+
+const wayland = process.platform === 'linux' && process.env.MUMH5_E2E_WAYLAND === '1';
+const root = path.resolve(import.meta.dirname, '../..');
+const profile = await mkdtemp(path.join(tmpdir(), 'mumh5-window-frame-'));
+await new IdentityStore(profile).finishSetup();
+const { ELECTRON_RUN_AS_NODE, VITE_DEV_SERVER_URL, ...env } = process.env;
+const app = await electron.launch({
+  executablePath: electronPath as unknown as string,
+  args: [root, `--user-data-dir=${profile}`, ...(process.platform === 'linux' ? (wayland ? ['--ozone-platform=wayland'] : ['--ozone-platform=x11']) : []), '--disable-audio-output'],
+  env: env as Record<string, string>
+});
+
+// A plugin as small as a frame needs: two variants, a rounded frame and a transparent caption
+const plugin = (manifest: Record<string, unknown>, css = '') => ({
+  name: `${manifest.id}.mumh5-theme.css`,
+  mimeType: 'text/css',
+  buffer: Buffer.from(`/* mumh5-theme-plugin\n${JSON.stringify({ version: 1, ...manifest })}\n*/\n${css}`)
+});
+const framePlugin = plugin({
+  id: 'frame', name: 'Frame', desktopFrame: 'custom', transparentBackground: true,
+  variants: [{ id: 'one', name: 'Frame one', note: '', light: false }, { id: 'two', name: 'Frame two', note: '', light: false }]
+}, `:scope[data-theme^="plugin:frame:"] .app-frame { border-radius: 48px !important; overflow: clip; }
+:scope[data-theme^="plugin:frame:"] .app-frame[data-window-state="maximized"] { --frame-edge: screen; }
+:scope[data-theme^="plugin:frame:"] .window-caption { background: transparent; }`);
+const guestPlugin = (desktopFrame?: string) => plugin({ id: 'guest', name: 'Guest', desktopFrame,
+  variants: [{ id: 'ink', name: 'Guest ink', note: '', light: false }] }, '.window-caption { --guest-caption: #123456; }');
+
+try {
+  const page = await app.firstWindow();
+  const appFrame = page.locator('.app-frame');
+  const caption = page.locator('.window-caption');
+  const configure = page.getByRole('button', { name: 'Configure', exact: true });
+  const frame = () => app.evaluate(({ BaseWindow, WebContentsView }) => {
+    const main = BaseWindow.getAllWindows().find(w => w.contentView.children.some(view => view instanceof WebContentsView))!;
+    const view = main.contentView.children.find(v => v instanceof WebContentsView) as Electron.WebContentsView;
+    return {
+      id: main.id, contents: view.webContents.id, maximized: main.isMaximized(), minimized: main.isMinimized(),
+      visible: main.isVisible(), fullscreen: main.isFullScreen()
+    };
+  });
+  const waitFor = async (check: () => Promise<boolean>) => {
+    for (let attempt = 0; attempt < 80; attempt++) {
+      if (await check()) return;
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    assert.fail('The native window did not change state');
+  };
+  const windowState = (state: string) =>
+    page.waitForFunction(s => document.querySelector<HTMLElement>('.app-frame')?.dataset.windowState === s, state);
+
+  await configure.waitFor();
+  const native = await frame();
+  assert.equal(await caption.count(), 0);
+  assert.equal(await appFrame.getAttribute('data-window-frame'), 'system');
+  const [settings] = await Promise.all([app.waitForEvent('window'), configure.click()]);
+  await settings.getByRole('tab', { name: 'Appearance' }).click();
+  const pluginInput = settings.getByLabel('Import theme plugin file');
+
+  // A frameless, transparent plugin: a new native window around the same app session
+  await pluginInput.setInputFiles(framePlugin);
+  await settings.getByRole('radio', { name: 'Frame one', exact: true }).click();
+  await caption.waitFor();
+  assert.equal(await appFrame.getAttribute('data-window-frame'), 'transparent');
+  assert.equal(await appFrame.getAttribute('data-window-state'), 'normal');
+  const frameless = await frame();
+  assert.notEqual(frameless.id, native.id);
+  assert.equal(frameless.contents, native.contents);
+  await settings.getByRole('radio', { name: 'Frame two', exact: true }).click();
+  assert.equal((await frame()).id, frameless.id, 'variants of one plugin share the window');
+  await settings.getByRole('radio', { name: 'Dark', exact: true }).click();
+  await caption.waitFor({ state: 'detached' });
+  assert.equal((await frame()).contents, native.contents);
+
+  // Without desktopFrame the system frame stays; custom draws the caption without transparency
+  await pluginInput.setInputFiles(guestPlugin());
+  await settings.getByRole('radio', { name: 'Guest ink', exact: true }).click();
+  await page.waitForFunction(() => document.documentElement.dataset.theme === 'plugin:guest:ink');
+  assert.equal(await caption.count(), 0);
+  await pluginInput.setInputFiles(guestPlugin('custom'));
+  await caption.waitFor();
+  assert.equal(await appFrame.getAttribute('data-window-frame'), 'custom');
+  assert.equal(await caption.evaluate(el => getComputedStyle(el).getPropertyValue('--guest-caption').trim()), '#123456');
+  assert.equal((await frame()).contents, native.contents);
+  await pluginInput.setInputFiles(guestPlugin());
+  await caption.waitFor({ state: 'detached' });
+
+  await settings.getByRole('radio', { name: 'Frame one', exact: true }).click();
+  await caption.waitFor();
+  await settings.getByRole('button', { name: 'Done', exact: true }).click();
+  console.log('ok: plugins choose the system, custom or transparent frame');
+
+  // Popups opened afterwards get the frame and controls of their own
+  const [popup] = await Promise.all([app.waitForEvent('window'), configure.click()]);
+  const popupFrame = popup.locator('.popup-frame[data-window-frame="transparent"]');
+  const popupCaption = popupFrame.locator('.window-caption');
+  await popupCaption.waitFor();
+  assert.equal(await popupFrame.getAttribute('data-window-state'), 'normal');
+  await popupCaption.getByRole('button', { name: 'Maximize window' }).click();
+  await popupCaption.getByRole('button', { name: 'Restore window size' }).waitFor();
+  assert.equal(await popupFrame.getAttribute('data-window-state'), 'maximized');
+  assert.equal((await frame()).maximized, false, 'the popup caption controls only its own window');
+  await popupCaption.getByRole('button', { name: 'Restore window size' }).click();
+  await popupCaption.getByRole('button', { name: 'Maximize window' }).waitFor();
+  await Promise.all([popup.waitForEvent('close'), popupCaption.getByRole('button', { name: 'Close window' }).click()]);
+  await configure.waitFor();
+  console.log('ok: popups in the plugin frame');
+
+  // Transparent: the desktop shows where the plugin leaves the window clear
+  const png = await app.evaluate(async ({ BaseWindow, WebContentsView }) => {
+    const view = BaseWindow.getAllWindows().flatMap(w => w.contentView.children).find(v => v instanceof WebContentsView)!;
+    return (await view.webContents.capturePage()).toPNG().toString('base64');
+  });
+  const alpha = await page.evaluate(async data => {
+    const image = new Image();
+    image.src = `data:image/png;base64,${data}`;
+    await image.decode();
+    const canvas = document.createElement('canvas');
+    canvas.width = image.width;
+    canvas.height = image.height;
+    const ctx = canvas.getContext('2d')!;
+    ctx.drawImage(image, 0, 0);
+    const opacity = (x: number, y: number) => ctx.getImageData(x, y, 1, 1).data[3];
+    const right = image.width - 1, bottom = image.height - 1;
+    return [opacity(0, 0), opacity(right, 0), opacity(0, bottom), opacity(right, bottom), opacity(right / 2, bottom / 2)];
+  }, png);
+  assert.deepEqual(alpha, [0, 0, 0, 0, 255], 'the rounded corners are clear');
+  assert.equal(await page.evaluate(() => getComputedStyle(document.body).backgroundColor), 'rgba(0, 0, 0, 0)');
+  console.log('ok: transparent window');
+
+  // Window state for plugins, and the native actions behind the caption
+  await caption.getByRole('button', { name: 'Maximize window' }).click();
+  await caption.getByRole('button', { name: 'Restore window size' }).waitFor();
+  assert.equal((await frame()).maximized, true);
+  await windowState('maximized');
+  assert.equal(await appFrame.evaluate(el => getComputedStyle(el).getPropertyValue('--frame-edge').trim()), 'screen');
+  await caption.getByRole('button', { name: 'Restore window size' }).click();
+  await caption.getByRole('button', { name: 'Maximize window' }).waitFor();
+  assert.equal((await frame()).maximized, false);
+  await windowState('normal');
+
+  // HTML fullscreen, as used by video and screen sharing
+  await page.evaluate(() => {
+    const target = document.querySelector('.app-frame')!;
+    const button = document.createElement('button');
+    button.textContent = 'Test fullscreen';
+    button.onclick = () => { void target.requestFullscreen(); };
+    target.append(button);
+  });
+  await page.getByRole('button', { name: 'Test fullscreen' }).click();
+  await page.waitForFunction(() => document.fullscreenElement?.classList.contains('app-frame'));
+  await waitFor(async () => (await frame()).fullscreen);
+  await windowState('fullscreen');
+  await page.evaluate(() => document.exitFullscreen());
+  await waitFor(async () => !(await frame()).fullscreen);
+  await windowState('normal');
+
+  await caption.getByRole('button', { name: 'Minimize window' }).click();
+  await waitFor(async () => (await frame()).minimized);
+  await page.evaluate(() => window.mumh5Native!.showWindow());
+  await waitFor(async () => !(await frame()).minimized);
+  if (process.platform !== 'darwin') {
+    await caption.getByRole('button', { name: 'Close window' }).click();
+    await waitFor(async () => !(await frame()).visible);
+  } else {
+    const closed = page.waitForEvent('close');
+    await caption.getByRole('button', { name: 'Close window' }).click();
+    await closed;
+  }
+  console.log('WINDOW FRAME E2E PASSED');
+} finally {
+  await app.close();
+  await rm(profile, { recursive: true, force: true });
+}

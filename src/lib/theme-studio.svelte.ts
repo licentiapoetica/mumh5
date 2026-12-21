@@ -1,5 +1,7 @@
 import { loadList, save } from './storage.ts';
 import { store, THEMES } from './settings.svelte.ts';
+import { isPluginTheme, type DesktopFrame } from './theme-plugin.ts';
+import { themePlugins } from './theme-plugins.svelte.ts';
 import { ui, type PromptRequest } from './ui.svelte.ts';
 import {
   CHAT_SIZE, COLOR_KEYS, WAVE_STRENGTH, THEME_FILE_MAX, defaultIndicator, deriveColors, fixColors, hoverLabel, isCustomTheme, normalizeHex, parseThemeFile,
@@ -28,14 +30,17 @@ function stored(): CustomTheme[] {
   });
 }
 
-const scheme = (id: unknown) => typeof id === 'string' && !isCustomTheme(id) ? THEMES.find(t => t.id === id) ?? null : null;
+const scheme = (id: string) => isPluginTheme(id) ? themePlugins.variant(id) : THEMES.find(theme => theme.id === id);
 const editId = (id: string): CustomThemeId => `custom:scheme-${id}`;
 
 function storedEdits(): Record<string, CustomTheme> {
   return Object.fromEntries(loadList<{ scheme?: unknown }>(EDITS_KEY).flatMap(raw => {
-    const s = scheme(raw?.scheme);
-    const theme = s && sanitizeTheme(raw, editId(s.id));
-    return theme ? [[s.id, { ...theme, name: s.name }]] : [];
+    const id = raw?.scheme;
+    if (typeof id !== 'string') return [];
+    const builtin = THEMES.find(theme => theme.id === id);
+    if (!builtin && !isPluginTheme(id)) return [];
+    const theme = sanitizeTheme(raw, editId(id));
+    return theme ? [[id, { ...theme, name: builtin?.name ?? id }]] : [];
   }));
 }
 
@@ -71,6 +76,7 @@ function original(id: string): CustomTheme {
 }
 
 class ThemeStudio {
+  schemes = $derived([...THEMES, ...themePlugins.list.flatMap(plugin => plugin.variants)]);
   list = $state<CustomTheme[]>(stored());
   edits = $state<Record<string, CustomTheme>>(storedEdits());
   // The built-in scheme the draft changes; null when it is one of your themes
@@ -90,7 +96,7 @@ class ThemeStudio {
 
   get active(): CustomTheme | null {
     const id = store.settings.theme;
-    return isCustomTheme(id) ? this.list.find(t => t.id === id) ?? null : this.edits[id] ?? null;
+    return isCustomTheme(id) ? this.list.find(t => t.id === id) ?? null : scheme(id) ? this.edits[id] ?? null : null;
   }
   get shown(): CustomTheme | null { return this.place !== 'closed' && this.draft ? this.draft : this.active; }
   /** The root's data-theme: an edited scheme keeps its own, so what it has beyond colors stays. */
@@ -98,7 +104,10 @@ class ThemeStudio {
     if (this.place !== 'closed' && this.draft) return this.editing ?? 'custom';
     const id = store.settings.theme;
     if (isCustomTheme(id)) return this.active ? 'custom' : 'dark';
-    return id || 'dark';
+    return scheme(id)?.id ?? 'dark';
+  }
+  get desktopFrame(): DesktopFrame {
+    return themePlugins.variant(this.scheme)?.desktopFrame ?? 'system';
   }
   get waiting(): boolean { return !!this.draft && this.place === 'closed'; }
   // Built-in schemes color a talking name; in a custom theme that is its own choice
@@ -161,7 +170,7 @@ class ThemeStudio {
   /** A new theme, starting from what is on screen. */
   create() {
     const active = this.active && $state.snapshot(this.active);
-    const colors = this.colorsOf(store.settings.theme);
+    const colors = this.colorsOf(isCustomTheme(store.settings.theme) && active ? active.id : this.scheme);
     this.open({
       id: newId(),
       name: uniqueThemeName(t('creator.myTheme'), this.names()),
@@ -180,10 +189,12 @@ class ThemeStudio {
 
   /** A built-in scheme, changed in place: it keeps its name, and Reset brings the original back. */
   editScheme(id: string) {
-    if (!scheme(id)) return;
-    this.pristine = JSON.stringify(sanitizeTheme(original(id), editId(id)));
+    const source = scheme(id);
+    if (!source) return;
+    const base = original(id);
+    this.pristine = JSON.stringify(sanitizeTheme(base, editId(id)));
     const saved = this.edits[id];
-    this.open(saved ? structuredClone($state.snapshot(saved)) : original(id), id);
+    this.open(saved ? { ...$state.snapshot(saved), name: source.name } : base, id);
   }
 
   /** The draft back to the scheme as it comes; one step to undo. */
@@ -292,6 +303,8 @@ class ThemeStudio {
   }
 
   private saveScheme(id: string) {
+    const source = scheme(id);
+    if (!source) return;
     const theme = sanitizeTheme($state.snapshot(this.draft), editId(id));
     if (!theme) return;
     // Saved as it came: nothing to keep
@@ -299,10 +312,10 @@ class ThemeStudio {
       const { [id]: _gone, ...rest } = this.edits;
       this.edits = rest;
     } else {
-      this.edits = { ...this.edits, [id]: { ...theme, name: scheme(id)?.name ?? theme.name } };
+      this.edits = { ...this.edits, [id]: { ...theme, name: source.name } };
     }
     this.persistEdits();
-    store.settings.theme = id as typeof store.settings.theme;
+    store.settings.theme = source.id;
     store.saveSettings();
     this.close();
   }
