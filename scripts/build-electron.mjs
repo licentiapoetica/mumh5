@@ -10,7 +10,7 @@ export const options = {
   platform: 'node',
   format: 'cjs',
   target: 'node22',
-  external: ['electron'],
+  external: ['electron', 'x11'],
   sourcemap: true,
   logLevel: 'info'
 };

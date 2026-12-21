@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { captionHeight } from '../lib/caption-height.ts';
   import { onMount, tick } from 'svelte';
   import Icon from './Icon.svelte';
   import { SKIN_TONES, searchEmoji, withTone, type Emoji, type EmojiGroup } from '../core/emoji.ts';
@@ -60,14 +61,15 @@
     const r = anchor.getBoundingClientRect();
     const vw = window.innerWidth, vh = window.innerHeight;
     const width = Math.min(352, vw - 16);
-    const above = r.top - 16, below = vh - r.bottom - 16;
+    const top = captionHeight(anchor.ownerDocument);
+    const above = r.top - top - 16, below = vh - r.bottom - 16;
     const up = above >= 300 || above >= below;
     // Never taller than the window, so a short window scrolls inside the picker instead of cutting it off
-    const height = Math.min(400, vh - 16, Math.max(240, up ? above : below));
+    const height = Math.min(400, vh - top - 16, Math.max(240, up ? above : below));
     const left = Math.max(8, Math.min(r.left + r.width / 2 < vw / 2 ? r.left : r.right - width, vw - width - 8));
     return up
-      ? { height, left, bottom: Math.max(8, Math.min(vh - r.top + 6, vh - height - 8)) }
-      : { height, left, top: Math.max(8, Math.min(r.bottom + 6, vh - height - 8)) };
+      ? { height, left, bottom: Math.max(8, Math.min(vh - r.top + 6, vh - top - height - 8)) }
+      : { height, left, top: Math.max(top + 8, Math.min(r.bottom + 6, vh - height - 8)) };
   }
 
   function outside(e: PointerEvent) {

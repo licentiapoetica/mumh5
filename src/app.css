@@ -53,6 +53,15 @@ body {
   font-feature-settings: "cv05", "cv08";
 }
 
+body:has(> #app > .app-frame[data-window-frame="transparent"]) { background: transparent; }
+
+.popup-shell, .popup-frame { height: 100%; }
+.popup-frame { display: flex; flex-direction: column; }
+.popup-frame.app-frame { background-color: var(--bg-1); }
+.popup-content { position: relative; flex: 1; min-height: 0; }
+.popup-content > :is(.backdrop, .creator:not(.docked)) { position: absolute; }
+.popup-content > .backdrop.windowed > .modal { height: 100% !important; max-height: 100%; }
+
 h1, h2, h3 { letter-spacing: -0.01em; }
 
 ::selection { background: color-mix(in srgb, var(--accent) 40%, transparent); }

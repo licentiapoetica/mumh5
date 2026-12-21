@@ -13,7 +13,8 @@ export const CORNER_PARTS = [
   { id: 'tabs', name: 'Chat tabs', note: 'Top corners of the tabs', max: 24, unit: 'px' },
   { id: 'popups', name: 'Menus and popups', note: 'Menus, profile cards, emoji picker', max: 24, unit: 'px' },
   { id: 'dialogs', name: 'Dialogs', note: 'Settings and other windows', max: 24, unit: 'px' },
-  { id: 'scrollbars', name: 'Scrollbars', note: 'The scrollbar handle', max: 24, unit: 'px' }
+  { id: 'scrollbars', name: 'Scrollbars', note: 'The scrollbar handle', max: 24, unit: 'px' },
+  { id: 'window', name: 'Window', note: 'Outer corners of a see-through window frame', max: 24, unit: 'px' }
 ] as const;
 
 export type CornerPart = typeof CORNER_PARTS[number]['id'];
@@ -43,6 +44,9 @@ export function withCorner(saved: Corners | undefined, part: CornerPart, value: 
   else delete next[part];
   return next;
 }
+
+/** Whether the Window group has a value; only then does it win over a theme plugin's rounding. */
+export const windowCorners = (saved: Corners | undefined): boolean => cornerValue(saved, CORNER_PARTS.find(p => p.id === 'window')!) > 0;
 
 export function applyCorners(style: Pick<CSSStyleDeclaration, 'setProperty' | 'removeProperty'>, saved: Corners | undefined): void {
   for (const p of CORNER_PARTS) {

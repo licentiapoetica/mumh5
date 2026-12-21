@@ -75,6 +75,8 @@ export class SoundStore {
     return this.serial(() => this.atomic(path.join(this.directory, 'sounds.json'), JSON.stringify(snapshot, null, 2) + '\n'));
   }
 
+  whenIdle(): Promise<unknown> { return this.queue; }
+
   read(key: string): Promise<Uint8Array | null> {
     const file = this.file(key);
     return this.serial(async () => {

@@ -1,7 +1,7 @@
 import { mount, unmount } from 'svelte';
 import RolesWindow from '../ui/RolesWindow.svelte';
 import { startHints } from './hints.ts';
-import { followLook, raiseWindow } from './popup-look.ts';
+import { popupContent, raiseWindow } from './popup-look.ts';
 import { fixSelects } from './popup-select.ts';
 import { desktop } from './native.ts';
 import { ui } from './ui.svelte.ts';
@@ -39,11 +39,8 @@ class RolesWindowStore {
     const doc = w.document;
     doc.head.replaceChildren();
     doc.title = t('roles.title');
-    this.unfollow = followLook(doc);
-
-    const box = doc.createElement('div');
-    box.style.height = '100%';
-    doc.body.replaceChildren(box);
+    const { content, dispose } = popupContent(w, 'mumh5-roles');
+    this.unfollow = dispose;
     startHints(doc);
 
     this.win = w;
@@ -55,7 +52,7 @@ class RolesWindowStore {
 
     const props = $state({ open: { ...request }, jump: null as Request | null, onclose: () => this.close() });
     this.props = props;
-    this.view = mount(RolesWindow, { target: box, props });
+    this.view = mount(RolesWindow, { target: content, props });
     w.focus();
     return true;
   }

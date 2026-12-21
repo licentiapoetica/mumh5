@@ -11,6 +11,7 @@
   // Below a slight movement a press is still a click.
   const DRAG_PX = 4;
 
+  let viewer = $state<HTMLDivElement>();
   let img = $state<HTMLImageElement>();
   let scale = $state(1);
   let x = $state(0);
@@ -35,22 +36,23 @@
 
   // The picture stays centered on an axis where it fits, and cannot leave the window on one where it does not.
   function keepInView() {
-    if (!img) return;
-    const freeX = Math.max(0, (img.offsetWidth * scale - window.innerWidth) / 2);
-    const freeY = Math.max(0, (img.offsetHeight * scale - window.innerHeight) / 2);
+    if (!img || !viewer) return;
+    const freeX = Math.max(0, (img.offsetWidth * scale - viewer.clientWidth) / 2);
+    const freeY = Math.max(0, (img.offsetHeight * scale - viewer.clientHeight) / 2);
     x = Math.min(freeX, Math.max(-freeX, x));
     y = Math.min(freeY, Math.max(-freeY, y));
   }
 
   function onWheel(e: WheelEvent) {
     e.preventDefault();
-    if (!img) return;
+    if (!img || !viewer) return;
     const pixels = e.deltaMode === 1 ? e.deltaY * 40 : e.deltaMode === 2 ? e.deltaY * 800 : e.deltaY;
     // A trackpad pinch arrives as ctrl+wheel with much smaller steps.
     const next = Math.min(maxScale(img), Math.max(1, scale * Math.exp(-pixels * (e.ctrlKey ? 0.01 : 0.002))));
     if (next === scale) return;
-    const fromCenterX = e.clientX - window.innerWidth / 2;
-    const fromCenterY = e.clientY - window.innerHeight / 2;
+    const rect = viewer.getBoundingClientRect();
+    const fromCenterX = e.clientX - (rect.left + rect.width / 2);
+    const fromCenterY = e.clientY - (rect.top + rect.height / 2);
     x = fromCenterX - (fromCenterX - x) * (next / scale);
     y = fromCenterY - (fromCenterY - y) * (next / scale);
     scale = next;
@@ -101,7 +103,7 @@
 />
 
 {#if src}
-  <div class="viewer" role="dialog" aria-modal="true" aria-label={t('background.image')}>
+  <div class="viewer" bind:this={viewer} role="dialog" aria-modal="true" aria-label={t('background.image')}>
     <button
       class="shade"
       class:zoomed={scale > 1}
@@ -120,7 +122,7 @@
 {/if}
 
 <style>
-  .viewer { position: fixed; inset: 0; z-index: 300; display: flex; align-items: center; justify-content: center; padding: 16px; overflow: hidden; }
+  .viewer { position: fixed; inset: var(--caption-h, 0px) 0 0; z-index: 300; display: flex; align-items: center; justify-content: center; padding: 16px; overflow: hidden; }
   .shade { position: absolute; inset: 0; background: rgb(0 0 0 / 0.85); cursor: zoom-out; touch-action: none; }
   .shade.zoomed { cursor: grab; }
   .shade.dragging { cursor: grabbing; }

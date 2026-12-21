@@ -4,15 +4,21 @@
   import CornerSettings from './CornerSettings.svelte';
   import SectionHead from './SectionHead.svelte';
   import ThemeLibrary from './ThemeLibrary.svelte';
+  import ThemePluginSettings from './ThemePluginSettings.svelte';
   import { studio } from '../lib/theme-studio.svelte.ts';
   import { themeWindow } from '../lib/theme-window.svelte.ts';
   import { ui } from '../lib/ui.svelte.ts';
   import { themeVars } from '../lib/custom-themes.ts';
-  import { store, THEMES, type ThemeId, type Arrangement } from '../lib/settings.svelte.ts';
+  import { store, type ThemeId, type Arrangement } from '../lib/settings.svelte.ts';
   import { t } from '../lib/i18n.svelte.ts';
+  import { desktop } from '../lib/native.ts';
 
   const TAB_BARS = $derived([
     { id: 'none' as const, name: t('appearance.tabsPlain') }, { id: 'tree' as const, name: t('appearance.sameAsTree') }, { id: 'chat' as const, name: t('appearance.sameAsChat') }
+  ]);
+  const FRAMES = $derived([
+    { id: 'theme' as const, name: t('appearance.frameTheme') }, { id: 'system' as const, name: t('appearance.frameSystem') },
+    { id: 'custom' as const, name: t('appearance.frameCustom') }, { id: 'transparent' as const, name: t('appearance.frameTransparent') }
   ]);
   const ARRANGEMENTS: { id: Arrangement; name: string; note: string }[] = $derived([
     { id: 'side', name: t('appearance.modern'), note: t('appearance.modernNote') },
@@ -34,7 +40,7 @@
   // With this many schemes the list can be narrowed by name and by dark or light
   let find = $state('');
   let shade = $state<'all' | 'dark' | 'light'>('all');
-  const shown = $derived(THEMES.filter(th => (shade === 'all' || (shade === 'light') === th.light)
+  const shown = $derived(studio.schemes.filter(th => (shade === 'all' || (shade === 'light') === th.light)
     && (!find.trim() || `${themeName(th)} ${themeNote(th)}`.toLowerCase().includes(find.trim().toLowerCase()))));
 
   function pick(id: ThemeId) {
@@ -120,6 +126,16 @@
   </div>
 {/if}
 <p class="help">{t('appearance.narrowHelp')}</p>
+{#if desktop}
+  <span class="pick-label" id="window-frame">{t('appearance.windowFrame')}</span>
+  <div class="shades pick" role="group" aria-labelledby="window-frame">
+    {#each FRAMES as f (f.id)}
+      <button class:on={store.settings.windowFrame === f.id} aria-pressed={store.settings.windowFrame === f.id}
+        onclick={() => { store.settings.windowFrame = f.id; store.saveSettings(); }}>{f.name}</button>
+    {/each}
+  </div>
+  <p class="help">{t('appearance.windowFrameHelp')}</p>
+{/if}
 
 <BackgroundSettings />
 
@@ -127,11 +143,12 @@
 
 <SectionHead title={t('appearance.scheme')} part="appearance.scheme" />
 <ThemeLibrary />
+<ThemePluginSettings />
 <div class="narrow">
   <input type="search" placeholder={t('appearance.findScheme')} aria-label={t('appearance.findScheme')} bind:value={find} />
   <div class="shades" role="group" aria-label={t('common.show')}>
     {#each ['all', 'dark', 'light'] as const as k (k)}
-      <button class:on={shade === k} aria-pressed={shade === k} onclick={() => (shade = k)}>{k === 'all' ? t('appearance.all', { n: THEMES.length }) : k === 'dark' ? t('theme.dark') : t('theme.light')}</button>
+      <button class:on={shade === k} aria-pressed={shade === k} onclick={() => (shade = k)}>{k === 'all' ? t('appearance.all', { n: studio.schemes.length }) : k === 'dark' ? t('theme.dark') : t('theme.light')}</button>
     {/each}
   </div>
 </div>

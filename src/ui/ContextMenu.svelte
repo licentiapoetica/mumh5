@@ -3,6 +3,7 @@
   import RoleIcon from './RoleIcon.svelte';
   import { menu, type MenuItem } from '../lib/menu.svelte.ts';
   import { roleTint } from '../core/roles.ts';
+  import { captionHeight } from '../lib/caption-height.ts';
 
   let el: HTMLDivElement | undefined = $state();
   let subEl: HTMLDivElement | undefined = $state();
@@ -35,7 +36,7 @@
     const r = el.getBoundingClientRect();
     pos = {
       x: Math.max(4, Math.min(m.x, window.innerWidth - r.width - 4)),
-      y: Math.max(4, Math.min(m.y, window.innerHeight - r.height - 4))
+      y: Math.max(captionHeight() + 4, Math.min(m.y, window.innerHeight - r.height - 4))
     };
     if (!m.keepFocus) el.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus();
   });
@@ -49,7 +50,7 @@
     const left = sub.rect.left - r.width - 6;
     subPos = {
       x: right + r.width <= window.innerWidth - 4 ? right : left >= 4 ? left : Math.max(4, window.innerWidth - r.width - 4),
-      y: Math.max(4, Math.min(sub.rect.top - 6, window.innerHeight - r.height - 4))
+      y: Math.max(captionHeight() + 4, Math.min(sub.rect.top - 6, window.innerHeight - r.height - 4))
     };
     if (focusSub) {
       const first = subEl.querySelector<HTMLButtonElement>('button:not(:disabled)');
@@ -184,9 +185,9 @@
 
 <style>
   .host { display: contents; }
-  .catcher { position: fixed; inset: 0; z-index: 200; }
+  .catcher { position: fixed; inset: var(--caption-h, 0px) 0 0; z-index: 200; }
   .menu {
-    position: fixed; z-index: 201; min-width: 210px; max-width: 280px; max-height: calc(100vh - 8px); overflow-y: auto; padding: 5px;
+    position: fixed; z-index: 201; min-width: 210px; max-width: 280px; max-height: calc(100vh - 8px - var(--caption-h, 0px)); overflow-y: auto; padding: 5px;
     background: var(--bg-1); border: 1px solid var(--line-strong);
     animation: pop 110ms var(--ease);
   }
