@@ -350,6 +350,10 @@ let mainWindow: BaseWindow | null = null;
 let mainView: WebContentsView | null = null;
 let frameMode: DesktopFrame = 'system';
 let requestedFrameMode: DesktopFrame = 'system';
+let maximizeOnShow = false;
+let quitting = false;
+let readyToQuit = false;
+const closingPages = new WeakSet<WebContents>();
 let snappedTitles: ReadonlySet<string> = new Set();
 let snappedXids: ReadonlySet<number> = new Set();
 let kwinSnapMonitor: Promise<(() => void) | void> | undefined;
@@ -431,8 +435,9 @@ function windowFrameState(win: BaseWindow, mode: DesktopFrame): WindowFrameState
 }
 
 function reportFrame() {
-  if (!mainWindow || !mainView || mainWindow.isDestroyed() || mainView.webContents.isDestroyed()) return;
-  mainView.webContents.send('window:frame', windowFrameState(mainWindow, frameMode));
+  const contents = mainView?.webContents;
+  if (!mainWindow || !contents || mainWindow.isDestroyed() || contents.isDestroyed()) return;
+  contents.send('window:frame', windowFrameState(mainWindow, frameMode));
 }
 
 ipcMain.on('window:setFrameMode', (e, mode: unknown) => {
@@ -471,8 +476,38 @@ function focusPage(win: BaseWindow, view: WebContentsView) {
   if (win.isFocused() && !view.webContents.isFocused()) view.webContents.focus();
 }
 
+// Let the page finish its unload handlers before destroying the native window.
+function closePage(event: Electron.Event, win: BaseWindow, contents: WebContents) {
+  if (contents.isDestroyed()) return;
+  event.preventDefault();
+  if (closingPages.has(contents)) return;
+  closingPages.add(contents);
+  contents.once('destroyed', () => setImmediate(() => { if (!win.isDestroyed()) win.destroy(); }));
+  setImmediate(() => { if (!contents.isDestroyed()) contents.close({ waitForBeforeUnload: true }); });
+}
+
+app.on('before-quit', event => {
+  if (readyToQuit) return;
+  event.preventDefault();
+  if (quitting) return;
+  quitting = true;
+  const windows = [mainWindow, ...Array.from(popups.values(), popup => popup.win)]
+    .filter((win): win is BaseWindow => !!win && !win.isDestroyed());
+  setImmediate(async () => {
+    await Promise.all(windows.map(win => new Promise<void>(resolve => {
+      if (win.isDestroyed()) return resolve();
+      win.once('closed', resolve);
+      win.close();
+    })));
+    await soundStore?.whenIdle();
+    readyToQuit = true;
+    app.quit();
+  });
+});
+
 function createFrame(view: WebContentsView, mode: DesktopFrame, bounds?: Rectangle) {
   watchWindowSnap(mode);
+  const contents = view.webContents;
   const transparent = mode === 'transparent';
   const background = transparent ? '#00000000' : '#111214';
   const win = new BaseWindow({
@@ -498,24 +533,30 @@ function createFrame(view: WebContentsView, mode: DesktopFrame, bounds?: Rectang
   win.on('resize', fit);
   win.on('focus', () => focusPage(win, view));
   win.on('close', e => {
-    if (tray.shouldHideOnClose()) {
+    if (!quitting && tray.shouldHideOnClose()) {
       e.preventDefault();
       win.hide();
-    }
+    } else closePage(e, win, contents);
   });
   win.on('closed', () => {
     if (mainWindow !== win) return;
     mainWindow = null;
     mainView = null;
-    view.webContents.close();
+    maximizeOnShow = false;
+    if (!contents.isDestroyed()) contents.close();
   });
   // With background throttling off the page cannot tell by itself
   const visibility = () => {
     if (mainWindow !== win) return;
     tray.onWindowVisibility();
-    view.webContents.send('window:shown', isShown(win));
+    if (!contents.isDestroyed()) contents.send('window:shown', isShown(win));
   };
-  win.on('show', visibility);
+  win.on('show', () => {
+    visibility();
+    if (mainWindow !== win || !maximizeOnShow) return;
+    maximizeOnShow = false;
+    win.maximize();
+  });
   win.on('hide', visibility);
   win.on('minimize', visibility);
   win.on('restore', visibility);
@@ -529,15 +570,15 @@ function createFrame(view: WebContentsView, mode: DesktopFrame, bounds?: Rectang
   if (emulatedMaximize(mode)) win.on('resize', reportFrame);
   win.on('enter-full-screen', reportFrame);
   win.on('leave-full-screen', () => {
-    switchFrame();
     reportFrame();
+    setImmediate(switchFrame);
   });
   return win;
 }
 
 function switchFrame() {
   const win = mainWindow, view = mainView;
-  if (!win || !view || frameMode === requestedFrameMode || win.isFullScreen()) return;
+  if (!win || !view || quitting || closingPages.has(view.webContents) || frameMode === requestedFrameMode || win.isFullScreen()) return;
   // A new window cannot be put into the taskbar minimized: a window never shown does not minimize on
   // Linux, and a Wayland compositor may ignore minimize() on a window it has not set up yet, without
   // Electron being able to tell. So a minimized window keeps its frame until it comes back (restore
@@ -546,16 +587,15 @@ function switchFrame() {
   const bounds = win.getNormalBounds();
   // A focused window is on screen even where Electron still counts it as minimized, so not visible
   const focused = win.isFocused(), shown = win.isVisible() || focused;
-  const maximized = isMaximized(win, frameMode);
+  const maximized = maximizeOnShow || isMaximized(win, frameMode);
   // The frame is a constructor option. Move the view so live connections, popups and drafts stay.
   win.contentView.removeChildView(view);
   const next = createFrame(view, requestedFrameMode, bounds);
   mainWindow = next;
   frameMode = requestedFrameMode;
   // maximize() shows a hidden window: in the tray it stays hidden and maximizes once shown
-  if (!shown) {
-    if (maximized) next.once('show', () => next.maximize());
-  } else {
+  maximizeOnShow = !shown && maximized;
+  if (shown) {
     if (maximized) next.maximize();
     if (focused) next.show();
     else next.showInactive();
@@ -566,12 +606,14 @@ function switchFrame() {
 
 function reportPopup(popup: Popup) {
   const { win, mode, name } = popup;
-  if (win.isDestroyed() || !mainView || mainView.webContents.isDestroyed()) return;
-  mainView.webContents.send('window:popupFrameState', name, windowFrameState(win, mode));
+  const contents = mainView?.webContents;
+  if (win.isDestroyed() || !contents || contents.isDestroyed()) return;
+  contents.send('window:popupFrameState', name, windowFrameState(win, mode));
 }
 
 function popupFrame(popup: Popup, bounds?: Rectangle): BaseWindow {
   const { view, mode, options } = popup;
+  const contents = view.webContents;
   watchWindowSnap(mode);
   const transparent = mode === 'transparent';
   const background = transparent ? '#00000000' : options.backgroundColor ?? '#141518';
@@ -603,10 +645,11 @@ function popupFrame(popup: Popup, bounds?: Rectangle): BaseWindow {
   const resume = () => { if (popup.mode !== requestedFrameMode) setImmediate(switchPopups); };
   win.on('restore', resume);
   win.on('focus', resume);
+  win.on('close', event => closePage(event, win, contents));
   win.on('closed', () => {
     if (popup.win !== win) return;
     if (popups.get(popup.name) === popup) popups.delete(popup.name);
-    if (!view.webContents.isDestroyed()) view.webContents.close();
+    if (!contents.isDestroyed()) contents.close();
   });
   return win;
 }
@@ -628,9 +671,11 @@ function openPopup(name: string, options: BrowserWindowConstructorOptions, creat
     if (!popup.win.isDestroyed()) popup.win.setTitle(title);
     reportPopup(popup);
   });
-  // window.close() from the page (or from the app, which opened it) closes only a BrowserWindow by itself
-  (contents as unknown as NodeJS.EventEmitter).on('close', () => { if (!popup.win.isDestroyed()) popup.win.close(); });
-  contents.on('destroyed', () => { if (!popup.win.isDestroyed()) popup.win.destroy(); });
+  // window.close() from the page destroys the contents; their native shell closes afterwards.
+  (contents as unknown as NodeJS.EventEmitter).on('close', () => setImmediate(() => {
+    if (!popup.win.isDestroyed() && !contents.isDestroyed() && !closingPages.has(contents)) popup.win.close();
+  }));
+  contents.on('destroyed', () => setImmediate(() => { if (!popup.win.isDestroyed()) popup.win.destroy(); }));
   // Links in those windows (the update download) go to the browser, like those in the app
   contents.setWindowOpenHandler(({ url }) => {
     if (/^https?:\/\//i.test(url)) shell.openExternal(url);
@@ -647,9 +692,10 @@ function openPopup(name: string, options: BrowserWindowConstructorOptions, creat
 
 // Open popups move into windows with the new frame, as the main window does (switchFrame)
 function switchPopups() {
+  if (quitting) return;
   for (const popup of popups.values()) {
     const win = popup.win;
-    if (win.isDestroyed() || popup.mode === requestedFrameMode || win.isFullScreen()) continue;
+    if (win.isDestroyed() || closingPages.has(popup.view.webContents) || popup.mode === requestedFrameMode || win.isFullScreen()) continue;
     if (win.isMinimized() && !win.isFocused()) continue;
     const bounds = win.getNormalBounds();
     const focused = win.isFocused(), shown = win.isVisible() || focused;
@@ -756,5 +802,5 @@ app.whenReady().then(async () => {
 });
 
 app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin') app.quit();
+  if (!quitting && process.platform !== 'darwin') app.quit();
 });

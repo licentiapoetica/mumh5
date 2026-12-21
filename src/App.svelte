@@ -48,7 +48,7 @@
   $effect(() => startShortcuts());
 
   let windowFrame = $state<WindowFrameState>({ mode: 'system', maximized: false, fullscreen: false, snapped: false });
-  $effect(() => desktop?.windowFrame.onState(state => (windowFrame = state)));
+  $effect(() => desktop?.windowFrame.onState(state => { windowFrame = state; }));
   $effect(() => desktop?.windowFrame.setMode(studio.desktopFrame));
 
   $effect(() => {

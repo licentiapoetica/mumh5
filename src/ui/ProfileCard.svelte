@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { captionHeight } from '../lib/caption-height.ts';
   import { shownRoleName } from '../lib/role-labels.ts';
   import Icon from './Icon.svelte';
   import Avatar from './Avatar.svelte';
@@ -81,7 +82,7 @@
       const a = anchorBox(o);
       const vw = window.innerWidth, vh = window.innerHeight, w = el.offsetWidth, h = el.offsetHeight;
       // A frameless theme's caption (WindowCaption) covers the top of the window
-      const top = (parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--caption-h')) || 0) + EDGE;
+      const top = captionHeight() + EDGE;
       // The row scrolled out of sight: nothing left to point at
       if (o.el?.isConnected && (a.bottom < 0 || a.top > vh)) return close();
       let x: number, y: number;

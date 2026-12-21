@@ -7,6 +7,7 @@ import { settingsWindow } from './settings-window.svelte.ts';
 import { studio } from './theme-studio.svelte.ts';
 import { INK, LAMP, lampStops } from './lamp.ts';
 import { t } from './i18n.svelte.ts';
+import { readThemeColor } from './theme-color.ts';
 
 type TrayLook = 'offline' | 'idle' | 'talking' | 'muted' | 'deafened';
 
@@ -37,8 +38,7 @@ function accentOf(theme: string): string {
     document.body.append(probe);
   }
   probe.dataset.themePreview = theme || 'dark';
-  const v = getComputedStyle(probe).getPropertyValue('--accent').trim();
-  return /^#[0-9a-f]{6}$/i.test(v) ? v : DEFAULT_ACCENT;
+  return readThemeColor(probe, '--accent') ?? DEFAULT_ACCENT;
 }
 
 // A sphere like a lamp: dark glass with a rim in the color when off, lighter when on

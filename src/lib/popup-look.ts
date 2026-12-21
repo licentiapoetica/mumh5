@@ -63,6 +63,7 @@ function followLook(doc: Document): () => void {
   const syncRoot = () => {
     for (const a of [...doc.documentElement.attributes]) doc.documentElement.removeAttribute(a.name);
     for (const a of document.documentElement.attributes) doc.documentElement.setAttribute(a.name, a.value);
+    doc.documentElement.style.removeProperty('--caption-h');
   };
 
   syncSheets();

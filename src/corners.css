@@ -50,6 +50,9 @@ input:not([type=checkbox], [type=radio], [type=range], [type=color], [type=file]
 
 /* Only a see-through window shows the desktop outside its corners; an opaque one would show squares.
    The attribute is set while the group has a value, so a theme plugin's own rounding stays otherwise. */
-:root[data-window-corners] .app-frame[data-window-frame="transparent"]:not([data-window-state="maximized"], [data-window-state="fullscreen"]) {
+:root[data-window-corners] .app-frame[data-window-frame="transparent"][data-window-state="normal"] {
   border-radius: var(--r-window) !important; overflow: clip;
+}
+:root[data-window-corners] #app:has(> .app-frame[data-window-frame="transparent"][data-window-state="normal"]) {
+  clip-path: inset(0 round var(--r-window));
 }

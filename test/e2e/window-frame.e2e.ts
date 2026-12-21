@@ -123,6 +123,9 @@ try {
   const popupFrame = popup.locator('.popup-frame[data-window-frame="transparent"]');
   const popupCaption = popupFrame.locator('.window-caption');
   await popupCaption.waitFor();
+  assert.equal(await popupFrame.locator('.backdrop').evaluate(el =>
+    el.getBoundingClientRect().top - el.parentElement!.getBoundingClientRect().top), 0,
+  'the popup content starts directly under its own caption');
   assert.equal(await popupFrame.getAttribute('data-window-state'), 'normal');
   await popupCaption.getByRole('button', { name: 'Maximize window' }).click();
   await popupCaption.getByRole('button', { name: 'Restore window size' }).waitFor();
@@ -143,6 +146,34 @@ try {
   assert.equal(await backdrop.evaluate(el => Math.round(el.getBoundingClientRect().top)), captionBottom);
   await page.keyboard.press('Escape');
   await backdrop.waitFor({ state: 'detached' });
+  await page.evaluate(top => {
+    const sample = document.createElement('div');
+    sample.className = 'html';
+    sample.id = 'caption-overlay-sample';
+    sample.style.cssText = `position: fixed; top: ${top + 1}px; left: 20px; z-index: 102`;
+    const field = document.createElement('input');
+    field.value = 'Sample text';
+    const picture = document.createElement('img');
+    picture.src = new URL('icon.png', location.href).href;
+    sample.append(field, picture);
+    document.getElementById('app')!.append(sample);
+  }, captionBottom);
+  const sample = page.locator('#caption-overlay-sample');
+  await sample.locator('input').click({ button: 'right', position: { x: 8, y: 1 } });
+  const contextMenu = page.getByRole('menu');
+  await contextMenu.waitFor();
+  // The menu slides in from 3px higher
+  await contextMenu.evaluate(el => Promise.all(el.getAnimations().map(a => a.finished)));
+  assert.ok((await contextMenu.boundingBox())!.y >= captionBottom + 4, 'context menu clears the drag region');
+  await page.keyboard.press('Escape');
+  await contextMenu.waitFor({ state: 'detached' });
+  await sample.locator('img').evaluate((picture: HTMLImageElement) => picture.click());
+  const viewer = page.locator('.viewer');
+  await viewer.waitFor();
+  assert.equal((await viewer.boundingBox())!.y, captionBottom, 'image viewer clears the drag region');
+  await page.keyboard.press('Escape');
+  await viewer.waitFor({ state: 'detached' });
+  await sample.evaluate(el => el.remove());
   console.log('ok: dialogs below the caption');
 
   // Transparent: the desktop shows where the plugin leaves the window clear
@@ -194,6 +225,8 @@ try {
   assert.equal(await radius(), '48px');
   await windowCorner(10);
   await page.waitForFunction(() => getComputedStyle(document.querySelector('.app-frame')!).borderTopLeftRadius === '10px');
+  assert.equal(await appFrame.evaluate(el => getComputedStyle(el.parentElement!).clipPath), 'inset(0px round 10px)',
+    'the rounded window also clips dialogs outside the frame');
   await windowCorner(0);
   await page.waitForFunction(() => getComputedStyle(document.querySelector('.app-frame')!).borderTopLeftRadius === '48px');
   // A built-in scheme gets a frame only from the setting
@@ -240,8 +273,14 @@ try {
   await page.waitForFunction(() => document.fullscreenElement?.classList.contains('app-frame'));
   await waitFor(async () => (await frame()).fullscreen);
   await windowState('fullscreen');
+  const fullscreenId = (await frame()).id;
+  await page.evaluate(() => window.mumh5Native!.windowFrame.setMode('custom'));
+  assert.equal((await frame()).id, fullscreenId, 'the frame stays until fullscreen ends');
   await page.evaluate(() => document.exitFullscreen());
-  await waitFor(async () => !(await frame()).fullscreen);
+  await page.locator('.app-frame[data-window-frame="custom"]').waitFor();
+  assert.notEqual((await frame()).id, fullscreenId);
+  await page.evaluate(() => window.mumh5Native!.windowFrame.setMode('transparent'));
+  await page.locator('.app-frame[data-window-frame="transparent"]').waitFor();
   await windowState('normal');
 
   await caption.getByRole('button', { name: 'Minimize window' }).click();
@@ -263,8 +302,18 @@ try {
   await waitFor(async () => (await frame()).id !== restored.id);
   await page.locator('.app-frame[data-window-frame="transparent"]').waitFor();
   if (process.platform !== 'darwin') {
+    await caption.getByRole('button', { name: 'Maximize window' }).click();
+    await windowState('maximized');
     await caption.getByRole('button', { name: 'Close window' }).click();
     await waitFor(async () => !(await frame()).visible);
+    for (const mode of ['custom', 'transparent'] as const) {
+      await page.evaluate(mode => window.mumh5Native!.windowFrame.setMode(mode), mode);
+      await page.locator(`.app-frame[data-window-frame="${mode}"]`).waitFor();
+      assert.equal((await frame()).visible, false, 'a frame change keeps the window hidden');
+    }
+    await page.evaluate(() => window.mumh5Native!.showWindow());
+    await windowState('maximized');
+    assert.ok((await frame()).maximized, 'showing the app restores the maximized state');
   } else {
     const closed = page.waitForEvent('close');
     await caption.getByRole('button', { name: 'Close window' }).click();

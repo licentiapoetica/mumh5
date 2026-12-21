@@ -4,13 +4,14 @@ import { isPluginTheme, type DesktopFrame } from './theme-plugin.ts';
 import { themePlugins } from './theme-plugins.svelte.ts';
 import { ui, type PromptRequest } from './ui.svelte.ts';
 import {
-  CHAT_SIZE, COLOR_KEYS, WAVE_STRENGTH, THEME_FILE_MAX, defaultIndicator, deriveColors, fixColors, hoverLabel, isCustomTheme, normalizeHex, parseThemeFile,
+  CHAT_SIZE, COLOR_KEYS, WAVE_STRENGTH, THEME_FILE_MAX, defaultIndicator, deriveColors, fixColors, hoverLabel, isCustomTheme, parseThemeFile,
   sanitizeTheme, themeFile, themeFileName, uniqueThemeName, type ColorKey, type CustomTheme, type CustomThemeId, type OrbLook,
   type OrbState, type ThemeColors, type ThemeIndicator
 } from './custom-themes.ts';
 import { t } from './i18n.svelte.ts';
 import { androidCanSave, androidSave } from './android-shell.ts';
 import { connLog } from './conn-log.svelte.ts';
+import { readThemeColor } from './theme-color.ts';
 
 const KEY = 'mumh5.customThemes';
 // Changes to the built-in schemes, one per scheme; the scheme keeps its name and place
@@ -54,8 +55,7 @@ function builtInColors(id: string): ThemeColors {
   probe.dataset.themePreview = id || 'dark';
   wrap.append(probe);
   document.body.append(wrap);
-  const css = getComputedStyle(probe);
-  const read = (k: ColorKey) => normalizeHex(css.getPropertyValue(`--${k}`));
+  const read = (k: ColorKey) => readThemeColor(probe, `--${k}`);
   const filled = deriveColors(read('bg-2') ?? '#1a1b1f', read('text') ?? '#e6e7ea', read('accent') ?? '#7c6cff');
   const colors = Object.fromEntries(COLOR_KEYS.map(k => [k, read(k) ?? filled[k]])) as ThemeColors;
   colors['accent-hover-text'] = hoverLabel(colors['accent-text'], colors['accent-hover']);

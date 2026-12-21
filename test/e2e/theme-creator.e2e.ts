@@ -371,8 +371,8 @@ try {
   {"id":"night","name":"Sample night","note":"Test scheme","light":false}]}
 */
 :scope[data-theme="plugin:sample:day"], :scope[data-theme-preview="plugin:sample:day"] { ${palette('#1d63b0', true)} }
-:scope[data-theme="plugin:sample:night"], :scope[data-theme-preview="plugin:sample:night"] { ${palette('#e0801f', false)} }
-:scope[data-theme^="plugin:sample:"] .app-frame { --sample-marker: on; }
+:scope[data-theme="plugin:sample:night"], :scope[data-theme-preview="plugin:sample:night"] { ${palette('rgb(224 128 31)', false)} --bg-2: oklch(0.5 0 0); }
+:scope[data-theme^="plugin:sample:"] .app-frame { --sample-marker: on; border: 2px solid var(--accent); border-left: 0; }
 `);
   const pluginInput = page.getByLabel('Import theme plugin file');
   const sampleDay = page.getByRole('radio', { name: 'Sample day', exact: true });
@@ -382,8 +382,12 @@ try {
   await sampleDay.click();
   await waitVar('--accent', '#1d63b0');
   await sampleNight.click();
-  await waitVar('--accent', '#e0801f');
+  await waitVar('--accent', 'rgb(224 128 31)');
   assert.equal(await sampleMarker(), 'on');
+  assert.deepEqual(await appFrame.evaluate(el => {
+    const css = getComputedStyle(el);
+    return [css.borderTopWidth, css.borderTopColor, css.borderLeftWidth];
+  }), ['2px', 'rgb(224, 128, 31)', '0px'], 'a longhand override preserves the rest of the shorthand');
   assert.equal(await page.locator('.window-caption').count(), 0, 'the browser uses its own window controls');
 
   const sampleDownload = page.waitForEvent('download');
@@ -395,6 +399,8 @@ try {
   assert.equal(await readFile(exportedSample, 'utf8'), await readFile(sampleFile, 'utf8'), 'exported as imported');
 
   win = await opening(button(page, 'Edit Sample night'));
+  assert.equal(await panel(win).getByLabel('Accent code', { exact: true }).inputValue(), '#e0801f');
+  assert.equal(await panel(win).getByLabel('Background code', { exact: true }).inputValue(), '#636363');
   await setColor(win, 'Accent', '#00c2a8');
   await waitVar('--accent', '#00c2a8', win);
   await closing(win, button(panel(win), 'Save'));

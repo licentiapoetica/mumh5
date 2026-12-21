@@ -1,3 +1,5 @@
+import { parse, type ChildNode } from 'postcss';
+
 export type PluginThemeId = `plugin:${string}:${string}`;
 export type DesktopFrame = 'system' | 'custom' | 'transparent';
 
@@ -66,15 +68,24 @@ function variantsOf(pluginId: string, value: unknown, desktopFrame: DesktopFrame
   return variants;
 }
 
-function scopedCss(rules: CSSRuleList, scope: string, namespace: string): string {
-  return Array.from(rules, rule => {
-    if (rule instanceof CSSStyleRule && !rule.cssRules.length) return `@scope (${scope}) { ${rule.cssText} }`;
-    if (rule instanceof CSSMediaRule || rule instanceof CSSSupportsRule) {
-      const at = rule instanceof CSSMediaRule ? 'media' : 'supports';
-      return `@${at} ${rule.conditionText} { ${scopedCss(rule.cssRules, scope, namespace)} }`;
+function scopedCss(nodes: ChildNode[], scope: string, namespace: string): string {
+  return nodes.map(rule => {
+    if (rule.type === 'comment') return '';
+    // Keep overlapping shorthands and longhands in source order. The browser's CSSOM
+    // serializer can lose a shorthand with var() when one of its longhands is overridden.
+    if (rule.type === 'rule' && rule.nodes.every(node => node.type === 'decl' || node.type === 'comment')) {
+      return `@scope (${scope}) { ${rule.toString()} }`;
     }
-    if (rule instanceof CSSKeyframesRule && rule.name.startsWith(`${namespace}_`)) return rule.cssText;
-    if (typeof CSSPropertyRule !== 'undefined' && rule instanceof CSSPropertyRule && rule.name.startsWith(`--${namespace}_`)) return rule.cssText;
+    if (rule.type === 'atrule' && rule.nodes) {
+      const at = rule.name.toLowerCase();
+      if (at === 'media' || at === 'supports') return `@${at} ${rule.params} { ${scopedCss(rule.nodes, scope, namespace)} }`;
+      const text = rule.toString();
+      const sheet = new CSSStyleSheet();
+      sheet.replaceSync(text);
+      const parsed = sheet.cssRules[0];
+      if (parsed instanceof CSSKeyframesRule && parsed.name.startsWith(`${namespace}_`)) return text;
+      if (typeof CSSPropertyRule !== 'undefined' && parsed instanceof CSSPropertyRule && parsed.name.startsWith(`--${namespace}_`)) return text;
+    }
     throw new Error('Unsupported theme plugin rule');
   }).join('\n');
 }
@@ -101,10 +112,8 @@ export function parseThemePlugin(source: string): ThemePlugin | null {
       || Array.from(css.matchAll(/([a-z_-][\w-]*)\(/gi), m => m[1].toLowerCase()).some(name => !functions.has(name))
       || Array.from(css.matchAll(/@([\w-]+)/g), m => m[1].toLowerCase()).some(name => !atRules.has(name))) return null;
 
-    const sheet = new CSSStyleSheet();
-    sheet.replaceSync(css);
     const scope = variants.flatMap(({ id }) => [`:root[data-theme="${id}"]`, `[data-theme-preview="${id}"]`]).join(', ');
-    const compiled = scopedCss(sheet.cssRules, scope, meta.id);
+    const compiled = scopedCss(parse(css).nodes, scope, meta.id);
     return compiled.includes('@scope (') ? { id: meta.id, name: meta.name.trim(), variants, source, css: compiled } : null;
   } catch {
     return null;
