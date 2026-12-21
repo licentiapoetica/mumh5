@@ -417,6 +417,13 @@ ipcMain.on('window:frameControl', (e, action: unknown, name: unknown) => {
   if (action === 'close') win.close();
 });
 
+// Keys go to the page once its window is active. Only while it still is: on Wayland a focus event can
+// arrive after another of the app's windows took over, and focusing the page then activates this
+// window again, so the two windows hand focus back and forth without end.
+function focusPage(win: BaseWindow, view: WebContentsView) {
+  if (win.isFocused() && !view.webContents.isFocused()) view.webContents.focus();
+}
+
 function createFrame(view: WebContentsView, mode: DesktopFrame, bounds?: Rectangle) {
   const transparent = mode === 'transparent';
   const background = transparent ? '#00000000' : '#111214';
@@ -441,7 +448,7 @@ function createFrame(view: WebContentsView, mode: DesktopFrame, bounds?: Rectang
   win.contentView.addChildView(view);
   fit();
   win.on('resize', fit);
-  win.on('focus', () => view.webContents.focus());
+  win.on('focus', () => focusPage(win, view));
   win.on('close', e => {
     if (tray.shouldHideOnClose()) {
       e.preventDefault();
@@ -533,7 +540,7 @@ function popupFrame(popup: Popup, bounds?: Rectangle): BaseWindow {
   win.contentView.addChildView(view);
   fit();
   win.on('resize', fit);
-  win.on('focus', () => view.webContents.focus());
+  win.on('focus', () => focusPage(win, view));
   const report = () => reportPopup(popup);
   win.on('maximize', report);
   win.on('unmaximize', report);
