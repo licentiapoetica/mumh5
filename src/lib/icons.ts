@@ -50,6 +50,7 @@ export const ICON_PATHS: Record<string, string> = {
   flag: 'M5 22V3h14l-3 5 3 5H5',
   'arrow-up': 'M12 20V5M5 12l7-7 7 7',
   'arrow-down': 'M12 4v15M5 12l7 7 7-7',
+  refresh: 'M23 4v6h-6M1 20v-6h6M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15',
   download: 'M12 3v12M7 10l5 5 5-5M4 21h16',
   globe: 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zM2 12h20M12 2c3.5 3.5 3.5 16.5 0 20M12 2c-3.5 3.5-3.5 16.5 0 20',
   list: 'M9 6h12M9 12h12M9 18h12M4 6h.01M4 12h.01M4 18h.01',
