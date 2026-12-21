@@ -102,12 +102,16 @@ class ThemeStudio {
   /** The root's data-theme: an edited scheme keeps its own, so what it has beyond colors stays. */
   get scheme(): string {
     if (this.place !== 'closed' && this.draft) return this.editing ?? 'custom';
+    return this.savedScheme;
+  }
+  private get savedScheme(): string {
     const id = store.settings.theme;
     if (isCustomTheme(id)) return this.active ? 'custom' : 'dark';
     return scheme(id)?.id ?? 'dark';
   }
+  /** From the saved theme, not the draft: the frame is a new native window, so previews must not switch it. */
   get desktopFrame(): DesktopFrame {
-    return themePlugins.variant(this.scheme)?.desktopFrame ?? 'system';
+    return themePlugins.variant(this.savedScheme)?.desktopFrame ?? 'system';
   }
   get waiting(): boolean { return !!this.draft && this.place === 'closed'; }
   // Built-in schemes color a talking name; in a custom theme that is its own choice

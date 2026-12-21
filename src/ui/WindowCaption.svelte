@@ -5,9 +5,27 @@
 
   let { maximized, popup }: { maximized: boolean; popup?: string } = $props();
   const maxLabel = $derived(maximized ? t('window.restore') : t('window.maximize'));
+
+  // Dialogs and the docked theme creator of the main window are fixed to the viewport; they start
+  // below the caption (where a theme puts it), so their own close buttons are not under ours.
+  // Popups place their content below the caption themselves (.popup-content).
+  function offset(node: HTMLElement) {
+    if (popup) return;
+    const root = node.ownerDocument.documentElement, view = node.ownerDocument.defaultView!;
+    const set = () => root.style.setProperty('--caption-h', `${Math.max(0, Math.round(node.getBoundingClientRect().bottom))}px`);
+    const resize = new ResizeObserver(set);
+    resize.observe(node);
+    view.addEventListener('resize', set);
+    set();
+    return () => {
+      resize.disconnect();
+      view.removeEventListener('resize', set);
+      root.style.removeProperty('--caption-h');
+    };
+  }
 </script>
 
-<div class="window-caption">
+<div class="window-caption" {@attach offset}>
   <button type="button" class="window-minimize" aria-label={t('window.minimize')} title={t('window.minimize')}
     onclick={() => desktop?.windowFrame.control('minimize', popup)}><Icon name="window-minimize" size={16} /></button>
   <button type="button" class="window-maximize" aria-label={maxLabel} title={maxLabel}

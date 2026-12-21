@@ -16,11 +16,12 @@ const root = path.resolve(import.meta.dirname, '../..');
 const profile = await mkdtemp(path.join(tmpdir(), 'mumh5-window-frame-'));
 await new IdentityStore(profile).finishSetup();
 const { ELECTRON_RUN_AS_NODE, VITE_DEV_SERVER_URL, ...env } = process.env;
-const app = await electron.launch({
+const launch = () => electron.launch({
   executablePath: electronPath as unknown as string,
   args: [root, `--user-data-dir=${profile}`, ...(process.platform === 'linux' ? (wayland ? ['--ozone-platform=wayland'] : ['--ozone-platform=x11']) : []), '--disable-audio-output'],
   env: env as Record<string, string>
 });
+let app = await launch();
 
 // A plugin as small as a frame needs: two variants, a rounded frame and a transparent caption
 const plugin = (manifest: Record<string, unknown>, css = '') => ({
@@ -42,7 +43,7 @@ try {
   const appFrame = page.locator('.app-frame');
   const caption = page.locator('.window-caption');
   const configure = page.getByRole('button', { name: 'Configure', exact: true });
-  const frame = () => app.evaluate(({ BaseWindow, WebContentsView }) => {
+  const frame = (on = app) => on.evaluate(({ BaseWindow, WebContentsView }) => {
     const main = BaseWindow.getAllWindows().find(w => w.contentView.children.some(view => view instanceof WebContentsView))!;
     const view = main.contentView.children.find(v => v instanceof WebContentsView) as Electron.WebContentsView;
     return {
@@ -98,6 +99,13 @@ try {
 
   await settings.getByRole('radio', { name: 'Frame one', exact: true }).click();
   await caption.waitFor();
+  // The creator previews a draft; the frame follows the saved theme, so the window is not replaced
+  const framed = await frame();
+  const [creator] = await Promise.all([app.waitForEvent('window'), settings.getByRole('button', { name: 'Create theme', exact: true }).click()]);
+  await creator.getByRole('button', { name: 'Close theme creator' }).click();
+  await settings.getByRole('button', { name: 'Create theme', exact: true }).waitFor();
+  assert.equal((await frame()).id, framed.id, 'the theme creator keeps the main window');
+  assert.equal(await appFrame.getAttribute('data-window-frame'), 'transparent');
   await settings.getByRole('button', { name: 'Done', exact: true }).click();
   console.log('ok: plugins choose the system, custom or transparent frame');
 
@@ -116,6 +124,17 @@ try {
   await Promise.all([popup.waitForEvent('close'), popupCaption.getByRole('button', { name: 'Close window' }).click()]);
   await configure.waitFor();
   console.log('ok: popups in the plugin frame');
+
+  // Dialogs of the main window start below the caption, so their close buttons are not under it
+  await page.keyboard.press('F1');
+  const backdrop = page.locator('.backdrop');
+  await backdrop.waitFor();
+  const captionBottom = await caption.evaluate(el => Math.round(el.getBoundingClientRect().bottom));
+  assert.ok(captionBottom > 0);
+  assert.equal(await backdrop.evaluate(el => Math.round(el.getBoundingClientRect().top)), captionBottom);
+  await page.keyboard.press('Escape');
+  await backdrop.waitFor({ state: 'detached' });
+  console.log('ok: dialogs below the caption');
 
   // Transparent: the desktop shows where the plugin leaves the window clear
   const png = await app.evaluate(async ({ BaseWindow, WebContentsView }) => {
@@ -168,6 +187,15 @@ try {
 
   await caption.getByRole('button', { name: 'Minimize window' }).click();
   await waitFor(async () => (await frame()).minimized);
+  // A frame change while minimized keeps the new window minimized in the taskbar, not lost
+  const minimizedWindow = await frame();
+  await page.evaluate(() => window.mumh5Native!.windowFrame.setMode('custom'));
+  await waitFor(async () => (await frame()).id !== minimizedWindow.id);
+  // Minimized counts as not visible on Linux; a window that was never mapped never minimizes
+  await waitFor(async () => (await frame()).minimized);
+  const replaced = await frame();
+  await page.evaluate(() => window.mumh5Native!.windowFrame.setMode('transparent'));
+  await waitFor(async () => (await frame()).id !== replaced.id);
   await page.evaluate(() => window.mumh5Native!.showWindow());
   await waitFor(async () => !(await frame()).minimized);
   if (process.platform !== 'darwin') {
@@ -178,6 +206,18 @@ try {
     await caption.getByRole('button', { name: 'Close window' }).click();
     await closed;
   }
+  console.log('ok: minimize and close');
+
+  // The next start opens the frame the theme wants at once, without a framed window first
+  await app.close();
+  app = await launch();
+  const again = await app.firstWindow();
+  const first = await frame();
+  await again.locator('.window-caption').waitFor();
+  assert.equal(await again.locator('.app-frame').getAttribute('data-window-frame'), 'transparent');
+  await again.getByRole('button', { name: 'Configure', exact: true }).waitFor();
+  assert.equal((await frame()).id, first.id, 'the first window keeps its frame');
+  console.log('ok: the frame is kept for the next start');
   console.log('WINDOW FRAME E2E PASSED');
 } finally {
   await app.close();

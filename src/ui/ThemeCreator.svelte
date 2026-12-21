@@ -216,7 +216,7 @@
 
 <style>
   .creator {
-    position: fixed; z-index: 50; inset: 0; display: flex; flex-direction: column;
+    position: fixed; z-index: 50; inset: var(--caption-h, 0px) 0 0; display: flex; flex-direction: column;
     background: var(--bg-1); color: var(--text); font-size: 14px;
   }
   .creator.docked { left: auto; width: min(420px, 100%); border-left: 1px solid var(--line-strong); }

@@ -1,5 +1,5 @@
-import { app, BaseWindow, BrowserWindow, WebContentsView, desktopCapturer, dialog, ipcMain, net, shell, session, systemPreferences, type BrowserWindowConstructorOptions, type Rectangle, type WebContents } from 'electron';
-import { promises as fs } from 'node:fs';
+import { app, BaseWindow, BrowserWindow, WebContentsView, desktopCapturer, dialog, ipcMain, net, screen, shell, session, systemPreferences, type BrowserWindowConstructorOptions, type Rectangle, type WebContents } from 'electron';
+import { promises as fs, readFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { IdentityStore } from './identity-store.ts';
@@ -345,6 +345,28 @@ let mainView: WebContentsView | null = null;
 let frameMode: DesktopFrame = 'system';
 let requestedFrameMode: DesktopFrame = 'system';
 
+// The page says which frame its theme wants only after it loaded; the last answer opens the first
+// window, so a frameless theme does not start in a framed window that is then replaced
+const frameFile = () => path.join(app.getPath('userData'), 'window-frame.json');
+function savedFrameMode(): DesktopFrame {
+  try {
+    const mode: unknown = JSON.parse(readFileSync(frameFile(), 'utf8')).mode;
+    return mode === 'custom' || mode === 'transparent' ? mode : 'system';
+  } catch {
+    return 'system';
+  }
+}
+
+// Electron emulates maximizing for transparent windows on Windows and macOS, where isMaximized() can
+// say no while the window fills the work area. Not checked on those systems.
+const emulatedMaximize = (mode: DesktopFrame) => mode === 'transparent' && process.platform !== 'linux';
+function isMaximized(win: BaseWindow, mode: DesktopFrame) {
+  if (win.isMaximized()) return true;
+  if (!emulatedMaximize(mode)) return false;
+  const b = win.getBounds(), a = screen.getDisplayMatching(b).workArea;
+  return b.x === a.x && b.y === a.y && b.width === a.width && b.height === a.height;
+}
+
 const popupOptions = new Map<string, BrowserWindowConstructorOptions>([
   ['mumh5-stream', { width: 960, height: 600, minWidth: 320, minHeight: 200, backgroundColor: '#000000', title: 'mumh5' }],
   ['mumh5-settings', { width: 920, height: 820, minWidth: 360, minHeight: 420, backgroundColor: '#141518', title: 'Settings' }],
@@ -358,12 +380,13 @@ function windowFor(contents: WebContents): BaseWindow | null {
 
 function reportFrame() {
   if (!mainWindow || !mainView) return;
-  mainView.webContents.send('window:frame', { mode: frameMode, maximized: mainWindow.isMaximized(), fullscreen: mainWindow.isFullScreen() });
+  mainView.webContents.send('window:frame', { mode: frameMode, maximized: isMaximized(mainWindow, frameMode), fullscreen: mainWindow.isFullScreen() });
 }
 
 ipcMain.on('window:setFrameMode', (e, mode: unknown) => {
   if (e.sender !== mainView?.webContents || e.senderFrame !== e.sender.mainFrame) return;
   if (mode !== 'system' && mode !== 'custom' && mode !== 'transparent') return;
+  if (mode !== requestedFrameMode) fs.writeFile(frameFile(), JSON.stringify({ mode })).catch(() => {});
   requestedFrameMode = mode;
   switchFrame();
   reportFrame();
@@ -372,17 +395,17 @@ ipcMain.on('window:setFrameMode', (e, mode: unknown) => {
 ipcMain.handle('window:popupFrame', (e, name: unknown) => {
   if (e.sender !== mainView?.webContents || e.senderFrame !== e.sender.mainFrame || typeof name !== 'string') return null;
   const popup = popups.get(name);
-  return popup ? { mode: popup.mode, maximized: popup.win.isMaximized(), fullscreen: popup.win.isFullScreen() } : null;
+  return popup ? { mode: popup.mode, maximized: isMaximized(popup.win, popup.mode), fullscreen: popup.win.isFullScreen() } : null;
 });
 
 ipcMain.on('window:frameControl', (e, action: unknown, name: unknown) => {
   if (e.sender !== mainView?.webContents || e.senderFrame !== e.sender.mainFrame) return;
   const target = typeof name === 'string' ? popups.get(name) : name === undefined ? { win: mainWindow, mode: frameMode } : null;
   if (!target?.win || target.mode === 'system') return;
-  const { win } = target;
+  const { win, mode } = target;
   if (action === 'minimize') win.minimize();
   if (action === 'maximize') {
-    if (win.isMaximized()) win.unmaximize();
+    if (isMaximized(win, mode)) win.unmaximize();
     else win.maximize();
   }
   if (action === 'close') win.close();
@@ -437,6 +460,7 @@ function createFrame(view: WebContentsView, mode: DesktopFrame, bounds?: Rectang
   win.on('restore', visibility);
   win.on('maximize', reportFrame);
   win.on('unmaximize', reportFrame);
+  if (emulatedMaximize(mode)) win.on('resize', reportFrame);
   win.on('enter-full-screen', reportFrame);
   win.on('leave-full-screen', () => {
     switchFrame();
@@ -450,17 +474,36 @@ function switchFrame() {
   if (!win || !view || frameMode === requestedFrameMode || win.isFullScreen()) return;
   const bounds = win.getNormalBounds();
   const shown = win.isVisible(), focused = win.isFocused();
-  const minimized = win.isMinimized(), maximized = win.isMaximized();
+  const minimized = win.isMinimized(), maximized = isMaximized(win, frameMode);
   // The frame is a constructor option. Move the view so live connections, popups and drafts stay.
   win.contentView.removeChildView(view);
   const next = createFrame(view, requestedFrameMode, bounds);
   mainWindow = next;
   frameMode = requestedFrameMode;
-  if (maximized) next.maximize();
-  if (minimized) next.minimize();
-  else if (!shown) next.hide();
-  else if (focused) next.show();
-  else next.showInactive();
+  // A window never shown cannot be minimized into the taskbar on Linux, so a minimized one is shown
+  // and then minimized (minimized windows also count as not visible there, so this comes first).
+  // maximize() shows a hidden window: in the tray it stays hidden and maximizes once shown.
+  if (minimized) {
+    // Only a mapped window minimizes, and Electron does not say when a Wayland compositor has set it
+    // up, so it is asked again until it took (measured: ignored right after showing, taken later)
+    next.once('show', () => {
+      let tries = 0;
+      const minimize = () => {
+        if (next.isDestroyed() || next.isMinimized() || tries++ >= 20) return;
+        next.minimize();
+        setTimeout(minimize, 100);
+      };
+      setImmediate(minimize);
+    });
+    if (maximized) next.maximize();
+    next.showInactive();
+  } else if (!shown) {
+    if (maximized) next.once('show', () => next.maximize());
+  } else {
+    if (maximized) next.maximize();
+    if (focused) next.show();
+    else next.showInactive();
+  }
   win.destroy();
   reportFrame();
 }
@@ -482,6 +525,7 @@ function createWindow() {
   });
   const contents = view.webContents;
   mainView = view;
+  requestedFrameMode = savedFrameMode();
   frameMode = requestedFrameMode;
   mainWindow = createFrame(view, frameMode);
 
@@ -508,11 +552,12 @@ function createWindow() {
     child.on('closed', () => { if (popups.get(frameName) === popup) popups.delete(frameName); });
     const report = () => {
       if (!child.isDestroyed() && !contents.isDestroyed()) {
-        contents.send('window:popupFrameState', frameName, { mode, maximized: child.isMaximized(), fullscreen: child.isFullScreen() });
+        contents.send('window:popupFrameState', frameName, { mode, maximized: isMaximized(child, mode), fullscreen: child.isFullScreen() });
       }
     };
     child.on('maximize', report);
     child.on('unmaximize', report);
+    if (emulatedMaximize(mode)) child.on('resize', report);
     child.on('enter-full-screen', report);
     child.on('leave-full-screen', report);
     report();

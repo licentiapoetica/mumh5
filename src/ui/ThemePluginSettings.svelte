@@ -46,7 +46,7 @@
   <div class="bar">
     <span id="theme-plugins-label">{t('themePlugins.title')}</span>
     <button class="btn" disabled={importing || !!studio.draft} onclick={() => picker?.click()}>{t('themePlugins.import')}</button>
-    <input bind:this={picker} type="file" accept={THEME_PLUGIN_SUFFIX} aria-label={t('themePlugins.file')}
+    <input bind:this={picker} type="file" accept="{THEME_PLUGIN_SUFFIX},.css,text/css" aria-label={t('themePlugins.file')}
       hidden onchange={e => importPlugin(e.currentTarget.files?.[0])} />
   </div>
   {#each themePlugins.list as plugin (plugin.id)}
