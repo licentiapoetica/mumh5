@@ -326,6 +326,12 @@ class VoiceEngine {
     return !!self && (self.selfMute || self.mute || self.suppress || self.selfDeaf || self.deaf);
   }
 
+  // Deafened on the server with voice, by yourself or the server (background servers are deafened by us)
+  get deafened(): boolean {
+    const self = this.client?.self;
+    return !!self && (self.selfDeaf || self.deaf);
+  }
+
   // The microphone is not needed while we cannot talk anyway (muted or deafened, by us or the server)
   private micWanted(): boolean {
     // The Android app cannot open the microphone again with the screen off (getUserMedia just waits),

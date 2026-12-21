@@ -826,6 +826,24 @@ try {
   assert.equal(await within(muted, 'mute state'), true);
   await page.locator('.me').getByRole('button', { name: 'Unmute', exact: true }).waitFor();
 
+  // Deafened, only your own mute and deafen sounds play
+  await page.evaluate(() => { (window as any).__mumh5Sounds = []; });
+  const deafState = (want: boolean) => new Promise<void>(res => bob.on('user', (u, changed) => { if (u.name === 'alice' && changed.includes('selfDeaf') && u.selfDeaf === want) res(); }));
+  const deafened = deafState(true);
+  await page.locator('.me').getByRole('button', { name: 'Deafen', exact: true }).click();
+  await within(deafened, 'deafen state');
+  bob.sendText({ channels: [0] }, 'unheard while deafened');
+  await page.locator('.msg', { hasText: 'unheard while deafened' }).waitFor();
+  await page.waitForTimeout(300);
+  assert.ok(!(await soundLog()).includes('message'), `no message sound while deafened: ${await soundLog()}`);
+  const undeafened = deafState(false);
+  await page.locator('.me').getByRole('button', { name: 'Undeafen', exact: true }).click();
+  await within(undeafened, 'undeafen state');
+  bob.sendText({ channels: [0] }, 'heard again');
+  await page.waitForFunction(() => ((window as any).__mumh5Sounds ?? []).includes('message'));
+  await page.locator('.me').getByRole('button', { name: 'Unmute', exact: true }).waitFor();
+  console.log('ok: no notification sounds while deafened');
+
   // Right-click on mute / deafen opens quick audio options
   const micButton = page.locator('.me').getByRole('button', { name: 'Unmute', exact: true });
   await micButton.click({ button: 'right' });
