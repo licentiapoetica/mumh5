@@ -4,6 +4,7 @@
   import { store } from '../lib/settings.svelte.ts';
   import { CORNER_PARTS, CORNER_PRESETS, cornerPreset, cornerValue, withCorner, type CornerPart } from '../lib/corners.ts';
   import { t } from '../lib/i18n.svelte.ts';
+  import { desktop } from '../lib/native.ts';
 
   function set(id: CornerPart, value: number) {
     store.settings.corners = withCorner($state.snapshot(store.settings.corners), id, value);
@@ -29,7 +30,7 @@
   {/each}
 </div>
 <div class="parts">
-  {#each CORNER_PARTS as p (p.id)}
+  {#each CORNER_PARTS.filter(p => p.id !== 'window' || desktop) as p (p.id)}
     {@const value = cornerValue(store.settings.corners, p)}
     <div class="part">
       <label for="corner-{p.id}">{cornerName(p.id)}</label>

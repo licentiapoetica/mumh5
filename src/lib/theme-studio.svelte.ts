@@ -109,8 +109,10 @@ class ThemeStudio {
     if (isCustomTheme(id)) return this.active ? 'custom' : 'dark';
     return scheme(id)?.id ?? 'dark';
   }
-  /** From the saved theme, not the draft: the frame is a new native window, so previews must not switch it. */
+  /** The Window frame setting, else the saved theme's. Not the draft: the frame is a new native window, so previews must not switch it. */
   get desktopFrame(): DesktopFrame {
+    const chosen = store.settings.windowFrame;
+    if (chosen === 'system' || chosen === 'custom' || chosen === 'transparent') return chosen;
     return themePlugins.variant(this.savedScheme)?.desktopFrame ?? 'system';
   }
   get waiting(): boolean { return !!this.draft && this.place === 'closed'; }

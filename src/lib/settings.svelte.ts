@@ -5,7 +5,7 @@ import { DEFAULT_TOOLBAR, type ToolbarLayout } from '../core/toolbar.ts';
 import type { CustomThemeId } from './custom-themes.ts';
 import type { Corners } from './corners.ts';
 import type { LanguageId } from '../core/i18n.ts';
-import type { PluginThemeId } from './theme-plugin.ts';
+import type { DesktopFrame, PluginThemeId } from './theme-plugin.ts';
 
 export interface SavedServer {
   id: string;
@@ -78,6 +78,7 @@ export interface Settings {
   toolbar: ToolbarLayout; // order of the toolbar's buttons and spacers, and the hidden buttons
   treeLines: boolean;     // lines and a root node in the channel tree
   corners: Corners;       // rounded corners per group of elements; a group not listed stays square
+  windowFrame: 'theme' | DesktopFrame; // desktop window frame: what the theme asks for, or one chosen here
   shortcuts: Partial<Record<ShortcutId, string>>; // keyboard shortcuts that differ from the defaults; an empty string is unbound
 }
 
@@ -160,6 +161,7 @@ const defaults: Settings = {
   toolbar: DEFAULT_TOOLBAR,
   treeLines: true,
   corners: {},
+  windowFrame: 'theme',
   shortcuts: {}
 };
 
@@ -178,7 +180,7 @@ const PARTS: Record<keyof Settings, SettingsPart> = {
   treeBackground: 'appearance.tree', treeBackgroundStyle: 'appearance.tree',
   publicListUrl: 'kept',
   arrangement: 'appearance.layout', classicSide: 'appearance.layout', tabBarBackground: 'appearance.layout',
-  toolbar: 'appearance.layout', treeLines: 'appearance.layout',
+  toolbar: 'appearance.layout', treeLines: 'appearance.layout', windowFrame: 'appearance.layout',
   railHidden: 'kept',
   cameraDevice: 'video', cameraSize: 'video', cameraFps: 'video', cameraMirror: 'video', autoCameras: 'video',
   shareQuality: 'sharing', shareResolution: 'sharing', shareContent: 'sharing', shareVolume: 'sharing', screenShareRoute: 'sharing', relayServer: 'sharing', stunServer: 'sharing',

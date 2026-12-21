@@ -2,7 +2,7 @@
    group has a value. !important because it has to win over the square rule in app.css. */
 :root {
   --r-icons: 0px; --r-buttons: 0px; --r-fields: 0px; --r-rows: 0px; --r-messages: 0px; --r-media: 0px; --r-badges: 0px;
-  --r-avatars: 0px; --r-servers: 0px; --r-tiles: 0px; --r-tabs: 0px; --r-popups: 0px; --r-dialogs: 0px; --r-scrollbars: 0px;
+  --r-avatars: 0px; --r-servers: 0px; --r-tiles: 0px; --r-tabs: 0px; --r-popups: 0px; --r-dialogs: 0px; --r-scrollbars: 0px; --r-window: 0px;
 }
 
 .icon-btn, .tool, .state.sharing[role=button], .emoji-tone, .emoji-group, .emoji-cell, .code .copy { border-radius: var(--r-icons) !important; }
@@ -47,3 +47,9 @@ input:not([type=checkbox], [type=radio], [type=range], [type=color], [type=file]
 .shell > .sheet { border-radius: var(--r-dialogs) var(--r-dialogs) 0 0 !important; overflow: clip; }
 
 ::-webkit-scrollbar-thumb { border-radius: var(--r-scrollbars); }
+
+/* Only a see-through window shows the desktop outside its corners; an opaque one would show squares.
+   The attribute is set while the group has a value, so a theme plugin's own rounding stays otherwise. */
+:root[data-window-corners] .app-frame[data-window-frame="transparent"]:not([data-window-state="maximized"], [data-window-state="fullscreen"]) {
+  border-radius: var(--r-window) !important; overflow: clip;
+}

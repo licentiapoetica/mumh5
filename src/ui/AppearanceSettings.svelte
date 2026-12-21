@@ -11,9 +11,14 @@
   import { themeVars } from '../lib/custom-themes.ts';
   import { store, type ThemeId, type Arrangement } from '../lib/settings.svelte.ts';
   import { t } from '../lib/i18n.svelte.ts';
+  import { desktop } from '../lib/native.ts';
 
   const TAB_BARS = $derived([
     { id: 'none' as const, name: t('appearance.tabsPlain') }, { id: 'tree' as const, name: t('appearance.sameAsTree') }, { id: 'chat' as const, name: t('appearance.sameAsChat') }
+  ]);
+  const FRAMES = $derived([
+    { id: 'theme' as const, name: t('appearance.frameTheme') }, { id: 'system' as const, name: t('appearance.frameSystem') },
+    { id: 'custom' as const, name: t('appearance.frameCustom') }, { id: 'transparent' as const, name: t('appearance.frameTransparent') }
   ]);
   const ARRANGEMENTS: { id: Arrangement; name: string; note: string }[] = $derived([
     { id: 'side', name: t('appearance.modern'), note: t('appearance.modernNote') },
@@ -121,6 +126,16 @@
   </div>
 {/if}
 <p class="help">{t('appearance.narrowHelp')}</p>
+{#if desktop}
+  <span class="pick-label" id="window-frame">{t('appearance.windowFrame')}</span>
+  <div class="shades pick" role="group" aria-labelledby="window-frame">
+    {#each FRAMES as f (f.id)}
+      <button class:on={store.settings.windowFrame === f.id} aria-pressed={store.settings.windowFrame === f.id}
+        onclick={() => { store.settings.windowFrame = f.id; store.saveSettings(); }}>{f.name}</button>
+    {/each}
+  </div>
+  <p class="help">{t('appearance.windowFrameHelp')}</p>
+{/if}
 
 <BackgroundSettings />
 

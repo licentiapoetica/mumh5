@@ -165,6 +165,47 @@ try {
   assert.equal(await page.evaluate(() => getComputedStyle(document.body).backgroundColor), 'rgba(0, 0, 0, 0)');
   console.log('ok: transparent window');
 
+  // The Window frame setting overrides the theme; the Window corner group overrides the plugin's rounding
+  const [prefs] = await Promise.all([app.waitForEvent('window'), configure.click()]);
+  await prefs.getByRole('tab', { name: 'Appearance' }).click();
+  const frameChoice = (name: string) => prefs.getByRole('group', { name: 'Window frame' }).getByRole('button', { name, exact: true });
+  const radius = () => appFrame.evaluate(el => getComputedStyle(el).borderTopLeftRadius);
+  const windowCorner = (value: number) => prefs.locator('#corner-window').evaluate((el: HTMLInputElement, v) => {
+    el.value = String(v);
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+  }, value);
+  await frameChoice('System').click();
+  await caption.waitFor({ state: 'detached' });
+  assert.equal(await appFrame.getAttribute('data-window-frame'), 'system');
+  await frameChoice('From theme').click();
+  await caption.waitFor();
+  assert.equal(await appFrame.getAttribute('data-window-frame'), 'transparent');
+  assert.equal(await radius(), '48px');
+  await windowCorner(10);
+  await page.waitForFunction(() => getComputedStyle(document.querySelector('.app-frame')!).borderTopLeftRadius === '10px');
+  await windowCorner(0);
+  await page.waitForFunction(() => getComputedStyle(document.querySelector('.app-frame')!).borderTopLeftRadius === '48px');
+  // A built-in scheme gets a frame only from the setting
+  await prefs.getByRole('radio', { name: 'Dark', exact: true }).click();
+  await caption.waitFor({ state: 'detached' });
+  await frameChoice('App').click();
+  await caption.waitFor();
+  assert.equal(await appFrame.getAttribute('data-window-frame'), 'custom');
+  await frameChoice('See-through').click();
+  await page.locator('.app-frame[data-window-frame="transparent"]').waitFor();
+  await windowCorner(10);
+  await page.waitForFunction(() => getComputedStyle(document.querySelector('.app-frame')!).borderTopLeftRadius === '10px');
+  await windowCorner(0);
+  assert.equal(await radius(), '0px');
+  await frameChoice('From theme').click();
+  await caption.waitFor({ state: 'detached' });
+  await prefs.getByRole('radio', { name: 'Frame one', exact: true }).click();
+  await caption.waitFor();
+  await page.locator('.app-frame[data-window-frame="transparent"]').waitFor();
+  await prefs.getByRole('button', { name: 'Done', exact: true }).click();
+  await configure.waitFor();
+  console.log('ok: window frame and corners from settings');
+
   // Window state for plugins, and the native actions behind the caption
   await caption.getByRole('button', { name: 'Maximize window' }).click();
   await caption.getByRole('button', { name: 'Restore window size' }).waitFor();

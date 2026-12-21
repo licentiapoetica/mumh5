@@ -41,7 +41,7 @@
   import { studio } from './lib/theme-studio.svelte.ts';
   import type { DesktopFrame } from './lib/theme-plugin.ts';
   import ThemeCreator from './ui/ThemeCreator.svelte';
-  import { applyCorners } from './lib/corners.ts';
+  import { applyCorners, windowCorners } from './lib/corners.ts';
   import { settingsWindow } from './lib/settings-window.svelte.ts';
   import { rolesWindow } from './lib/roles-window.svelte.ts';
   import { chatHistory } from './lib/chat-history.ts';
@@ -156,6 +156,8 @@
   });
 
   $effect(() => applyCorners(document.documentElement.style, store.settings.corners));
+  // A Window corner value wins over a theme plugin's rounding only while it is set (src/corners.css)
+  $effect(() => { document.documentElement.toggleAttribute('data-window-corners', windowCorners(store.settings.corners)); });
 
   // Settings opens in a window of its own; the dialog is only for phones and blocked pop-ups.
   // Before the page updates, so the dialog never shows for a moment first.
