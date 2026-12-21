@@ -2062,6 +2062,7 @@ export const de: Partial<Record<Key, string>> = {
   'voice.unnamedDevice': 'Unbenanntes Gerät',
   'voice.noOpus': 'Dieser Browser hat keinen Opus-Codec, und der eingebaute konnte nicht geladen werden ({error})',
   'voice.micUnavailable': 'Mikrofon nicht verfügbar: {error}',
+  'voice.micStuck': 'Der Browser beantwortet keine Anfragen für das Mikrofon. Lade die Seite neu.',
   'voice.outputUnavailable': 'Ausgabegerät nicht verfügbar: {error}',
   'background.loadFailed': 'Das gespeicherte Hintergrundbild konnte nicht geladen werden.',
   'background.wrongType': 'Wähle ein PNG-, JPEG-, WebP-, GIF- oder AVIF-Bild.',

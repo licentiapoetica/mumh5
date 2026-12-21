@@ -2060,6 +2060,7 @@ export const en = {
   'voice.unnamedDevice': 'Unnamed device',
   'voice.noOpus': 'This browser has no Opus audio codec, and the built-in one could not be loaded ({error})',
   'voice.micUnavailable': 'Microphone unavailable: {error}',
+  'voice.micStuck': 'The browser does not answer requests for the microphone. Reload the page.',
   'voice.outputUnavailable': 'Output device unavailable: {error}',
   'background.loadFailed': 'Could not load the saved background image.',
   'background.wrongType': 'Choose a PNG, JPEG, WebP, GIF or AVIF image.',
