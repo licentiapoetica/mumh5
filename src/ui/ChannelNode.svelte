@@ -33,7 +33,7 @@
   const isText = $derived(session.isText(channel.id));
   // Without a tab strip the tree is the only place that shows which text channel is open
   const viewing = $derived(isText && !ui.chatTabs && session.view === `ch:${channel.id}`);
-  const selected = $derived(session.panel.kind === 'channel' && session.panel.id === channel.id && ui.panelOpen);
+  const selected = $derived((!isText && session.selectedChannel === channel.id) || (session.panel.kind === 'channel' && session.panel.id === channel.id && ui.panelOpen));
   const unread = $derived(session.unread[`ch:${channel.id}`] ?? 0);
   const total = $derived(session.subtreeUserCount(channel.id));
 
@@ -134,6 +134,8 @@
         const el = e.currentTarget as HTMLElement;
         const selection = session.selectedUsers;
         clearTimeout(timer);
+        // Your own channel's chat returns at once: a double click there only picks the same chat again
+        if (here && session.view !== `ch:${channel.id}`) { session.selectedChannel = channel.id; session.selectView(`ch:${channel.id}`); onnavigate(); return; }
         timer = setTimeout(() => { if (selection === session.selectedUsers) single(el); }, 220);
       },
       ondblclick: () => { clearTimeout(timer); double(); }
@@ -221,14 +223,13 @@
     sounds.play('channelMoved');
   }
 
-  // A text channel and the channel you are in open their chat; any other voice channel shows its
-  // info on a click (Murmur sends channel messages only to the people inside, so it has no chat
-  // from outside). A double click joins a voice channel, which also moves voice to this server.
-  const openChat = () => { session.selectView(`ch:${channel.id}`); onnavigate(); };
-  const channelClicks = $derived(isText ? { onclick: openChat } : {
-    onclick: here ? openChat : () => { session.showChannel(channel.id); ui.panelOpen = true; },
-    ondblclick: () => { session.joinChannel(channel.id); onnavigate(); }
-  });
+  // A text channel opens its chat. A voice channel only has one while you are in it (Murmur sends
+  // channel messages to the people inside), so a click on another one selects it and a double click
+  // joins; a click on your own channel returns to its chat.
+  const channelClicks = $derived(isText ? { onclick: () => { session.selectView(`ch:${channel.id}`); onnavigate(); } } : clickOrDouble(
+    () => { session.selectedChannel = channel.id; },
+    () => { session.joinChannel(channel.id); onnavigate(); }
+  ));
 </script>
 
 <!-- Behind an open channel is below its people and subchannels; the line is drawn there -->

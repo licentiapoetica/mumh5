@@ -132,6 +132,8 @@ export class Session {
   userMove = $state<UserMove | null>(null);
   private userMoveTimer: ReturnType<typeof setTimeout> | undefined;
   get movingUsers(): boolean { return movePending(this.userMove); }
+  // Channel highlighted by a single click in the tree (a double click joins)
+  selectedChannel = $state<number | null>(null);
 
   client: MumbleClient | null = null;
   // Rebuild once per client update, rather than searching every user for every message.
@@ -476,6 +478,7 @@ export class Session {
       this.disconnectInfo = null;
       this.lostChannel = null;
     }
+    this.selectedChannel = null;
     this.requested.clear();
     this.nameTask = null;
     this.nameWrite = null;

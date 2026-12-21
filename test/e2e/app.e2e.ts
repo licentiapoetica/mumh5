@@ -1737,14 +1737,13 @@ try {
     assert.equal(await page.locator('.channel', { hasText: 'Minecraft' }).count(), 0, 'empty subchannels start collapsed');
     console.log('ok: channels collapsed by default');
 
-    // Single click shows the channel's info in the panel: no chat, no joining
+    // Single click only selects the channel: no panel, no chat (nobody outside hears a channel's messages), no joining
     await page.locator('.channel .name', { hasText: 'Lobby' }).click();
-    await page.locator('aside.panel h2', { hasText: 'Lobby' }).waitFor();
     await page.locator('.channel.selected', { hasText: 'Lobby' }).waitFor();
-    assert.equal(await page.locator('aside.panel .composer').count(), 0, 'the panel has no chat');
+    assert.equal(await page.locator('aside.panel h2', { hasText: 'Lobby' }).count(), 0, 'no channel panel on a single click');
     assert.equal(await page.locator('.chat h1', { hasText: 'Lobby' }).count(), 0, 'a voice channel you are not in has no chat');
     assert.equal(await page.locator('.me .who span').textContent(), 'Root');
-    console.log('ok: single click shows the channel info without a chat or joining');
+    console.log('ok: single click selects without opening a panel, a chat or joining');
 
     // Description marker: only on channels that have one. Resting on the row previews, clicking the marker pins the preview
     const marker = page.locator('.channel', { hasText: 'Lobby' }).getByRole('button', { name: 'Show description of Lobby' });
