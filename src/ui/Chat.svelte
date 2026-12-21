@@ -11,6 +11,7 @@
   import { share } from '../lib/share.svelte.ts';
   import { session } from '../lib/session.svelte.ts';
   import { channelTopic } from '../core/text-signal.ts';
+  import { updates } from '../lib/updates.svelte.ts';
 
   // showStage: voice tiles above the chat when the window is too narrow for the member list
   // videoOnly: streams as a plain picture without the tiles (stacked layout)
@@ -63,7 +64,9 @@
   {#if !videoOnly}
   <header class:with-server={serverButton}>
     {#if serverButton}<ServerButton />{/if}
-    {#if showMenu}<button class="icon-btn" onclick={onmenu} aria-label={t('chat.openChannels')}><Icon name="menu" /></button>{/if}
+    <!-- The drawer holds the server list, and with it the update button -->
+    {#if showMenu}<button class="icon-btn menu" class:update={updates.available} onclick={onmenu} aria-label={t('chat.openChannels')}
+      title={updates.available ? t('rail.update') : undefined}><Icon name="menu" /></button>{/if}
     <Icon name={isDm ? 'message' : isText ? 'hash' : 'volume'} size={20} />
     <h1>{title}</h1>
     {#if topic}<span class="topic" title={topic}>{topic}</span>{/if}
@@ -119,6 +122,11 @@
   .chat.log-fixed :global(.stage.solo .spot .pic > video) { flex: 1 1 0; max-height: none; }
   .chat { position: relative; flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--bg-2); }
   /* Solid, so the background starts under it like under the voice tiles */
+  .menu { position: relative; }
+  .menu.update::before {
+    content: ''; position: absolute; left: 2px; top: 2px; width: 8px; height: 8px;
+    background: var(--accent); border: 2px solid var(--bg-2);
+  }
   header { height: var(--header-h); flex: none; display: flex; align-items: center; gap: 8px; padding: 0 10px 0 16px; border-bottom: 1px solid var(--line); color: var(--text-faint); background: var(--bg-2); }
   header.with-server { padding-left: 8px; }
   header.with-server > :global(.server-btn) { margin-top: 1px; color: var(--text); }

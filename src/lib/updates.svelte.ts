@@ -34,12 +34,20 @@ class Updates {
   private dismissed = $state(0);
   private dismissedBuild = $state('');
   private readyHidden = $state(false);
+  // The rail's update button brought the bar back, past a dismissal or a turned off check
+  private revealed = $state(false);
   private started = false;
 
   readonly web = isWeb;
   readonly possible = desktop ? !!build.commit : /^[0-9a-f]{6,64}$/.test(webBuild);
 
+  // Something to act on: a newer build, or one downloading or downloaded
+  get available(): boolean {
+    return !!this.info?.newer || this.install.phase === 'downloading' || this.install.phase === 'ready';
+  }
+
   get showBar(): boolean {
+    if (this.revealed && this.available) return true;
     // A download in progress stays on screen; a finished one can be put aside (Settings > About still has the restart)
     if (this.install.phase === 'downloading') return true;
     if (this.install.phase === 'ready') return !this.readyHidden;
@@ -96,7 +104,15 @@ class Updates {
     if (this.web) this.dismissedBuild = this.info?.build ?? '';
     else this.dismissed = this.info?.changes ?? 0;
     this.readyHidden = true;
+    this.revealed = false;
     this.persist();
+  }
+
+  // The rail's update button: the bar again when there is an update, else a check now,
+  // which brings the bar if it finds one
+  async reveal(): Promise<void> {
+    if (!this.available) await this.check();
+    if (this.available) this.revealed = true;
   }
 
   // Desktop: fetch the build and verify it, then offer the restart (install.phase 'ready')
