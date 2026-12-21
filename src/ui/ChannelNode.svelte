@@ -31,9 +31,9 @@
   const here = $derived(session.self?.channelId === channel.id);
   // Read and written without joining: a click opens its chat
   const isText = $derived(session.isText(channel.id));
-  // Without a tab strip the tree is the only place that shows which text channel is open
-  const viewing = $derived(isText && !ui.chatTabs && session.view === `ch:${channel.id}`);
-  const selected = $derived((!isText && session.selectedChannel === channel.id) || (session.panel.kind === 'channel' && session.panel.id === channel.id && ui.panelOpen));
+  // Without a tab strip the tree is the only place that shows which channel's chat is open
+  const viewing = $derived((isText || !here) && !ui.chatTabs && session.view === `ch:${channel.id}`);
+  const selected = $derived(session.panel.kind === 'channel' && session.panel.id === channel.id && ui.panelOpen);
   const unread = $derived(session.unread[`ch:${channel.id}`] ?? 0);
   const total = $derived(session.subtreeUserCount(channel.id));
 
@@ -134,8 +134,6 @@
         const el = e.currentTarget as HTMLElement;
         const selection = session.selectedUsers;
         clearTimeout(timer);
-        // Your own channel's chat returns at once: a double click there only picks the same chat again
-        if (here && session.view !== `ch:${channel.id}`) { session.selectedChannel = channel.id; session.selectView(`ch:${channel.id}`); onnavigate(); return; }
         timer = setTimeout(() => { if (selection === session.selectedUsers) single(el); }, 220);
       },
       ondblclick: () => { clearTimeout(timer); double(); }
@@ -223,11 +221,12 @@
     sounds.play('channelMoved');
   }
 
-  const openText = () => { session.selectView(`ch:${channel.id}`); onnavigate(); };
-  const channelClicks = $derived(isText ? { onclick: openText } : clickOrDouble(
-    () => { session.selectedChannel = channel.id; },
-    () => { session.joinChannel(channel.id); onnavigate(); }
-  ));
+  // A click opens the chat, text or voice; a double click on a voice channel joins it
+  const openChat = () => { session.selectView(`ch:${channel.id}`); onnavigate(); };
+  const channelClicks = $derived(isText ? { onclick: openChat } : {
+    onclick: openChat,
+    ondblclick: () => { session.joinChannel(channel.id); onnavigate(); }
+  });
 </script>
 
 <!-- Behind an open channel is below its people and subchannels; the line is drawn there -->

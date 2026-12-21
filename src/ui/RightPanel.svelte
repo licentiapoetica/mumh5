@@ -5,8 +5,6 @@
   import Avatar from './Avatar.svelte';
   import Members from './Members.svelte';
   import ResizeHandle from './ResizeHandle.svelte';
-  import ChatLog from './ChatLog.svelte';
-  import Composer from './Composer.svelte';
   import { session } from '../lib/session.svelte.ts';
   import { store } from '../lib/settings.svelte.ts';
   import { menu } from '../lib/menu.svelte.ts';
@@ -53,41 +51,28 @@
       <h2>{channel.name || t('userBar.root')}</h2>
       <button class="icon-btn" onclick={() => session.closePanel()} aria-label={t('common.close')}><Icon name="x" size={18} /></button>
     </header>
-    <div class="tabs" role="tablist">
-      <button role="tab" aria-selected={panel.tab === 'info'} class:active={panel.tab === 'info'} onclick={() => session.showChannel(channel.id, 'info')}>{t('panel.info')}</button>
-      <button role="tab" aria-selected={panel.tab === 'chat'} class:active={panel.tab === 'chat'} onclick={() => session.showChannel(channel.id, 'chat')}>
-        {t('sound.group.chat')}{#if session.unread[`ch:${channel.id}`]}<span class="badge">{session.unread[`ch:${channel.id}`]}</span>{/if}
-      </button>
-    </div>
-    {#if panel.tab === 'info'}
-      <div class="body">
-        {#if description}
-          <div class="html">{@html description}</div>
-        {:else if pendingDescription}
-          <p class="dim">{t('channel.loadingDescription')}</p>
-        {:else}
-          <p class="dim">{t('panel.noChannelDescription')}</p>
-        {/if}
-        <p class="dim small">{t('panel.count', { here: session.usersIn(channel.id).length, all: session.subtreeUserCount(channel.id) })}{channel.maxUsers ? `, ${t('panel.limit', { n: channel.maxUsers })}` : ''}{channel.temporary ? `, ${t('panel.temporary')}` : ''}</p>
-        <div class="actions">
-          {#if session.isText(channel.id)}
-            <button class="btn primary" onclick={() => { session.selectView(`ch:${channel.id}`); onnavigate(); }}>{t('panel.openText')}</button>
-          {:else if session.self?.channelId === channel.id}
+    <div class="body">
+      {#if description}
+        <div class="html">{@html description}</div>
+      {:else if pendingDescription}
+        <p class="dim">{t('channel.loadingDescription')}</p>
+      {:else}
+        <p class="dim">{t('panel.noChannelDescription')}</p>
+      {/if}
+      <p class="dim small">{t('panel.count', { here: session.usersIn(channel.id).length, all: session.subtreeUserCount(channel.id) })}{channel.maxUsers ? `, ${t('panel.limit', { n: channel.maxUsers })}` : ''}{channel.temporary ? `, ${t('panel.temporary')}` : ''}</p>
+      <div class="actions">
+        {#if !session.isText(channel.id)}
+          {#if session.self?.channelId === channel.id}
             <span class="here">{t('panel.here')}</span>
           {:else}
             <button class="btn primary" onclick={() => { session.joinChannel(channel.id); onnavigate(); }}>
               {channel.canEnter ? t('panel.join') : t('panel.enterPassword')}
             </button>
           {/if}
-          <button class="btn" onclick={() => session.showChannel(channel.id, 'chat')}>{t('panel.openChat')}</button>
-        </div>
+        {/if}
+        <button class="btn" class:primary={session.isText(channel.id)} onclick={() => { session.selectView(`ch:${channel.id}`); onnavigate(); }}>{t('panel.openChat')}</button>
       </div>
-    {:else}
-      <ChatLog key={`ch:${channel.id}`}>
-        {#snippet empty()}<p class="dim pad">{t('panel.chatHelp', { name: channel.name || t('userBar.root') })}</p>{/snippet}
-      </ChatLog>
-      <Composer target={`ch:${channel.id}`} placeholder={t('chat.placeholder', { target: `#${channel.name || t('userBar.root')}` })} />
-    {/if}
+    </div>
   {:else if user}
     <header>
       <h2>{isSelf ? t('userBar.yourProfile') : t('panel.profile')}</h2>
@@ -151,13 +136,7 @@
   .panel { position: relative; max-width: 100%; height: 100%; flex: none; display: flex; flex-direction: column; background: var(--bg-1); border-left: 1px solid var(--line); min-height: 0; }
   header { height: var(--header-h); flex: none; display: flex; align-items: center; gap: 8px; padding: 0 10px 0 16px; border-bottom: 1px solid var(--line); color: var(--text-dim); }
   h2 { flex: 1; min-width: 0; margin: 0; font-size: 15px; font-weight: 650; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .tabs { display: flex; flex: none; border-bottom: 1px solid var(--line); }
-  .tabs button { flex: 1; padding: 10px; color: var(--text-dim); font-weight: 600; display: inline-flex; justify-content: center; align-items: center; gap: 6px; transition: color 120ms var(--ease); }
-  .tabs button:hover { color: var(--text); }
-  .tabs button.active { color: var(--text); box-shadow: inset 0 -2px 0 var(--accent); }
-  .badge { min-width: 18px; text-align: center; background: var(--danger); color: #fff; font-size: 11px; font-weight: 700; padding: 0 5px; line-height: 18px; }
   .body { flex: 1; overflow-y: auto; padding: 16px; }
-  .pad { padding: 16px; }
   .dim { color: var(--text-dim); margin: 0; }
   .small { font-size: 13px; margin-top: 8px; }
   .html { overflow-wrap: anywhere; user-select: text; }

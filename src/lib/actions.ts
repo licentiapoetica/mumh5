@@ -96,14 +96,12 @@ export function channelMenu(c: Channel): MenuItem[] {
       })
     });
   }
-  // A text channel is opened, not joined
-  const open: MenuItem[] = session.isText(c.id)
-    ? [{ label: t('panel.openText'), action: () => session.selectView(`ch:${c.id}`) }]
-    : [
-      { label: here ? t('menu.youAreHere') : c.canEnter ? t('panel.join') : t('menu.joinPassword'), action: () => session.joinChannel(c.id), disabled: here },
-      // Opens the channel's chat in the side panel, ready to type, without joining it
-      { label: t('menu.messageChannel'), action: () => { session.showChannel(c.id, 'chat'); ui.panelOpen = true; } }
-    ];
+  // Any channel's chat opens as a tab; a voice channel is also joined, a text channel never is
+  const open: MenuItem[] = [
+    { label: t('panel.openChat'), action: () => session.selectView(`ch:${c.id}`) },
+    ...(session.isText(c.id) ? [] : [{ label: here ? t('menu.youAreHere') : c.canEnter ? t('panel.join') : t('menu.joinPassword'), action: () => session.joinChannel(c.id), disabled: here }]),
+    { label: t('menu.channelInfo'), action: () => { session.showChannel(c.id); ui.panelOpen = true; } }
+  ];
   return [
     { header: true, label: c.name || t('userBar.root') },
     ...open,
