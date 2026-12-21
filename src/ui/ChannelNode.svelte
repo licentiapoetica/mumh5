@@ -223,9 +223,10 @@
 
   // A text channel and the channel you are in open their chat; any other voice channel shows its
   // info on a click (Murmur sends channel messages only to the people inside, so it has no chat
-  // from outside) and is joined by a double click
-  const channelClicks = $derived(isText || here ? { onclick: () => { session.selectView(`ch:${channel.id}`); onnavigate(); } } : {
-    onclick: () => { session.showChannel(channel.id); ui.panelOpen = true; },
+  // from outside). A double click joins a voice channel, which also moves voice to this server.
+  const openChat = () => { session.selectView(`ch:${channel.id}`); onnavigate(); };
+  const channelClicks = $derived(isText ? { onclick: openChat } : {
+    onclick: here ? openChat : () => { session.showChannel(channel.id); ui.panelOpen = true; },
     ondblclick: () => { session.joinChannel(channel.id); onnavigate(); }
   });
 </script>

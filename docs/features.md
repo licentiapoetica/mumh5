@@ -19,8 +19,8 @@
 ## Channels and people
 
 - Channel tree that starts collapsed; channels with people in them open up
-- Single click opens a channel's chat (voice or text) as a tab, double click joins a voice channel; its description shows when you rest on it or click the marker next to it
-- Write in any channel without leaving yours: its chat is a tab next to the one of the channel you are in, and stays when you are moved
+- Single click shows a voice channel's info, double click joins it; its description also shows when you rest on it or click the marker next to it. A text channel opens its chat on a click
+- Text channel chats are tabs next to the one of the channel you are in, and stay when you are moved
 - Profile cards next to the person you click, with their picture, channel and formatted description; local nicknames and registration status
 - Profile pictures (Mumble avatars), cut square and sized for the server; the desktop Mumble client has them too
 - Change your name (mumh5 reconnects for you) and register on a server
