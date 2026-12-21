@@ -1810,6 +1810,28 @@ try {
     await page.locator('.me .who span', { hasText: 'Lobby' }).waitFor();
     console.log('ok: channel context menu joins and shows the info');
 
+    // Write to a channel you are not in: only the people inside get it, and the answer is a note
+    {
+      const gamesId = [...admin.channels.values()].find(c => c.name === 'Games')!.id;
+      admin.joinChannel(gamesId);
+      await new Promise(r => setTimeout(r, 300));
+      const got = new Promise<number[]>(res => admin.on('text', m => { if (m.html.includes('hello from outside')) res(m.channels); }));
+      await page.locator('.channel .name', { hasText: 'Games' }).click({ button: 'right' });
+      await page.getByRole('menuitem', { name: 'Send message to channel...' }).click();
+      await page.locator('#p-val').fill('hello from outside');
+      await page.getByRole('dialog').getByRole('button', { name: 'Send', exact: true }).click();
+      assert.deepEqual(await within(got, 'message to a channel you are not in'), [gamesId]);
+      await page.locator('.chat .system', { hasText: 'Message sent to Games' }).waitFor();
+      await page.locator('.me .who span', { hasText: 'Lobby' }).waitFor();
+      // Your own channel has no such entry: its chat is the chat
+      await page.locator('.channel .name', { hasText: 'Lobby' }).click({ button: 'right' });
+      assert.equal(await page.getByRole('menuitem', { name: 'Send message to channel...' }).count(), 0);
+      await page.keyboard.press('Escape');
+      admin.joinChannel(lobby.id);
+      await new Promise(r => setTimeout(r, 300));
+      console.log('ok: a message to a channel you are not in reaches it without joining');
+    }
+
     // Side panel can be resized by dragging its left edge
     const panelBox = (await page.locator('aside.panel').boundingBox())!;
     const handle = (await page.locator('aside.panel .resize').boundingBox())!;

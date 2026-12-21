@@ -101,6 +101,14 @@ export function channelMenu(c: Channel): MenuItem[] {
     session.isText(c.id)
       ? { label: t('panel.openChat'), action: () => session.selectView(`ch:${c.id}`) }
       : { label: here ? t('menu.youAreHere') : c.canEnter ? t('panel.join') : t('menu.joinPassword'), action: () => session.joinChannel(c.id), disabled: here },
+    ...(session.isText(c.id) || here ? [] : [{
+      label: t('menu.sendToChannel'), disabled: no(PERM.TextMessage),
+      action: () => (ui.prompt = {
+        title: t('menu.sendToChannelTitle', { name: c.name || t('userBar.root') }), label: t('menu.sendToChannelLabel'), confirm: t('composer.send'),
+        input: 'text', maxlength: session.messageLimit(`ch:${c.id}`) || undefined, text: t('menu.sendToChannelText'),
+        onsubmit: value => { session.sendToChannel(c.id, value); }
+      })
+    }]),
     { label: t('menu.channelInfo'), action: () => { session.showChannel(c.id); ui.panelOpen = true; } }
   ];
   return [
