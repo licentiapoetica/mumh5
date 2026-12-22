@@ -93,17 +93,26 @@
     }
     hadImage = open;
   });
-  // A pinned description sits beside the channel list at its row, or below the row where the
-  // window has no room beside it (phones), and follows the row when the list scrolls
+  // A pinned description sits beside the channel list at its row. Where the window has no room
+  // beside the list (stacked, where it is as wide as the window, and phones) it hangs under the
+  // marker and ends at it, or sits above the row near the bottom. It follows the row on scroll.
   let markEl = $state<HTMLElement>();
   let pinAt = $state<{ x: number; y: number } | null>(null);
   function placePin() {
-    const box = rowEl?.getBoundingClientRect();
-    if (!box) return;
-    const w = 348, h = 340;
-    pinAt = box.right + w <= window.innerWidth
-      ? { x: box.right + 8, y: Math.max(8, Math.min(box.top, window.innerHeight - h)) }
-      : { x: Math.max(8, Math.min(box.left + 8, window.innerWidth - w)), y: Math.max(8, Math.min(box.bottom + 4, window.innerHeight - h)) };
+    const row = rowEl?.getBoundingClientRect();
+    if (!row) return;
+    const mark = markEl?.getBoundingClientRect() ?? row;
+    const w = popEl?.offsetWidth || 340, h = popEl?.offsetHeight || 320, gap = 8;
+    const W = window.innerWidth, H = window.innerHeight;
+    if (row.right + gap + w + gap <= W) {
+      pinAt = { x: row.right + gap, y: Math.max(gap, Math.min(row.top, H - h - gap)) };
+      return;
+    }
+    const below = row.bottom + 4;
+    pinAt = {
+      x: Math.max(gap, Math.min(mark.right - w, W - w - gap)),
+      y: below + h <= H - gap ? below : Math.max(gap, row.top - 4 - h)
+    };
   }
   $effect(() => {
     if (!pinned) return;

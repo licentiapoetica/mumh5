@@ -1810,6 +1810,26 @@ try {
     await pinnedLobby.waitFor();
     await page.mouse.click(700, 400);
     await pinnedLobby.waitFor({ state: 'detached' });
+    // Stacked: the list is as wide as the window, so the pin hangs under its marker and ends there
+    const appearance = async (layout: string, cls: string) => {
+      await page.getByTitle('Settings').click();
+      await page.getByRole('tab', { name: 'Appearance' }).click();
+      await page.getByRole('radio', { name: layout }).click();
+      await page.getByRole('button', { name: 'Done', exact: true }).click();
+      await page.locator(`.app.${cls}`).waitFor();
+    };
+    await appearance('Stacked', 'stacked');
+    await marker.click();
+    await pinnedLobby.locator('.html', { hasText: 'Welcome to the lobby' }).waitFor();
+    {
+      const m = (await marker.boundingBox())!;
+      const pop = (await pinnedLobby.boundingBox())!;
+      assert.ok(Math.abs(pop.x + pop.width - (m.x + m.width)) < 2 && pop.y >= m.y + m.height,
+        `stacked: pinned under its marker (popup ${pop.x},${pop.y} ${pop.width}w, marker ${m.x},${m.y})`);
+    }
+    await page.keyboard.press('Escape');
+    await pinnedLobby.waitFor({ state: 'detached' });
+    await appearance('Modern', 'side');
     // The menu pins it too; a channel without a description has no such entry
     await page.locator('.channel .name', { hasText: 'Lobby' }).click({ button: 'right' });
     assert.equal(await page.getByRole('menuitem', { name: 'Channel info' }).count(), 0, 'one entry for the description');
