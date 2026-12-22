@@ -224,10 +224,15 @@
   }
 
   // A text channel opens its chat. A voice channel only has one while you are in it (Murmur sends
-  // channel messages to the people inside), so a click on another one selects it and a double click
-  // joins; a click on your own channel returns to its chat.
+  // channel messages to the people inside), so a click on another one selects it, a second click on
+  // the selected one (or any click while the panel shows a channel) opens its info, and a double
+  // click joins; a click on your own channel returns to its chat.
   const channelClicks = $derived(isText ? { onclick: () => { session.selectView(`ch:${channel.id}`); onnavigate(); } } : clickOrDouble(
-    () => { session.selectedChannel = channel.id; },
+    () => {
+      const again = session.selectedChannel === channel.id || (session.panel.kind === 'channel' && ui.panelOpen);
+      session.selectedChannel = channel.id;
+      if (again) { session.showChannel(channel.id); ui.panelOpen = true; }
+    },
     () => { session.joinChannel(channel.id); onnavigate(); }
   ));
 </script>

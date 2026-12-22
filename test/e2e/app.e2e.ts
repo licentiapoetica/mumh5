@@ -1743,6 +1743,16 @@ try {
     assert.equal(await page.locator('aside.panel h2', { hasText: 'Lobby' }).count(), 0, 'no channel panel on a single click');
     assert.equal(await page.locator('.chat h1', { hasText: 'Lobby' }).count(), 0, 'a voice channel you are not in has no chat');
     assert.equal(await page.locator('.me .who span').textContent(), 'Root');
+    // A second click on the selected channel opens its info; clicking another one then switches it
+    await page.locator('.channel .name', { hasText: 'Lobby' }).click();
+    await page.locator('aside.panel h2', { hasText: 'Lobby' }).waitFor();
+    assert.equal(await page.locator('.me .who span').textContent(), 'Root', 'still not joined');
+    await page.locator('.channel .name', { hasText: 'Games' }).click();
+    await page.locator('aside.panel h2', { hasText: 'Games' }).waitFor();
+    await page.locator('aside.panel').getByRole('button', { name: 'Close' }).first().click();
+    await page.locator('aside.panel h2', { hasText: 'Games' }).waitFor({ state: 'detached' });
+    await page.locator('.channel .name', { hasText: 'Lobby' }).click();
+    await page.locator('.channel.selected', { hasText: 'Lobby' }).waitFor();
     console.log('ok: single click selects without opening a panel, a chat or joining');
 
     // Description marker: only on channels that have one. Resting on the row previews, clicking the marker pins the preview
