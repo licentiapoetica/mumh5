@@ -1852,7 +1852,6 @@ export const de: Partial<Record<Key, string>> = {
   'menu.channelInfo': 'Kanalinfo',
   'menu.sendToChannel': 'Nachricht an den Kanal senden...',
   'menu.sendToChannelTitle': 'Nachricht an {name}',
-  'menu.sendToChannelLabel': 'Nachricht',
   'menu.sendToChannelText': 'Nur die Personen im Kanal bekommen sie. Antworten oder andere Nachrichten dort siehst du nicht.',
   'menu.selectPeople': 'Personen in diesem Kanal auswählen',
   'menu.copyChannelName': 'Kanalnamen kopieren',

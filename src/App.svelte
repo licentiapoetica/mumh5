@@ -10,6 +10,7 @@
   import CertDialog from './ui/CertDialog.svelte';
   import CertViewer from './ui/CertViewer.svelte';
   import PromptDialog from './ui/PromptDialog.svelte';
+  import ChannelMessageDialog from './ui/ChannelMessageDialog.svelte';
   import PokeDialog from './ui/PokeDialog.svelte';
   import ShortcutHelp from './ui/ShortcutHelp.svelte';
   import { startShortcuts } from './lib/shortcuts.svelte.ts';
@@ -341,6 +342,7 @@
 {#if share.dialog}<ShareDialog onclose={() => (share.dialog = null)} />{/if}
 {#if ui.pokes.length}<PokeDialog />{/if}
 {#if ui.shortcutHelp}<ShortcutHelp onclose={() => (ui.shortcutHelp = false)} />{/if}
+{#if ui.channelMessage}<ChannelMessageDialog />{/if}
 {#if ui.prompt && !settingsWindow.promptHere}<PromptDialog {...ui.prompt} onclose={() => { const p = ui.prompt; ui.prompt = null; p?.oncancel?.(); }} />{/if}
 <ProfileCard />
 <ImageViewer />

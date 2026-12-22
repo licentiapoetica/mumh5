@@ -1850,7 +1850,6 @@ export const en = {
   'menu.channelInfo': 'Channel info',
   'menu.sendToChannel': 'Send message to channel...',
   'menu.sendToChannelTitle': 'Message to {name}',
-  'menu.sendToChannelLabel': 'Message',
   'menu.sendToChannelText': 'Only the people in the channel get it. You will not see replies or anything else written there.',
   'menu.selectPeople': 'Select people in this channel',
   'menu.copyChannelName': 'Copy channel name',

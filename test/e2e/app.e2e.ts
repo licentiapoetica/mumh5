@@ -1818,11 +1818,24 @@ try {
       const got = new Promise<number[]>(res => admin.on('text', m => { if (m.html.includes('hello from outside')) res(m.channels); }));
       await page.locator('.channel .name', { hasText: 'Games' }).click({ button: 'right' });
       await page.getByRole('menuitem', { name: 'Send message to channel...' }).click();
-      await page.locator('#p-val').fill('hello from outside');
-      await page.getByRole('dialog').getByRole('button', { name: 'Send', exact: true }).click();
+      const box = page.getByRole('dialog').locator('.composer [contenteditable]');
+      assert.equal(await box.getAttribute('data-placeholder'), 'Message #Games');
+      assert.ok(await page.getByRole('dialog').locator('.composer input[type=file]').count() > 0, 'files can be attached');
+      await box.fill('hello from outside');
+      await box.press('Enter');
       assert.deepEqual(await within(got, 'message to a channel you are not in'), [gamesId]);
       await page.locator('.chat .system', { hasText: 'Message sent to Games' }).waitFor();
+      assert.equal(await page.getByRole('dialog').count(), 0, 'the dialog closes after sending');
       await page.locator('.me .who span', { hasText: 'Lobby' }).waitFor();
+      // Pictures go the same way
+      const smallPng = path.join(userData, 'outside.png');
+      writeFileSync(smallPng, testPng(64, 64));
+      const gotPicture = new Promise<number[]>(res => admin.on('text', m => { if (/<img/.test(m.html)) res(m.channels); }));
+      await page.locator('.channel .name', { hasText: 'Games' }).click({ button: 'right' });
+      await page.getByRole('menuitem', { name: 'Send message to channel...' }).click();
+      await page.getByRole('dialog').locator('.composer input[type=file]').first().setInputFiles(smallPng);
+      assert.deepEqual(await within(gotPicture, 'picture to a channel you are not in'), [gamesId]);
+      await page.getByRole('dialog').waitFor({ state: 'detached' });
       // Your own channel has no such entry: its chat is the chat
       await page.locator('.channel .name', { hasText: 'Lobby' }).click({ button: 'right' });
       assert.equal(await page.getByRole('menuitem', { name: 'Send message to channel...' }).count(), 0);

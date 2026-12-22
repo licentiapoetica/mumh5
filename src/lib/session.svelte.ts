@@ -1381,12 +1381,10 @@ export class Session {
     if (reveal) sessions.homeShown = false;
   }
 
-  // Writes to a voice channel you are not in. Murmur delivers it to the people inside and nothing
-  // comes back, so there is no chat for it; the answer is a note in the chat on screen.
-  sendToChannel(id: number, text: string): boolean {
-    if (!this.sendText(text, `ch:${id}`)) return false;
+  // After writing to a voice channel you are not in: Murmur delivers it to the people inside and
+  // nothing comes back, so there is no chat for it; the answer is a note in the chat on screen.
+  sentToChannel(id: number): void {
     this.system(this.view, t('system.sentTo', { channel: escapeHtml(this.channel(id)?.name || t('userBar.root')) }));
-    return true;
   }
 
   // Closes the tab of a text channel

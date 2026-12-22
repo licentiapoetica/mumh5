@@ -39,6 +39,8 @@ class Ui {
   // Whether chats open as tabs above the log, so the channel tree need not mark the open text channel
   chatTabs = $state(false);
   prompt = $state<PromptRequest | null>(null);
+  // Write to a voice channel you are not in (it has no chat of its own)
+  channelMessage = $state<{ id: number; server: string } | null>(null);
   cert = $state<CertRequest | null>(null);
   settingsOpen = $state(false);
   wizard = $state<'setup' | 'add' | null>(null);
