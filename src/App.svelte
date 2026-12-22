@@ -110,6 +110,7 @@
   // Private chats: tabs above the chat where the channel list is not always beside it, a list in it otherwise
   const chatTabs = $derived(arrangement === 'stacked' || layout === 'narrow');
   $effect(() => { ui.chatTabs = chatTabs; });
+  $effect(() => { ui.appWidth = width; });
   // The phone drawer holds the server list and the channels together, hidden or not
   const inDrawer = $derived(layout === 'narrow' && arrangement === 'side' && !home);
   // Home on request lies over the server view: unmounting it would lose drafts and stop stream audio
@@ -119,6 +120,8 @@
     void layout; void arrangement;
     if (!homeOver || !appEl) return;
     navOpen = false;
+    // A member drawer would lie on top of it
+    untrack(() => { if (!panelInline) ui.panelOpen = false; });
     (document.activeElement as HTMLElement | null)?.blur();
     const behind = [...appEl.querySelectorAll<HTMLElement>(':scope > .chat, :scope > .stack, :scope > .sidebar, :scope > .panel, .nav > .sidebar')];
     for (const el of behind) el.inert = true;

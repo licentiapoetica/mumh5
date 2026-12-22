@@ -63,7 +63,7 @@
   }
 </script>
 
-<footer class="me" class:toolbar class:inline>
+<footer class="me" class:toolbar class:inline class:compact={ui.appWidth <= 640}>
   {#if !toolbar}
     {#if self}
       <button class="profile" data-menu-row title={t('userBar.yourProfile')} onclick={e => openProfile(self.session, e.currentTarget)}
@@ -169,7 +169,7 @@
   .me.toolbar .you .profile { max-width: 100%; gap: 8px; padding: 2px 4px; }
   .me.toolbar .you.corner .who { text-align: right; }
   /* Between the buttons on a narrow window, only the picture, so the row does not wrap */
-  @media (max-width: 640px) { .me.toolbar .you:not(.corner) .who { display: none; } }
+  .me.toolbar.compact .you:not(.corner) .who { display: none; }
   .me.toolbar .you .who strong { font-size: 13px; font-weight: 500; }
   .me.inline { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 4px 16px; padding: 6px 16px; }
   .me.inline .profile, .me.inline .offline-who { flex: 0 1 220px; }

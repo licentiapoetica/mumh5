@@ -1027,6 +1027,15 @@ try {
   await page.locator('.chat header h1', { hasText: 'bob' }).waitFor();
   await page.locator('.channel.here .name').first().click();
   await page.locator('.chat header h1', { hasText: 'bob' }).waitFor({ state: 'detached' });
+  // The start screen does not open under the member drawer (only the keyboard reaches the rail behind it)
+  await page.locator('.chat header').getByRole('button', { name: 'Members', exact: true }).click();
+  await page.locator('.panel-drawer').waitFor();
+  await page.locator('.rail').getByRole('button', { name: 'Go to home screen' }).focus();
+  await page.keyboard.press('Enter');
+  await page.locator('.home-over').waitFor();
+  assert.equal(await page.locator('.panel-drawer').count(), 0, 'member drawer closed under the start screen');
+  await page.locator('.rail').getByRole('button', { name: 'Back to server' }).first().click();
+  await page.locator('.home-over').waitFor({ state: 'detached' });
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.locator('.app.wide.classic').waitFor();
   await page.getByTitle('Settings').click();
@@ -2782,6 +2791,11 @@ try {
     await page.locator('.chat h1', { hasText: voiceChannel! }).waitFor();
     await bobSend([aliceSession()], TEXT.msg, { i: 'bob-2', c: notesId, h: 'second from bob' });
     await notesRow.locator('.badge', { hasText: '1' }).waitFor();
+    // On a phone the channel list is in the drawer: its button counts what is unread only there
+    await page.setViewportSize({ width: 390, height: 800 });
+    assert.equal(await page.locator('.chat-tab', { hasText: 'notes' }).count(), 0, 'not a tab');
+    await page.getByRole('button', { name: 'Open channels' }).locator('.unread', { hasText: '1' }).waitFor();
+    await page.setViewportSize({ width: 1280, height: 800 });
     // The same message again is not shown twice
     await bobSend([aliceSession()], TEXT.msg, { i: 'bob-2', c: notesId, h: 'second from bob' });
     await page.waitForTimeout(500);
