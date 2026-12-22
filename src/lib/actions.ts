@@ -66,6 +66,19 @@ export function showServerCert(): void {
   };
 }
 
+// Shows a channel's info in the side panel, opening the panel if it was closed
+export function openChannelInfo(id: number): void {
+  if (session.panel.kind !== 'channel' || !ui.panelOpen) ui.channelInfoOpenedPanel = !ui.panelOpen;
+  session.showChannel(id);
+  ui.panelOpen = true;
+}
+
+// The X of the channel info: back to where the panel was before it showed the channel
+export function closeChannelInfo(): void {
+  session.closePanel();
+  if (ui.channelInfoOpenedPanel) ui.panelOpen = false;
+}
+
 // Right-click menu for a channel in the tree
 export function channelMenu(c: Channel): MenuItem[] {
   const here = session.self?.channelId === c.id;
@@ -111,7 +124,7 @@ export function channelMenu(c: Channel): MenuItem[] {
     ...open,
     ...(!session.isText(c.id) ? [{ label: t('menu.selectPeople'), disabled: session.movingUsers || !session.usersIn(c.id).length,
       action: () => { userLists.last = 'tree'; session.selectChannelUsers(c.id); } }] : []),
-    { label: t('tree.showDescription'), action: () => { ui.channelCard = { id: c.id, at: { ...menu.last } }; } },
+    { label: t('tree.showDescription'), action: () => openChannelInfo(c.id) },
     { separator: true, label: '' },
     { label: session.isExpanded(c.id) ? t('tree.collapse') : t('tree.expand'), action: () => session.toggleExpanded(c.id), disabled: c.id === 0 },
     { label: t('menu.expandAll'), action: () => session.setAllExpanded(true) },
