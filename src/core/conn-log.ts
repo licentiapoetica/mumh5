@@ -3,7 +3,8 @@
 // people; the server is named by its label only.
 export interface LogEntry { at: number; text: string }
 
-export const LOG_LIMIT = 100;
+// The voice status line after each return to the page doubles what a busy day writes
+export const LOG_LIMIT = 300;
 
 // Appends, dropping the oldest lines beyond the limit
 export function appendLog(list: LogEntry[], entry: LogEntry, limit = LOG_LIMIT): LogEntry[] {
