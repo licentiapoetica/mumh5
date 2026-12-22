@@ -14,6 +14,8 @@ const MAX_SLOW_WINDOWS = 3;
 // Output lags input by this many frames (look-ahead and window overlap, measured). After a pause
 // these frames still hold audio from before it, so they are dropped.
 const DELAY_FRAMES = 4;
+// A recurrent model whose state became NaN gives NaN forever; it is made anew, at most this often
+const RESTART_GAP_S = 10;
 
 interface DfExports {
   memory: WebAssembly.Memory;
@@ -136,9 +138,12 @@ class DenoiseProcessor extends AudioWorkletProcessor {
   // of a connection; the signal then passes unfiltered
   private paused = false;
   private stale = 0;
+  private options: { module: WebAssembly.Module; model: ArrayBuffer };
+  private lastRestart = -Infinity;
 
   constructor(options: AudioWorkletNodeOptions) {
     super();
+    this.options = options.processorOptions;
     this.port.onmessage = e => {
       if (e.data?.close) this.close();
       else if (e.data?.paused !== undefined && e.data.paused !== this.paused) {
@@ -175,6 +180,10 @@ class DenoiseProcessor extends AudioWorkletProcessor {
     const begin = Date.now();
     let out = df.process(this.frame);
     this.busyMs += Date.now() - begin;
+    if (!out.every(Number.isFinite)) {
+      out = new Float32Array(out.length);
+      this.restart();
+    }
     if (this.stale > 0) {
       this.stale--;
       out = new Float32Array(out.length);
@@ -194,6 +203,21 @@ class DenoiseProcessor extends AudioWorkletProcessor {
     }
   }
 
+  private restart(): void {
+    this.release();
+    if (currentTime - this.lastRestart < RESTART_GAP_S) {
+      this.port.postMessage({ failed: 'output not a number' });
+      return;
+    }
+    this.lastRestart = currentTime;
+    try {
+      this.df = createDf(this.options.module, this.options.model);
+      this.port.postMessage({ restarted: true });
+    } catch (e) {
+      this.port.postMessage({ failed: (e as Error).message });
+    }
+  }
+
   process(inputs: Float32Array[][], outputs: Float32Array[][]): boolean {
     if (this.closed) return false;
     const input = inputs[0]?.[0];
@@ -204,7 +228,9 @@ class DenoiseProcessor extends AudioWorkletProcessor {
     if (!this.df || this.paused) { output.set(input); return true; }
 
     for (let i = 0; i < input.length && this.df; i++) {
-      this.frame[this.fill++] = input[i];
+      // One sample that is not a number would spoil the model's state for good
+      const v = input[i];
+      this.frame[this.fill++] = Number.isFinite(v) ? v : 0;
       if (this.fill === FRAME) {
         this.fill = 0;
         this.runFrame(this.df);
