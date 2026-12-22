@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { stripMark } from '../core/text-signal.ts';
   import { stripProfileMarks } from '../core/banner.ts';
   import Icon from './Icon.svelte';
   import Avatar from './Avatar.svelte';
@@ -9,7 +8,7 @@
   import { store } from '../lib/settings.svelte.ts';
   import { menu } from '../lib/menu.svelte.ts';
   import { ui } from '../lib/ui.svelte.ts';
-  import { userMenu, changeNamePrompt, closeChannelInfo } from '../lib/actions.ts';
+  import { userMenu, changeNamePrompt} from '../lib/actions.ts';
   import { voice } from '../lib/audio/voice.svelte.ts';
   import { renderIncoming } from '../lib/html.ts';
   import { share } from '../lib/share.svelte.ts';
@@ -19,18 +18,13 @@
   let { onnavigate, onclose }: { onnavigate: () => void; onclose: () => void } = $props();
 
   const panel = $derived(session.panel);
-  const channel = $derived(panel.kind === 'channel' ? session.channel(panel.id) : undefined);
   const user = $derived(panel.kind === 'user' ? session.user(panel.session) : undefined);
   const isSelf = $derived(!!user && user.session === session.self?.session);
 
-  // Description or comment arrive later when they were only announced by hash
-  // Re-runs when the hash changes, e.g. right after saving a long description
-  $effect(() => { if (channel?.descriptionHash && !channel.description) session.loadDescription(channel.id); });
+  // A comment arrives later when it was only announced by hash; re-runs when the hash changes
   $effect(() => { if (user?.commentHash && !user.comment) session.loadComment(user.session); });
 
-  const description = $derived(channel?.description ? renderIncoming(stripMark(channel.description), store.trustedHosts).html : '');
   const comment = $derived(user?.comment ? renderIncoming(stripProfileMarks(user.comment), store.trustedHosts).html : '');
-  const pendingDescription = $derived(!!channel?.descriptionHash && !channel.description);
   const pendingComment = $derived(!!user?.commentHash && !user.comment);
 
   // User-resizable width, remembered between sessions
@@ -43,38 +37,9 @@
 
 <aside class="panel" aria-label={t('common.details')} style:width="{width}px">
   <ResizeHandle bind:width edge="left" min={MIN_W} max={maxW} initial={DEFAULT_W} storageKey="mumh5.panelWidth" label={t('panel.resize')} />
-  {#if panel.kind === 'members' || (!channel && !user)}
+  {#if panel.kind === 'members' || !user}
     <header><h2>{t('roles.members')}</h2><button class="icon-btn" onclick={onclose} aria-label={t('common.close')}><Icon name="x" size={18} /></button></header>
     <Members {onnavigate} />
-  {:else if channel && panel.kind === 'channel'}
-    <header>
-      <h2>{channel.name || t('userBar.root')}</h2>
-      <button class="icon-btn" onclick={closeChannelInfo} aria-label={t('common.close')}><Icon name="x" size={18} /></button>
-    </header>
-    <div class="body">
-      {#if description}
-        <div class="html">{@html description}</div>
-      {:else if pendingDescription}
-        <p class="dim">{t('channel.loadingDescription')}</p>
-      {:else}
-        <p class="dim">{t('panel.noChannelDescription')}</p>
-      {/if}
-      <p class="dim small">{t('panel.count', { here: session.usersIn(channel.id).length, all: session.subtreeUserCount(channel.id) })}{channel.maxUsers ? `, ${t('panel.limit', { n: channel.maxUsers })}` : ''}{channel.temporary ? `, ${t('panel.temporary')}` : ''}</p>
-      <div class="actions">
-        {#if !session.isText(channel.id)}
-          {#if session.self?.channelId === channel.id}
-            <span class="here">{t('panel.here')}</span>
-          {:else}
-            <button class="btn primary" onclick={() => { session.joinChannel(channel.id); onnavigate(); }}>
-              {channel.canEnter ? t('panel.join') : t('panel.enterPassword')}
-            </button>
-          {/if}
-        {/if}
-        {#if session.isText(channel.id)}
-          <button class="btn primary" onclick={() => { session.selectView(`ch:${channel.id}`); onnavigate(); }}>{t('panel.openChat')}</button>
-        {/if}
-      </div>
-    </div>
   {:else if user}
     <header>
       <h2>{isSelf ? t('userBar.yourProfile') : t('panel.profile')}</h2>
@@ -145,7 +110,6 @@
   .html :global(img) { max-width: 100%; }
   .html :global(p) { margin: 0 0 6px; }
   .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; align-items: center; }
-  .here { color: var(--speaking); font-weight: 600; font-size: 14px; }
   .who { display: flex; gap: 14px; align-items: center; }
   .who-text { min-width: 0; }
   .where { display: flex; align-items: center; gap: 5px; margin: 3px 0 0; font-size: 13px; color: var(--text-dim); min-width: 0; }

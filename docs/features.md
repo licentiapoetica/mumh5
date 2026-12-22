@@ -19,7 +19,7 @@
 ## Channels and people
 
 - Channel tree that starts collapsed; channels with people in them open up
-- Single click selects a voice channel, double click or Enter joins it, the yellow description marker or Space opens its info (arrow keys move, Escape closes it) (a voice channel has no chat while you are outside, as the server only delivers its messages to the people in it, but its menu has Send message to channel..., a small window with the usual message box (pictures, files, formatting, code) that writes to it without joining and shows no replies); its description also shows when you rest on it or click the marker next to it. A text channel opens its chat on a click
+- Single click selects a voice channel, double click or Enter joins it, arrow keys move (a voice channel has no chat while you are outside, as the server only delivers its messages to the people in it, but its menu has Send message to channel..., a small window with the usual message box (pictures, files, formatting, code) that writes to it without joining and shows no replies). A channel with a description has a yellow marker: resting on the row shows the description, and the marker, Space or the menu's Show description pin it beside the list until you click elsewhere or press Escape. A text channel opens its chat on a click
 - Text channel chats are tabs next to the one of the channel you are in, and stay when you are moved
 - Profile cards next to the person you click, with their picture, channel and formatted description; local nicknames and registration status
 - Profile pictures (Mumble avatars), cut square and sized for the server; the desktop Mumble client has them too

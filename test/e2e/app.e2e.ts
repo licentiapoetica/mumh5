@@ -1744,28 +1744,36 @@ try {
     assert.equal(await page.locator('.chat h1', { hasText: 'Lobby' }).count(), 0, 'a voice channel you are not in has no chat');
     assert.equal(await page.locator('.me .who span').textContent(), 'Root');
     // No hidden second or third click: clicking the selected channel again changes nothing
-    const infoPanelWasOpen = await page.locator('aside.panel').count() > 0;
     await page.locator('.channel .name', { hasText: 'Lobby' }).click();
     await page.waitForTimeout(500);
-    assert.equal(await page.locator('aside.panel h2', { hasText: 'Lobby' }).count(), 0, 'a second click opens nothing');
-    // Keys on a focused name: arrows move the selection, Space shows the info, Escape closes it
+    assert.equal(await page.getByRole('dialog', { name: 'Lobby' }).count(), 0, 'a second click pins nothing');
+    // Keys on a focused name: Space pins the description of a channel that has one, Escape closes it
+    const pinnedLobby = page.getByRole('dialog', { name: 'Lobby' });
     await page.locator('.channel .name', { hasText: 'Games' }).click();
     await page.locator('.channel.selected', { hasText: 'Games' }).waitFor();
     await page.keyboard.press('Space');
-    await page.locator('aside.panel h2', { hasText: 'Games' }).waitFor();
+    await page.waitForTimeout(300);
+    assert.equal(await page.getByRole('dialog', { name: 'Games' }).count(), 0, 'nothing to pin without a description');
+    await page.locator('.channel .name', { hasText: 'Lobby' }).focus();
     await page.keyboard.press('Space');
-    await page.locator('aside.panel h2', { hasText: 'Games' }).waitFor({ state: 'detached' });
+    await pinnedLobby.locator('.html', { hasText: 'Welcome to the lobby' }).waitFor();
     await page.keyboard.press('Space');
-    await page.locator('aside.panel h2', { hasText: 'Games' }).waitFor();
+    await pinnedLobby.waitFor({ state: 'detached' });
+    await page.keyboard.press('Space');
+    await pinnedLobby.waitFor();
     await page.keyboard.press('Escape');
-    await page.locator('aside.panel h2', { hasText: 'Games' }).waitFor({ state: 'detached' });
-    assert.equal(await page.locator('aside.panel').count() > 0, infoPanelWasOpen, 'the panel is back to how it was');
+    await pinnedLobby.waitFor({ state: 'detached' });
+    assert.equal(await page.locator('aside.panel h2', { hasText: 'Lobby' }).count(), 0, 'no channel info in the side panel');
+    // Arrows move the selection and take a pinned description along
+    await page.keyboard.press('Space');
+    await pinnedLobby.waitFor();
     const selectedBefore = await page.locator('.channel.selected .label').first().textContent();
     await page.keyboard.press('ArrowDown');
     if (await page.locator('.channel.selected .label').first().textContent() === selectedBefore) await page.keyboard.press('ArrowUp');
     assert.notEqual(await page.locator('.channel.selected .label').first().textContent(), selectedBefore, 'arrows move the selection');
     assert.equal(await page.locator('.me .who span').textContent(), 'Root', 'arrows do not join');
-    console.log('ok: single click selects, keys move and show the info');
+    await pinnedLobby.waitFor({ state: 'detached' });
+    console.log('ok: single click selects, keys move and pin the description');
 
     // Description marker: only on channels that have one. Resting on the row previews, clicking the marker pins the preview
     const marker = page.locator('.channel', { hasText: 'Lobby' }).getByRole('button', { name: 'Show description of Lobby' });
@@ -1785,24 +1793,37 @@ try {
       await page.mouse.move(700, 400);
       await page.locator('.desc-pop').waitFor({ state: 'detached' });
     }
-    // The marker is the visible way to the info: it opens the panel and closes it again
+    // The marker pins the preview beside the channel list at its row; it stays when the pointer
+    // leaves and goes on the marker, a click elsewhere or Escape
     await marker.click();
-    await page.locator('aside.panel .html', { hasText: 'Welcome to the lobby' }).waitFor();
+    await pinnedLobby.locator('.html', { hasText: 'Welcome to the lobby' }).waitFor();
+    const lobbyRow = (await page.locator('.channel', { hasText: 'Lobby' }).first().boundingBox())!;
+    const pinBox = (await pinnedLobby.boundingBox())!;
+    assert.ok(pinBox.x >= lobbyRow.x + lobbyRow.width && pinBox.y <= lobbyRow.y + 1, 'pinned beside its row');
+    await page.mouse.move(700, 400);
+    await page.waitForTimeout(1500);
+    assert.equal(await pinnedLobby.count(), 1, 'stays when the pointer leaves');
+    assert.equal(await page.locator('.desc-pop').count(), 1, 'no second preview');
     await marker.click();
-    await page.locator('aside.panel h2', { hasText: 'Lobby' }).waitFor({ state: 'detached' });
-    // The menu shows the same in the side panel, which also names the people and has Join
+    await pinnedLobby.waitFor({ state: 'detached' });
+    await marker.click();
+    await pinnedLobby.waitFor();
+    await page.mouse.click(700, 400);
+    await pinnedLobby.waitFor({ state: 'detached' });
+    // The menu pins it too; a channel without a description has no such entry
     await page.locator('.channel .name', { hasText: 'Lobby' }).click({ button: 'right' });
-    assert.equal(await page.getByRole('menuitem', { name: 'Channel info' }).count(), 0, 'one entry for the info');
+    assert.equal(await page.getByRole('menuitem', { name: 'Channel info' }).count(), 0, 'one entry for the description');
     await page.getByRole('menuitem', { name: 'Show description' }).click();
-    await page.locator('aside.panel .html', { hasText: 'Welcome to the lobby' }).waitFor();
-    await page.locator('aside.panel').getByRole('button', { name: 'Join channel' }).waitFor();
-    // A channel without a description says so instead of loading for ever
+    await pinnedLobby.locator('.html', { hasText: 'Welcome to the lobby' }).waitFor();
+    assert.equal(await page.locator('aside.panel h2', { hasText: 'Lobby' }).count(), 0, 'not in the side panel');
+    await page.keyboard.press('Escape');
+    await pinnedLobby.waitFor({ state: 'detached' });
     await page.locator('.channel .name', { hasText: 'Games' }).click({ button: 'right' });
-    await page.getByRole('menuitem', { name: 'Show description' }).click();
-    await page.locator('aside.panel', { hasText: 'This channel has no description.' }).waitFor();
-    assert.equal(await page.locator('aside.panel', { hasText: 'Loading' }).count(), 0, 'not loading');
-    await page.locator('aside.panel').getByRole('button', { name: 'Close' }).first().click();
-    console.log('ok: description previews on hover, the marker and the menu show it in the panel');
+    await page.getByRole('menuitem', { name: 'Copy channel name' }).waitFor();
+    assert.equal(await page.getByRole('menuitem', { name: 'Show description' }).count(), 0, 'nothing to show for Games');
+    await page.keyboard.press('Escape');
+    await page.getByRole('menuitem', { name: 'Copy channel name' }).waitFor({ state: 'detached' });
+    console.log('ok: description previews on hover, the marker, Space and the menu pin it');
 
     // Channel messages only reach people inside the channel, so a voice channel has no chat from outside
     const lobby = [...bob.channels.values()].find(c => c.name === 'Lobby')!;
@@ -1823,14 +1844,12 @@ try {
     await page.locator('.channel .name', { hasText: 'Lobby' }).click({ button: 'right' });
     await page.getByRole('menuitem', { name: 'Join channel' }).click();
     await page.locator('.me .who span', { hasText: 'Lobby' }).waitFor();
-    // The menu of a voice channel joins it or shows its info, with no chat entry
+    // The menu of a voice channel joins it, with no chat entry
     await page.locator('.channel .name', { hasText: 'Games' }).click({ button: 'right' });
     assert.equal(await page.getByRole('menuitem', { name: 'Open chat' }).count(), 0, 'no chat entry for a voice channel');
-    await page.getByRole('menuitem', { name: 'Show description' }).click();
-    await page.locator('aside.panel h2', { hasText: 'Games' }).waitFor();
-    assert.equal(await page.locator('aside.panel .composer').count(), 0, 'the panel has no chat');
+    await page.keyboard.press('Escape');
     await page.locator('.me .who span', { hasText: 'Lobby' }).waitFor();
-    console.log('ok: channel context menu joins and shows the info');
+    console.log('ok: channel context menu joins');
 
     // Write to a channel you are not in: only the people inside get it, and the answer is a note
     {

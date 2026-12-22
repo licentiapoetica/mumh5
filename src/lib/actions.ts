@@ -10,6 +10,7 @@ import { sounds } from './audio/sounds.svelte.ts';
 import { menu, type MenuItem } from './menu.svelte.ts';
 import { PERM, type Channel, type User } from '../core/client.ts';
 import { POKE_MAX } from '../core/poke.ts';
+import { stripMark } from '../core/text-signal.ts';
 import { moderationAllowed, resetContentState } from '../core/moderation.ts';
 import { roleSubmenu } from './quick-roles.svelte.ts';
 import { makeAnimatedAvatar } from './images.ts';
@@ -66,17 +67,16 @@ export function showServerCert(): void {
   };
 }
 
-// Shows a channel's info in the side panel, opening the panel if it was closed
-export function openChannelInfo(id: number): void {
-  if (session.panel.kind !== 'channel' || !ui.panelOpen) ui.channelInfoOpenedPanel = !ui.panelOpen;
-  session.showChannel(id);
-  ui.panelOpen = true;
+// Whether a channel has a description to show (text channel and role marks alone are none).
+// Long ones are announced by hash only, so a hash counts until the text arrives.
+export function hasDescription(c: Channel): boolean {
+  return !!(stripMark(c.description) || (!c.description && c.descriptionHash));
 }
 
-// The X of the channel info: back to where the panel was before it showed the channel
-export function closeChannelInfo(): void {
-  session.closePanel();
-  if (ui.channelInfoOpenedPanel) ui.panelOpen = false;
+// Pins a channel's description popup next to its row, or unpins it when it already is
+export function toggleDescription(id: number): void {
+  ui.pinnedChannel = ui.pinnedChannel === id ? null : id;
+  if (ui.pinnedChannel != null) session.loadDescription(id);
 }
 
 // Right-click menu for a channel in the tree
@@ -124,7 +124,7 @@ export function channelMenu(c: Channel): MenuItem[] {
     ...open,
     ...(!session.isText(c.id) ? [{ label: t('menu.selectPeople'), disabled: session.movingUsers || !session.usersIn(c.id).length,
       action: () => { userLists.last = 'tree'; session.selectChannelUsers(c.id); } }] : []),
-    { label: t('tree.showDescription'), action: () => openChannelInfo(c.id) },
+    ...(hasDescription(c) ? [{ label: t('tree.showDescription'), action: () => { ui.pinnedChannel = null; toggleDescription(c.id); } }] : []),
     { separator: true, label: '' },
     { label: session.isExpanded(c.id) ? t('tree.collapse') : t('tree.expand'), action: () => session.toggleExpanded(c.id), disabled: c.id === 0 },
     { label: t('menu.expandAll'), action: () => session.setAllExpanded(true) },

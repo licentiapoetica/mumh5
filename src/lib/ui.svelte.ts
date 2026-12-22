@@ -73,8 +73,8 @@ class Ui {
   pokes = $state<Poke[]>([]);
   // Set when a panel was opened on a layout where it is an overlay
   panelOpen = $state(false);
-  // The channel info was what opened the panel, so closing it closes the panel too (else the members list shows)
-  channelInfoOpenedPanel = $state(false);
+  // The channel whose description popup is pinned open (by its marker, Space or the menu)
+  pinnedChannel = $state<number | null>(null);
 }
 
 export const ui = new Ui();
