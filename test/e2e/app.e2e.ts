@@ -826,6 +826,24 @@ try {
   assert.equal(await within(muted, 'mute state'), true);
   await page.locator('.me').getByRole('button', { name: 'Unmute', exact: true }).waitFor();
 
+  // Deafened, only your own mute and deafen sounds play
+  await page.evaluate(() => { (window as any).__mumh5Sounds = []; });
+  const deafState = (want: boolean) => new Promise<void>(res => bob.on('user', (u, changed) => { if (u.name === 'alice' && changed.includes('selfDeaf') && u.selfDeaf === want) res(); }));
+  const deafened = deafState(true);
+  await page.locator('.me').getByRole('button', { name: 'Deafen', exact: true }).click();
+  await within(deafened, 'deafen state');
+  bob.sendText({ channels: [0] }, 'unheard while deafened');
+  await page.locator('.msg', { hasText: 'unheard while deafened' }).waitFor();
+  await page.waitForTimeout(300);
+  assert.ok(!(await soundLog()).includes('message'), `no message sound while deafened: ${await soundLog()}`);
+  const undeafened = deafState(false);
+  await page.locator('.me').getByRole('button', { name: 'Undeafen', exact: true }).click();
+  await within(undeafened, 'undeafen state');
+  bob.sendText({ channels: [0] }, 'heard again');
+  await page.waitForFunction(() => ((window as any).__mumh5Sounds ?? []).includes('message'));
+  await page.locator('.me').getByRole('button', { name: 'Unmute', exact: true }).waitFor();
+  console.log('ok: no notification sounds while deafened');
+
   // Right-click on mute / deafen opens quick audio options
   const micButton = page.locator('.me').getByRole('button', { name: 'Unmute', exact: true });
   await micButton.click({ button: 'right' });
@@ -987,6 +1005,22 @@ try {
   await updateBar.waitFor({ state: 'detached' });
   assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('mumh5.updateCheck')!).dismissed), 3);
   console.log('ok: update check shows a newer build and can be dismissed');
+  // The rail's update button keeps the marker and brings the bar back
+  const railUpdate = page.locator('.rail').getByRole('button', { name: 'Update available' });
+  assert.ok(await railUpdate.evaluate(b => b.classList.contains('new')));
+  await railUpdate.click();
+  await updateBar.getByRole('button', { name: 'Restart to update' }).waitFor();
+  await updateBar.getByRole('button', { name: 'Not now' }).click();
+  await updateBar.waitFor({ state: 'detached' });
+  // With the list hidden, the server button carries the marker
+  await page.getByRole('button', { name: 'Hide server list' }).click();
+  await page.locator('.rail').waitFor({ state: 'detached' });
+  const hiddenRail = page.getByRole('button', { name: 'Show servers' });
+  assert.ok(await hiddenRail.evaluate(b => b.classList.contains('update')));
+  assert.match(await hiddenRail.getAttribute('title') ?? '', /Update available$/);
+  await hiddenRail.click();
+  await page.locator('.rail').waitFor();
+  console.log('ok: the rail update button shows the update and brings the bar back');
 
   // The connection log in Settings > About lists the connection and survives a reload of the page
   await page.getByTitle('Settings').click();

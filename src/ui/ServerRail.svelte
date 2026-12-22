@@ -6,6 +6,8 @@
   import { desktop } from '../lib/native.ts';
   import { railMenu, serverState as stateOf, serverUnread as unreadOf } from '../lib/server-menu.ts';
   import { t } from '../lib/i18n.svelte.ts';
+  import { updates } from '../lib/updates.svelte.ts';
+  import { reasonText } from '../lib/error-text.ts';
 
   // canHide: false in the phone drawer, which opens and closes by itself
   let { onadd, onsettings, onbrowse, canHide = true }:
@@ -18,6 +20,14 @@
     store.settings.railHidden = true;
     store.saveSettings();
   }
+
+  const updateTitle = $derived.by(() => {
+    if (updates.available) return t('rail.update');
+    if (updates.checking) return t('rail.checking');
+    if (updates.error) return `${t('rail.checkUpdates')}. ${t('about.checkFailed', { error: reasonText(updates.error) })}`;
+    if (updates.info) return `${t('rail.checkUpdates')}. ${updates.lastCheck ? t('about.upToDateAt', { time: new Date(updates.lastCheck).toLocaleString() }) : t('about.upToDate')}`;
+    return t('rail.checkUpdates');
+  });
 
   // Drag and drop reordering
   let dragging = $state<string | null>(null);
@@ -79,6 +89,10 @@
     <button class="tile ghost" class:active={homeOver} title={label} aria-label={label} aria-pressed={homeOver} onclick={() => (sessions.homeShown = !sessions.homeShown)}><Icon name="home" size={18} /></button>
   {/if}
   {#if canHide}<button class="tile ghost" title={t('rail.hide')} aria-label={t('rail.hide')} onclick={hide}><Icon name="sidebar" size={18} /></button>{/if}
+  {#if updates.possible}
+    <button class="tile ghost update" class:new={updates.available} class:checking={updates.checking} title={updateTitle} aria-label={updateTitle}
+      onclick={() => void updates.reveal()}><Icon name="refresh" size={18} /></button>
+  {/if}
   <button class="tile ghost" title={t('settings.title')} onclick={onsettings}><Icon name="settings" size={18} /></button>
 </nav>
 
@@ -118,4 +132,12 @@
   .ghost:hover { background: var(--bg-3); color: var(--text); }
   .tile.ghost.active:hover { background: var(--accent); color: var(--accent-text); }
   .spacer { flex: 1; }
+  .update.new { color: var(--accent); }
+  .update.new::after {
+    content: ''; position: absolute; right: 3px; top: 3px; width: 8px; height: 8px;
+    background: var(--accent); border: 2px solid var(--bg-0);
+  }
+  .update.checking :global(svg) { animation: spin 900ms linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .update.checking :global(svg) { animation: none; } }
 </style>

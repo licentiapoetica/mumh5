@@ -5,6 +5,7 @@
   import { menu } from '../lib/menu.svelte.ts';
   import { currentServerMenu, serverUnread } from '../lib/server-menu.ts';
   import { t } from '../lib/i18n.svelte.ts';
+  import { updates } from '../lib/updates.svelte.ts';
 
   // The current server while the server list is hidden; a click brings the list back
   const server = $derived(store.servers.find(s => s.id === sessions.activeId));
@@ -12,8 +13,9 @@
   const unread = $derived(store.servers.reduce((sum, s) => sum + serverUnread(s.id), 0));
 </script>
 
-<button class="server-btn"
-  title={server ? `${server.label}. ${t('rail.show')}` : t('rail.show')} aria-label={t('rail.show')}
+<!-- The list's update button is out of sight too, so its marker shows here (top left, apart from unread) -->
+<button class="server-btn" class:update={updates.available}
+  title={`${server ? `${server.label}. ` : ''}${t('rail.show')}${updates.available ? `\n${t('rail.update')}` : ''}`} aria-label={t('rail.show')}
   onclick={() => { store.settings.railHidden = false; store.saveSettings(); }}
   oncontextmenu={e => menu.show(e, currentServerMenu(server))}>
   {#if server?.icon}<img src={server.icon} alt="" draggable="false" />
@@ -30,6 +32,10 @@
   }
   .server-btn:hover { background: var(--accent); color: var(--accent-text); }
   img { width: 100%; height: 100%; object-fit: cover; display: block; pointer-events: none; }
+  .update::before {
+    content: ''; position: absolute; left: -4px; top: -4px; width: 8px; height: 8px;
+    background: var(--accent); border: 2px solid var(--bg-0); z-index: 1;
+  }
   .unread {
     position: absolute; right: -5px; top: -5px; min-width: 18px; padding: 0 3px; line-height: 14px; text-align: center;
     font-size: 10px; font-weight: 700; letter-spacing: 0; background: var(--danger); color: #fff; border: 2px solid var(--bg-0);

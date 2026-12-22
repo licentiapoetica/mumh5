@@ -14,6 +14,7 @@
   import { store } from '../lib/settings.svelte.ts';
   import { serverUnread } from '../lib/server-menu.ts';
   import { channelTopic } from '../core/text-signal.ts';
+  import { updates } from '../lib/updates.svelte.ts';
 
   // showStage: voice tiles above the chat when the window is too narrow for the member list
   // videoOnly: streams as a plain picture without the tiles (stacked layout)
@@ -78,7 +79,9 @@
   {#if !videoOnly}
   <header class:with-server={serverButton} class:compact={ui.appWidth <= 600}>
     {#if serverButton}<ServerButton />{/if}
-    {#if showMenu}<button class="icon-btn menu" onclick={onmenu} aria-label={t('chat.openChannels')}><Icon name="menu" />
+    <!-- The drawer holds the server list, and with it the update button and what is unread there -->
+    {#if showMenu}<button class="icon-btn menu" class:update={updates.available} onclick={onmenu} aria-label={t('chat.openChannels')}
+      title={updates.available ? t('rail.update') : undefined}><Icon name="menu" />
       {#if drawerUnread}<span class="unread">{drawerUnread > 99 ? '99+' : drawerUnread}</span>{/if}</button>{/if}
     <Icon name={isDm ? 'message' : isText ? 'hash' : 'volume'} size={20} />
     <h1>{title}</h1>
@@ -135,6 +138,11 @@
   .chat.log-fixed :global(.stage.solo .spot .pic > video) { flex: 1 1 0; max-height: none; }
   .chat { position: relative; flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--bg-2); }
   /* Solid, so the background starts under it like under the voice tiles */
+  .menu { position: relative; }
+  .menu.update::before {
+    content: ''; position: absolute; left: 2px; top: 2px; width: 8px; height: 8px;
+    background: var(--accent); border: 2px solid var(--bg-2);
+  }
   header { height: var(--header-h); flex: none; display: flex; align-items: center; gap: 8px; padding: 0 10px 0 16px; border-bottom: 1px solid var(--line); color: var(--text-faint); background: var(--bg-2); }
   header.with-server { padding-left: 8px; }
   header.with-server > :global(.server-btn) { margin-top: 1px; color: var(--text); }
@@ -146,10 +154,9 @@
   header.compact .topic { display: none; }
   header.compact h1 { max-width: none; }
   header.compact .topic + .grow { flex: 1; }
-  .menu { position: relative; }
   .unread {
     position: absolute; right: -3px; top: -3px; min-width: 18px; padding: 0 3px; line-height: 14px; text-align: center;
-    font-size: 10px; font-weight: 700; background: var(--danger); color: #fff; border: 2px solid var(--bg-1);
+    font-size: 10px; font-weight: 700; background: var(--danger); color: #fff; border: 2px solid var(--bg-2);
   }
   .empty { padding: 40px 20px 8px; max-width: 640px; }
   .empty h2 { margin: 0 0 6px; font-size: 24px; font-weight: 700; letter-spacing: -0.02em; }
