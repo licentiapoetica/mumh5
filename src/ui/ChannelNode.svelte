@@ -273,7 +273,9 @@
     <div class="desc-pop" role="tooltip" use:portal bind:this={popEl} style:left="{preview.x}px" style:top="{preview.y}px"
       onmouseenter={() => clearTimeout(hoverTimer)} onmouseleave={leaveRow}>
       <strong>{channel.name || t('userBar.root')}</strong>
-      {#if descriptionHtml}<div class="html">{@html descriptionHtml}</div>{:else}<p>{t('channel.loadingDescription')}</p>{/if}
+      {#if descriptionHtml}<div class="html">{@html descriptionHtml}</div>
+      {:else if channel.descriptionHash && !channel.description}<p>{t('channel.loadingDescription')}</p>
+      {:else}<p>{t('panel.noChannelDescription')}</p>{/if}
     </div>
   {/if}
 

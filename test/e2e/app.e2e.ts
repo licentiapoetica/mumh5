@@ -1784,6 +1784,13 @@ try {
     await page.locator('.desc-pop .html', { hasText: 'Welcome to the lobby' }).waitFor();
     await page.keyboard.press('Escape');
     await page.locator('.desc-pop').waitFor({ state: 'detached' });
+    // A channel without a description says so instead of loading for ever
+    await page.locator('.channel .name', { hasText: 'Games' }).click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Show description' }).click();
+    await page.locator('.desc-pop', { hasText: 'This channel has no description.' }).waitFor();
+    assert.equal(await page.locator('.desc-pop', { hasText: 'Loading' }).count(), 0, 'not loading');
+    await page.keyboard.press('Escape');
+    await page.locator('.desc-pop').waitFor({ state: 'detached' });
     console.log('ok: description previews on hover, marker and menu pin it');
 
     // Channel messages only reach people inside the channel, so a voice channel has no chat from outside
