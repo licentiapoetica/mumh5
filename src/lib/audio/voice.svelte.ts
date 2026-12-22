@@ -5,6 +5,7 @@ import captureUrl from './capture.worklet.ts?worker&url';
 import playbackUrl from './playback.worklet.ts?worker&url';
 import denoiseUrl from './denoise.worklet.ts?worker&url';
 import { loadDeepFilter } from './denoise-load.ts';
+import { MicSilence } from './mic-silence.ts';
 import { encodeVoice, decodeVoice } from '../../core/voice-packet.ts';
 import type { MumbleClient } from '../../core/client.ts';
 import { atDefaults, changedFrom, load, save } from '../storage.ts';
@@ -146,10 +147,17 @@ class VoiceEngine {
       if (this.ctx && this.ctx.state !== 'running' && this.ctx.state !== 'closed') this.ctx.resume().catch(() => {});
       if (this.outputEl?.paused) this.outputEl.play().catch(e => this.mediaNote(`blocked (${(e as Error).name}), waiting for a tap`));
     };
-    document.addEventListener('visibilitychange', () => { if (!document.hidden) { wake(); this.syncAwake(); this.autoOpens = 0; } });
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) return;
+      wake();
+      this.syncAwake();
+      this.autoOpens = 0;
+      // After the log's own "page visible" line
+      if (this.running && this.client) setTimeout(() => connLog.add(this.health()));
+    });
     window.addEventListener('pointerdown', wake, { passive: true });
     window.addEventListener('keydown', wake, { passive: true });
-    navigator.mediaDevices?.addEventListener('devicechange', () => this.refreshDevices());
+    navigator.mediaDevices?.addEventListener('devicechange', () => { this.refreshDevices(); this.checkMicDevice(); });
   }
 
   save(): void {
@@ -300,6 +308,10 @@ class VoiceEngine {
     this.stream?.getTracks().forEach(t => t.stop());
     this.stream = null;
     this.micOpen = false;
+    // A request still out belongs to this graph; the next start asks anew
+    this.inputRequest++;
+    this.openingSince = 0;
+    this.silence = new MicSilence();
     for (const d of this.decoders.values()) { try { d.decoder.close(); } catch { /* closed */ } }
     this.decoders.clear();
     try { this.encoder?.close(); } catch { /* closed */ }
@@ -348,7 +360,9 @@ class VoiceEngine {
   private async syncInput(restart = false): Promise<void> {
     if (!this.ctx) return;
     const wanted = this.micWanted();
-    if (wanted && (restart || !this.stream)) return this.restartInput();
+    // A request still out is not doubled (the self state arriving after connect would do that);
+    // the watchdog asks again if it is never answered
+    if (wanted && (restart || (!this.stream && !this.openingSince))) return this.restartInput();
     if (!wanted && this.stream) {
       this.endTransmission();
       this.source?.disconnect();
@@ -372,7 +386,9 @@ class VoiceEngine {
     const s = this.settings;
     const browserNoise = this.browserNoise();
     let stream: MediaStream;
-    this.openingSince = performance.now();
+    // Only the newest request counts, also for the time it took
+    const request = ++this.inputRequest;
+    const since = this.openingSince = performance.now();
     try {
       stream = await navigator.mediaDevices.getUserMedia({
         audio: {
@@ -385,19 +401,23 @@ class VoiceEngine {
         }
       });
     } catch (e) {
+      if (request !== this.inputRequest) return;
       this.openingSince = 0;
       this.error = t('voice.micUnavailable', { error: (e as Error).message });
       connLog.add(`microphone unavailable (${(e as Error).name})${document.hidden ? ' while the page was hidden' : ''}`);
       return;
     }
-    const waited = performance.now() - this.openingSince;
+    const waited = performance.now() - since;
     if (waited > 3000) connLog.add(`microphone request answered after ${Math.round(waited / 1000)} s`);
+    // A newer request replaced this one: it decides
+    if (request !== this.inputRequest) return stream.getTracks().forEach(t => t.stop());
     this.openingSince = 0;
     this.autoOpens = this.rebuilds = 0;
     // Muted again, opened a second time, or the audio graph replaced while the browser was getting the microphone
     if (this.ctx !== ctx || this.inputGainNode !== gain || this.stream || !this.micWanted()) return stream.getTracks().forEach(t => t.stop());
     this.stream = stream;
-    this.lastFrameAt = performance.now();
+    this.lastFrameAt = this.lastSoundAt = performance.now();
+    this.silence.opened();
     // The browser or the sound server can end the microphone (a device change, the audio service
     // restarting, suspend). Nothing else would notice: playback is a separate path.
     for (const track of stream.getAudioTracks()) {
@@ -411,12 +431,40 @@ class VoiceEngine {
     }
     this.micNoise = browserNoise;
     this.micOpen = true;
-    this.error = '';
+    // A silent microphone stays reported until sound comes (onSilence)
+    if (this.error !== t('voice.micSilent')) this.error = '';
     this.source = ctx.createMediaStreamSource(this.stream);
     this.source.connect(gain);
     this.refreshDevices();
     // The model became ready, or failed, while the browser was getting the microphone
     this.applyMicNoise();
+  }
+
+  // A browser may keep the track of an unplugged microphone live and feed it silence, so a device that
+  // went away is noticed here, and the microphone opened again (the default device then)
+  private async checkMicDevice(): Promise<void> {
+    const track = this.stream?.getAudioTracks()[0];
+    const id = track?.getSettings().deviceId;
+    if (!track || !id) return connLog.add('audio devices changed');
+    const all = await navigator.mediaDevices.enumerateDevices().catch(() => null);
+    if (!all || this.stream?.getAudioTracks()[0] !== track) return;
+    if (all.some(d => d.kind === 'audioinput' && d.deviceId === id)) return connLog.add('audio devices changed');
+    connLog.add('audio devices changed, the microphone in use is gone, opening it again');
+    this.reopenInput();
+  }
+
+  // One line for the connection log: what the microphone and the audio engine do right now
+  private health(): string {
+    const now = performance.now();
+    const track = this.stream?.getAudioTracks()[0];
+    let mic: string;
+    if (this.openingSince) mic = `microphone requested ${Math.round((now - this.openingSince) / 1000)} s ago`;
+    else if (!this.stream) mic = this.micWanted() ? 'microphone not open' : 'microphone given back while muted';
+    else if (now - this.lastFrameAt > 2000) mic = 'microphone gives no audio frames';
+    else if (now - this.lastSoundAt > 2000) mic = `microphone gives only silence for ${Math.round((now - this.lastSoundAt) / 1000)} s`;
+    else mic = 'microphone gives audio';
+    if (track && (track.readyState !== 'live' || track.muted || !track.enabled)) mic += ` (track ${track.readyState}${track.muted ? ', muted' : ''}${track.enabled ? '' : ', disabled'})`;
+    return `voice: ${mic}, audio ${this.ctx?.state ?? 'closed'}, ${this.stats.sent} packets sent`;
   }
 
   // ─── Noise suppression ──────────────────────────────────────────────────────
@@ -687,6 +735,9 @@ class VoiceEngine {
   private talkingSince = 0;
   private lastHeal = 0;
   private rebuilds = 0;          // audio engine restarts since the microphone last opened
+  private inputRequest = 0;      // counts microphone requests; an answer to an older one is dropped
+  private lastSoundAt = 0;       // the last capture frame that was not exact silence
+  private silence = new MicSilence();
 
   // Opens the microphone anew, at most every 5 seconds so a device that cannot work does not loop
   private reopenInput(): void {
@@ -734,6 +785,20 @@ class VoiceEngine {
     }
   }
 
+  private onSilence(report: ReturnType<MicSilence['frame']>): void {
+    if (report === 'reopen') {
+      connLog.add('microphone gives only silence, opening it again');
+      this.lastHeal = 0;
+      this.reopenInput();
+    } else if (report === 'stuck') {
+      connLog.add('microphone still gives only silence after opening it again');
+      this.error = t('voice.micSilent');
+    } else if (report === 'back') {
+      connLog.add('microphone gives audio again');
+      if (this.error === t('voice.micSilent')) this.error = '';
+    }
+  }
+
   // Everything a reload would make anew, for the same connection
   private async rebuild(): Promise<void> {
     const client = this.client;
@@ -769,6 +834,9 @@ class VoiceEngine {
     this.levelRaw = Math.max(-100, db);
     const now = performance.now();
     const s = this.settings;
+    if (rms > 0) this.lastSoundAt = now;
+    // A gain of zero makes the silence itself
+    if (this.micOpen && s.inputGain > 0) this.onSilence(this.silence.frame(rms, now));
 
     if (this.testing) this.playback?.port.postMessage({ session: -1, pcm: frame.slice() });
 
