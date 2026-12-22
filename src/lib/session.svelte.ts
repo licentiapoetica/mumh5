@@ -80,11 +80,6 @@ export interface CertPrompt {
   previous: string;
 }
 
-// Right-hand panel: member list or a user profile
-export type Panel =
-  | { kind: 'members' }
-  | { kind: 'user'; session: number };
-
 let nextId = 1;
 
 export class Session {
@@ -95,7 +90,6 @@ export class Session {
   // Bumped on every client state change; views read it to re-derive from the client's maps
   tick = $state(0);
   view = $state<ViewKey>('ch:0');
-  panel = $state<Panel>({ kind: 'members' });
   logs = $state<Record<string, ChatEntry[]>>({});
   unread = $state<Record<string, number>>({});
   // Text channels opened as chat tabs; kept across a reconnect. A voice channel's chat is only the one you are in:
@@ -447,11 +441,6 @@ export class Session {
     return user ? store.displayName(user) : this.dmNames[key] ?? t('chat.offlineUser');
   }
 
-  // Keys whose chat is on screen right now (main view and an open side chat)
-  private visibleKeys(): string[] {
-    return [this.view];
-  }
-
   // ─── Connection ─────────────────────────────────────────────────────────────
 
   // automatic: a retry after the connection dropped. It keeps the chat, the channel tree and the
@@ -467,13 +456,11 @@ export class Session {
       // Sessions are numbered anew on every login: direct chats would reach someone else
       for (const k of Object.keys(this.logs)) if (k.startsWith('dm:')) delete this.logs[k];
       for (const k of Object.keys(this.unread)) if (k.startsWith('dm:')) delete this.unread[k];
-      if (this.panel.kind === 'user') this.panel = { kind: 'members' };
     } else {
       this.logs = {};
       this.unread = {};
       this.openTexts = [];
       this.expanded = {};
-      this.panel = { kind: 'members' };
       this.disconnectInfo = null;
       this.lostChannel = null;
     }
@@ -854,7 +841,6 @@ export class Session {
           : t('system.kicked', params);
         this.system(`ch:${self.channelId}`, `${what}${reason ? `: ${escapeHtml(reason)}` : ''}`);
       }
-      if (this.panel.kind === 'user' && this.panel.session === user.session) this.panel = { kind: 'members' };
       const pic = this.pictures.get(user.session);
       if (pic) { URL.revokeObjectURL(pic.url); this.pictures.delete(user.session); }
       bump();
@@ -992,16 +978,7 @@ export class Session {
     if (changed.includes('recording') && user.channelId === mine) sounds.play(user.recording ? 'recordingStarted' : 'recordingStopped');
   }
 
-  // ─── Panels, descriptions, comments ─────────────────────────────────────────
-
-  showUser(session: number): void {
-    this.panel = { kind: 'user', session };
-    this.loadComment(session);
-  }
-
-  closePanel(): void {
-    this.panel = { kind: 'members' };
-  }
+  // ─── Descriptions and comments ──────────────────────────────────────────────
 
   // Long descriptions and comments are only announced by hash; fetch the text on demand
   loadDescription(id: number): void {
@@ -1255,7 +1232,7 @@ export class Session {
     const id = nextId++;
     log.splice(at, 0, { ...entry, reactions: opts.reactions ?? [], id, time, historyId: opts.historyId });
     if (opts.raw !== undefined && !opts.quiet) chatHistory.record(this, key, opts.raw, log[at]);
-    if (!opts.quiet && (sessions.active !== this || !this.visibleKeys().includes(key))) this.unread[key] = (this.unread[key] ?? 0) + 1;
+    if (!opts.quiet && (sessions.active !== this || key !== this.view)) this.unread[key] = (this.unread[key] ?? 0) + 1;
     // Files announced just now; ones from earlier wait for a click
     if (!opts.quiet && !entry.self) for (const e of entry.embeds) if (e.file) files.offered(this, e.file, entry.authorSession);
     return id;
@@ -1356,16 +1333,17 @@ export class Session {
 
   // Opening a server marks what is on screen as read
   markVisibleRead(): void {
-    for (const k of this.visibleKeys()) delete this.unread[k];
+    delete this.unread[this.view];
   }
 
   // reveal: false when the server moved you, which should not pull you off the home screen
   selectView(key: ViewKey, reveal = true): void {
     this.view = key;
-    if (key.startsWith('ch:')) {
-      const id = Number(key.slice(3));
-      if (this.isText(id) && !this.openTexts.includes(id)) this.openTexts.push(id);
-    }
+    const id = key.startsWith('ch:') ? Number(key.slice(3)) : null;
+    const text = id != null && this.isText(id) ? id : null;
+    // Without tabs nothing could close a text channel again, so only the one on screen counts as open
+    if (!ui.chatTabs) this.openTexts = text != null ? [text] : [];
+    else if (text != null && !this.openTexts.includes(text)) this.openTexts.push(text);
     if (key.startsWith('dm:')) {
       if (!this.logs[key]) this.logs[key] = [];
       chatHistory.record(this, key, '');

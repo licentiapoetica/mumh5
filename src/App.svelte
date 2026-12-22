@@ -36,6 +36,7 @@
   import { identities } from './lib/identities.svelte.ts';
   import { session, sessions } from './lib/session.svelte.ts';
   import { ui } from './lib/ui.svelte.ts';
+  import { menu } from './lib/menu.svelte.ts';
   import { desktop, mumpeerSupported, windowState, type WindowFrameState } from './lib/native.ts';
   import { store, type SavedServer } from './lib/settings.svelte.ts';
   import { applyThemeStyle } from './lib/custom-themes.ts';
@@ -79,15 +80,17 @@
   });
 
   let width = $state(window.innerWidth);
-  // wide: rail + sidebar + chat + panel; medium: panel as an overlay; narrow: everything but chat in drawers
+  // wide: the member list beside the chat; medium: the member list as a drawer; narrow: the channels in a drawer too (except stacked)
   const layout = $derived(width >= 1100 ? 'wide' : width >= 760 ? 'medium' : 'narrow');
 
-  // Arrangement (Appearance setting): side is the default, classic puts the channel list right
-  // of the chat, stacked above it. Narrow windows use drawers, except stacked, which works at any width.
-  const arrangement = $derived(store.settings.arrangement === 'stacked' ? 'stacked' : layout === 'narrow' ? 'side' : store.settings.arrangement ?? 'side');
+  // Arrangement (Appearance setting): stacked (the default) puts the channel list above the chat,
+  // side (Modern) left of it, classic right of it or left. Narrow windows turn classic into side,
+  // with drawers; stacked works at any width.
+  const arrangement = $derived(store.settings.arrangement === 'stacked' ? 'stacked' : layout === 'narrow' ? 'side' : store.settings.arrangement);
   const classicLeft = $derived(store.settings.classicSide === 'left');
-  // The member panel sits inline only in the side arrangement on wide windows, otherwise it overlays
-  const panelInline = $derived(layout === 'wide' && arrangement === 'side');
+  // The member list sits beside the chat on wide windows (Modern and Classic), otherwise it is a
+  // drawer; stacked has none, the channel list above the chat shows everyone
+  const panelInline = $derived(layout === 'wide' && arrangement !== 'stacked');
   let treeHeight = $state(Math.max(120, Number((() => { try { return localStorage.getItem('mumh5.treeHeight'); } catch { return null; } })()) || 280));
 
   let navOpen = $state(false);
@@ -104,10 +107,10 @@
   // Not connected to the server shown: the start screen with the saved servers takes the window
   const home = $derived(session.status === 'idle');
   const railHidden = $derived(store.settings.railHidden);
-  // The phone drawer holds the server list and the channels together, hidden or not
   // Private chats: tabs above the chat where the channel list is not always beside it, a list in it otherwise
   const chatTabs = $derived(arrangement === 'stacked' || layout === 'narrow');
   $effect(() => { ui.chatTabs = chatTabs; });
+  // The phone drawer holds the server list and the channels together, hidden or not
   const inDrawer = $derived(layout === 'narrow' && arrangement === 'side' && !home);
   // Home on request lies over the server view: unmounting it would lose drafts and stop stream audio
   const homeOver = $derived(sessions.homeShown && !home);
@@ -186,13 +189,29 @@
   });
   // On phones one drawer at a time
   $effect(() => { if (layout === 'narrow' && ui.panelOpen) navOpen = false; });
-  // Opening a chat from anywhere (a profile card, a menu) shows it
-  $effect(() => { void session.view; navOpen = false; });
+  // Opening a chat from anywhere (a profile card, a menu) shows it: drawers over it close
+  $effect(() => {
+    void session.view;
+    navOpen = false;
+    untrack(() => { if (!panelInline) ui.panelOpen = false; });
+  });
+
+  // Escape closes a drawer (the member list, the channels on phones), unless something on top of
+  // it takes the key. Popups listen on the window too, so what is open is noted before they act.
+  let escapeTaken = false;
+  function escapeCapture(e: KeyboardEvent) {
+    if (e.key !== 'Escape') return;
+    escapeTaken = !!(ui.profile || menu.open || ui.image || ui.quickAudio || ui.toolbarEdit || ui.pinnedChannel != null
+      || session.selectedUsers.length || document.querySelector('.backdrop:not(.windowed)'));
+  }
+  function escapeDrawer(e: KeyboardEvent) {
+    if (e.key !== 'Escape' || escapeTaken || e.defaultPrevented) return;
+    if (showPanel && !panelInline) ui.panelOpen = false;
+    else if (navOpen) navOpen = false;
+  }
 
   function togglePanel() {
-    if (!ui.panelOpen) ui.panelOpen = true;
-    else if (session.panel.kind !== 'members') session.closePanel();
-    else ui.panelOpen = false;
+    ui.panelOpen = !ui.panelOpen;
   }
 
   // Images in rendered text (messages, descriptions, the quick preview) and image embeds open
@@ -228,15 +247,19 @@
   $effect(() => applyLanguage());
 </script>
 
-<svelte:window onclickcapture={e => { imageClick(e); codeCopy(e); }} />
+<svelte:window onclickcapture={e => { imageClick(e); codeCopy(e); }} onkeydowncapture={escapeCapture} onkeydown={escapeDrawer} />
 
-{#snippet rail()}
-  <ServerRail canHide={!inDrawer} onadd={() => (editing = { server: null })} onbrowse={() => (ui.publicServers = true)}
+{#snippet rail(canHide = !inDrawer)}
+  <ServerRail {canHide} onadd={() => (editing = { server: null })} onbrowse={() => (ui.publicServers = true)}
     onsettings={() => (ui.settingsOpen = true)} />
 {/snippet}
 {#snippet chat()}
-  <Chat tabs={chatTabs} showMenu={layout === 'narrow' && arrangement === 'side'} showStage={!panelInline && arrangement === 'side'} videoOnly={arrangement === 'stacked'}
+  <Chat tabs={chatTabs} showMenu={layout === 'narrow' && arrangement === 'side'} showStage={!panelInline && arrangement !== 'stacked'} videoOnly={arrangement === 'stacked'}
     serverButton={railHidden && arrangement === 'classic' && !classicLeft} onmenu={() => (navOpen = true)} onpanel={togglePanel} />
+{/snippet}
+<!-- The member list right of the chat; in Classic with the channels on the right it sits between the two -->
+{#snippet docked()}
+  {#if showPanel && panelInline}<RightPanel onnavigate={() => {}} onclose={() => (ui.panelOpen = false)} />{/if}
 {/snippet}
 
 <div class="app-frame" data-window-frame={windowFrame.mode} data-window-state={windowState(windowFrame)}>
@@ -274,6 +297,7 @@
     {#if !railHidden}{@render rail()}{/if}
     {#if classicLeft}<Sidebar serverButton={railHidden} onnavigate={() => {}} />{/if}
     {@render chat()}
+    {@render docked()}
     {#if !classicLeft}<Sidebar handleEdge="left" onnavigate={() => {}} />{/if}
   {:else if arrangement === 'stacked'}
     {#if !railHidden}{@render rail()}{/if}
@@ -294,21 +318,20 @@
       {#if layout === 'narrow'}<button class="scrim" aria-label={t('common.close')} onclick={() => (navOpen = false)}></button>{/if}
     {/if}
     {@render chat()}
+    {@render docked()}
   {/if}
 
   {#if homeOver}
     <div class="home-over" class:after-rail={!railHidden && !inDrawer}>
+      <!-- On phones the server list is in the channel drawer, out of reach here; shown as on the start screen -->
+      {#if inDrawer && !railHidden}{@render rail(true)}{/if}
       <Home top={arrangement === 'stacked'} onadd={() => (editing = { server: null })} onedit={s => (editing = { server: s })} onbrowse={() => (ui.publicServers = true)} />
     </div>
   {/if}
 
-  {#if showPanel}
-    {#if panelInline}
-      <RightPanel onnavigate={() => {}} onclose={() => (ui.panelOpen = false)} />
-    {:else}
-      <button class="scrim" aria-label={t('common.close')} onclick={() => (ui.panelOpen = false)}></button>
-      <div class="panel-drawer"><RightPanel onnavigate={closeOverlays} onclose={() => (ui.panelOpen = false)} /></div>
-    {/if}
+  {#if showPanel && !panelInline}
+    <button class="scrim" aria-label={t('common.close')} onclick={() => (ui.panelOpen = false)}></button>
+    <div class="panel-drawer"><RightPanel onnavigate={closeOverlays} onclose={() => (ui.panelOpen = false)} /></div>
   {/if}
 </div>
 </div>

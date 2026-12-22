@@ -71,7 +71,7 @@ class Ui {
   profile = $state<{ session: number; anchor: { left: number; top: number; right: number; bottom: number }; el?: Element; row?: Element } | null>(null);
   // Pokes not yet dismissed, oldest first
   pokes = $state<Poke[]>([]);
-  // Set when a panel was opened on a layout where it is an overlay
+  // The member list is shown: beside the chat on wide windows (open by default), else as a drawer
   panelOpen = $state(false);
   // The channel whose description popup is pinned open (by its marker, Space or the menu)
   pinnedChannel = $state<number | null>(null);

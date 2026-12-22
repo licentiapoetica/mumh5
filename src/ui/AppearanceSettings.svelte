@@ -84,7 +84,7 @@
 <SectionHead title={t('appearance.layout')} part="appearance.layout" />
 <div class="themes" role="radiogroup" aria-label={t('appearance.layout')}>
   {#each ARRANGEMENTS as a (a.id)}
-    {@const on = (store.settings.arrangement ?? 'side') === a.id}
+    {@const on = store.settings.arrangement === a.id}
     <button role="radio" aria-checked={on} class:active={on} onclick={() => arrange(a.id)} aria-label={a.name}>
       <span class="mini lay {a.id}" class:flip={a.id === 'classic' && classicLeft} aria-hidden="true">
         <span class="m-rail"><span></span><span></span></span>

@@ -1006,6 +1006,29 @@ try {
   await page.getByRole('button', { name: 'Done', exact: true }).click();
   await page.locator('.app.classic').waitFor();
   assert.ok((await box('.sidebar')).x > (await box('.chat')).x, 'classic: channel list right of chat');
+  // Like Modern: on a wide window the member list sits beside the chat, here between it and the channels
+  await page.locator('aside.panel h2', { hasText: 'Members' }).waitFor();
+  assert.equal(await page.locator('.panel-drawer').count(), 0, 'classic: member list docked, not a drawer');
+  assert.ok((await box('aside.panel')).x > (await box('.chat')).x && (await box('aside.panel')).x < (await box('.sidebar')).x, 'classic: members between chat and channels');
+  // Narrower, like Modern again: voice tiles above the chat, the member list as a drawer that
+  // Escape closes, and that gets out of the way when a chat opens from it
+  await page.setViewportSize({ width: 900, height: 800 });
+  await page.locator('.app.medium.classic').waitFor();
+  await page.locator('.chat').getByRole('region', { name: 'Voice channel' }).waitFor();
+  assert.equal(await page.locator('aside.panel').count(), 0, 'classic medium: member list closed');
+  await page.locator('.chat header').getByRole('button', { name: 'Members', exact: true }).click();
+  await page.locator('.panel-drawer aside.panel').waitFor();
+  await page.keyboard.press('Escape');
+  await page.locator('.panel-drawer').waitFor({ state: 'detached' });
+  await page.locator('.chat header').getByRole('button', { name: 'Members', exact: true }).click();
+  await page.locator('.panel-drawer .members button', { hasText: 'bob' }).click();
+  await page.getByRole('dialog', { name: /bob/ }).getByRole('button', { name: 'Send message' }).click();
+  await page.locator('.panel-drawer').waitFor({ state: 'detached' });
+  await page.locator('.chat header h1', { hasText: 'bob' }).waitFor();
+  await page.locator('.channel.here .name').first().click();
+  await page.locator('.chat header h1', { hasText: 'bob' }).waitFor({ state: 'detached' });
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.locator('.app.wide.classic').waitFor();
   await page.getByTitle('Settings').click();
   await page.getByRole('tab', { name: 'Appearance' }).click();
   // Classic can have the channel list on either side
@@ -1089,6 +1112,20 @@ try {
   await page.getByRole('radio', { name: 'Modern' }).click();
   await page.getByRole('button', { name: 'Done', exact: true }).click();
   await page.locator('.app.side').waitFor();
+  // Phone width, start screen over the connected server: the server list lives in the closed
+  // channel drawer there, so the start screen shows it itself
+  await page.setViewportSize({ width: 420, height: 800 });
+  await page.locator('.app.narrow.side').waitFor();
+  await page.getByRole('button', { name: 'Open channels' }).click();
+  await page.locator('.nav.drawer').getByRole('button', { name: 'Go to home screen' }).click();
+  await page.locator('.home-over').waitFor();
+  const showServers = page.locator('.home-over').getByRole('button', { name: 'Show servers' });
+  if (await showServers.count()) await showServers.click();
+  await page.locator('.home-over .rail').waitFor();
+  await page.locator('.home-over .rail').getByRole('button', { name: 'Back to server' }).click();
+  await page.locator('.home-over').waitFor({ state: 'detached' });
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.locator('.app.wide.side').waitFor();
   console.log('ok: classic and stacked layouts');
 
   // Public server list, from a local list in the official XML format
@@ -2197,7 +2234,7 @@ try {
     await page.locator('.sidebar .user', { hasText: 'carol' }).locator('.orb .ball').waitFor();
     assert.equal(await page.locator('.chat .msg .orb').count(), 0, 'chat keeps pictures and letters');
     await page.getByRole('button', { name: 'Done', exact: true }).click();
-    // The panel may be closed or showing a channel; one click brings up the members either way
+    // The member list may be closed; one click brings it up
     const panelWasOpen = await page.locator('aside.panel').count() > 0;
     const membersPanel = page.locator('aside.panel', { has: page.locator('h2', { hasText: /^Members$/ }) });
     if (!(await membersPanel.count())) await page.getByTitle('Members').click();

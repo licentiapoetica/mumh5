@@ -353,8 +353,7 @@
 :root[data-theme="win95"] .panel { border-left: 0; box-shadow: inset 1px 0 #fff; }
 :root[data-theme="win95"] .sidebar .scroll,
 :root[data-theme="win95"] .chat .list,
-:root[data-theme="win95"] .members,
-:root[data-theme="win95"] .panel .body {
+:root[data-theme="win95"] .members {
   background: #fff;
   box-shadow: var(--sunken);
   margin: 2px;
