@@ -1040,12 +1040,15 @@ try {
   await page.getByRole('button', { name: 'Done', exact: true }).click();
   await page.locator('.app.classic').waitFor();
   assert.ok((await box('.sidebar')).x > (await box('.chat')).x, 'classic: channel list right of chat');
-  // Like Modern: on a wide window the member list sits beside the chat, here between it and the channels
-  await page.locator('aside.panel h2', { hasText: 'Members' }).waitFor();
-  assert.equal(await page.locator('.panel-drawer').count(), 0, 'classic: member list docked, not a drawer');
-  assert.ok((await box('aside.panel')).x > (await box('.chat')).x && (await box('aside.panel')).x < (await box('.sidebar')).x, 'classic: members between chat and channels');
-  // Narrower, like Modern again: voice tiles above the chat, the member list as a drawer that
-  // Escape closes, and that gets out of the way when a chat opens from it
+  // Classic keeps the member list a drawer even on a wide window; a click on the dimmed backdrop closes it
+  assert.equal(await page.locator('aside.panel').count(), 0, 'classic: member list starts closed');
+  assert.equal(await page.locator('.chat').getByRole('region', { name: 'Voice channel' }).count(), 0, 'classic wide: no voice tiles');
+  await page.locator('.chat header').getByRole('button', { name: 'Members', exact: true }).click();
+  await page.locator('.panel-drawer aside.panel').waitFor();
+  await page.mouse.click(200, 400);
+  await page.locator('.panel-drawer').waitFor({ state: 'detached' });
+  // Narrower, like Modern: voice tiles above the chat, the member list as a drawer that Escape
+  // closes, and that gets out of the way when a chat opens from it
   await page.setViewportSize({ width: 900, height: 800 });
   await page.locator('.app.medium.classic').waitFor();
   await page.locator('.chat').getByRole('region', { name: 'Voice channel' }).waitFor();

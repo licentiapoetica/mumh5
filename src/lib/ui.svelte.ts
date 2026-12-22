@@ -73,7 +73,7 @@ class Ui {
   pokes = $state<Poke[]>([]);
   // Width of the app (not the window: the docked theme creator takes part of it); size rules follow it
   appWidth = $state(window.innerWidth);
-  // The member list is shown: beside the chat on wide windows (open by default), else as a drawer
+  // The member list is shown: beside the chat in Modern on wide windows (open by default), else as a drawer
   panelOpen = $state(false);
   // The channel whose description popup is pinned open (by its marker, Space or the menu)
   pinnedChannel = $state<number | null>(null);

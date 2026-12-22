@@ -80,7 +80,7 @@
   });
 
   let width = $state(window.innerWidth);
-  // wide: the member list beside the chat; medium: the member list as a drawer; narrow: the channels in a drawer too (except stacked)
+  // wide: the member list beside the chat (Modern); medium: as a drawer; narrow: the channels in a drawer too (except stacked)
   const layout = $derived(width >= 1100 ? 'wide' : width >= 760 ? 'medium' : 'narrow');
 
   // Arrangement (Appearance setting): stacked (the default) puts the channel list above the chat,
@@ -88,9 +88,10 @@
   // with drawers; stacked works at any width.
   const arrangement = $derived(store.settings.arrangement === 'stacked' ? 'stacked' : layout === 'narrow' ? 'side' : store.settings.arrangement);
   const classicLeft = $derived(store.settings.classicSide === 'left');
-  // The member list sits beside the chat on wide windows (Modern and Classic), otherwise it is a
-  // drawer; stacked has none, the channel list above the chat shows everyone
-  const panelInline = $derived(layout === 'wide' && arrangement !== 'stacked');
+  // The member list sits beside the chat in Modern on wide windows; otherwise, and always in
+  // Classic, it is a drawer over a dimmed backdrop. Stacked has none: the channel list above the
+  // chat shows everyone
+  const panelInline = $derived(layout === 'wide' && arrangement === 'side');
   let treeHeight = $state(Math.max(120, Number((() => { try { return localStorage.getItem('mumh5.treeHeight'); } catch { return null; } })()) || 280));
 
   let navOpen = $state(false);
@@ -257,12 +258,8 @@
     onsettings={() => (ui.settingsOpen = true)} />
 {/snippet}
 {#snippet chat()}
-  <Chat tabs={chatTabs} showMenu={layout === 'narrow' && arrangement === 'side'} showStage={!panelInline && arrangement !== 'stacked'} videoOnly={arrangement === 'stacked'}
+  <Chat tabs={chatTabs} showMenu={layout === 'narrow' && arrangement === 'side'} showStage={layout !== 'wide' && arrangement !== 'stacked'} videoOnly={arrangement === 'stacked'}
     serverButton={railHidden && arrangement === 'classic' && !classicLeft} onmenu={() => (navOpen = true)} onpanel={togglePanel} />
-{/snippet}
-<!-- The member list right of the chat; in Classic with the channels on the right it sits between the two -->
-{#snippet docked()}
-  {#if showPanel && panelInline}<RightPanel onnavigate={() => {}} onclose={() => (ui.panelOpen = false)} />{/if}
 {/snippet}
 
 <div class="app-frame" data-window-frame={windowFrame.mode} data-window-state={windowState(windowFrame)}>
@@ -300,7 +297,6 @@
     {#if !railHidden}{@render rail()}{/if}
     {#if classicLeft}<Sidebar serverButton={railHidden} onnavigate={() => {}} />{/if}
     {@render chat()}
-    {@render docked()}
     {#if !classicLeft}<Sidebar handleEdge="left" onnavigate={() => {}} />{/if}
   {:else if arrangement === 'stacked'}
     {#if !railHidden}{@render rail()}{/if}
@@ -321,7 +317,7 @@
       {#if layout === 'narrow'}<button class="scrim" aria-label={t('common.close')} onclick={() => (navOpen = false)}></button>{/if}
     {/if}
     {@render chat()}
-    {@render docked()}
+    {#if showPanel && panelInline}<RightPanel onnavigate={() => {}} onclose={() => (ui.panelOpen = false)} />{/if}
   {/if}
 
   {#if homeOver}
