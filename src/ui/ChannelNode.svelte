@@ -7,7 +7,7 @@
   import { session } from '../lib/session.svelte.ts';
   import { menu } from '../lib/menu.svelte.ts';
   import { ui } from '../lib/ui.svelte.ts';
-  import { channelMenu, userMenu, openProfile, voiceMark, openChannelInfo } from '../lib/actions.ts';
+  import { channelMenu, userMenu, openProfile, voiceMark, openChannelInfo, closeChannelInfo } from '../lib/actions.ts';
   import { voice } from '../lib/audio/voice.svelte.ts';
   import { store } from '../lib/settings.svelte.ts';
   import { studio } from '../lib/theme-studio.svelte.ts';
@@ -219,13 +219,17 @@
 
   // A text channel opens its chat. A voice channel only has one while you are in it (Murmur sends
   // channel messages to the people inside), so a click on another one selects it, a second click on
-  // the selected one (or any click while the panel shows a channel) opens its info, and a double
+  // the selected one (or any click while the panel shows a channel) opens its info, another click on
+  // the one it shows closes it again, and a double
   // click joins; a click on your own channel returns to its chat.
   const channelClicks = $derived(isText ? { onclick: () => { session.selectView(`ch:${channel.id}`); onnavigate(); } } : clickOrDouble(
     () => {
+      const shown = session.panel.kind === 'channel' && session.panel.id === channel.id && ui.panelOpen;
       const again = session.selectedChannel === channel.id || (session.panel.kind === 'channel' && ui.panelOpen);
       session.selectedChannel = channel.id;
-      if (again) openChannelInfo(channel.id);
+      // A click on the channel the panel shows closes it again, so the pointer need not travel to the X
+      if (shown) closeChannelInfo();
+      else if (again) openChannelInfo(channel.id);
     },
     () => { session.joinChannel(channel.id); onnavigate(); }
   ));

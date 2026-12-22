@@ -1750,6 +1750,12 @@ try {
     assert.equal(await page.locator('.me .who span').textContent(), 'Root', 'still not joined');
     await page.locator('.channel .name', { hasText: 'Games' }).click();
     await page.locator('aside.panel h2', { hasText: 'Games' }).waitFor();
+    // Another click on the channel it shows closes it again, without going to the X
+    await page.locator('.channel .name', { hasText: 'Games' }).click();
+    await page.locator('aside.panel h2', { hasText: 'Games' }).waitFor({ state: 'detached' });
+    assert.equal(await page.locator('aside.panel').count() > 0, infoPanelWasOpen, 'closed the way the X does');
+    await page.locator('.channel .name', { hasText: 'Games' }).click();
+    await page.locator('aside.panel h2', { hasText: 'Games' }).waitFor();
     await page.locator('aside.panel').getByRole('button', { name: 'Close' }).first().click();
     await page.locator('aside.panel h2', { hasText: 'Games' }).waitFor({ state: 'detached' });
     // One close is enough: the panel goes back to how it was (closed, or the members list)
