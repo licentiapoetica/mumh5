@@ -6,7 +6,7 @@
   import ChannelNode from './ChannelNode.svelte';
   import { session, sessions } from '../lib/session.svelte.ts';
   import { ui } from '../lib/ui.svelte.ts';
-  import { showServerCert, openChannelInfo, closeChannelInfo } from '../lib/actions.ts';
+  import { showServerCert } from '../lib/actions.ts';
   import { menu } from '../lib/menu.svelte.ts';
   import { PERM } from '../core/client.ts';
   import { linkLabel } from '../lib/link-label.ts';
@@ -50,7 +50,7 @@
 
   // Right-click on free space in the channel list (rows open their own menus and stop the event)
   // Keys on a focused channel name: arrows move and expand, Enter joins or opens, Space shows the
-  // info, Escape closes it. Without this Enter would only select, as a click does.
+  // info card (the card itself closes on Escape). Without this Enter would only select, as a click does.
   function channelKeys(e: KeyboardEvent) {
     if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
     const target = e.target as HTMLElement;
@@ -60,14 +60,12 @@
     const rows = [...(e.currentTarget as HTMLElement).querySelectorAll<HTMLElement>('.row.channel[data-channel]')];
     const at = rows.indexOf(row);
     const caret = row.querySelector<HTMLElement>('button.caret');
-    const shown = session.panel.kind === 'channel' && ui.panelOpen;
     const go = (to?: HTMLElement) => {
       const name = to?.querySelector<HTMLElement>('.name');
       if (!name) return;
       name.focus();
       const next = Number(to!.dataset.channel);
       if (!session.isText(next)) session.selectedChannel = next;
-      if (shown) session.showChannel(next);
     };
     if (e.key === 'ArrowDown') go(rows[at + 1]);
     else if (e.key === 'ArrowUp') go(rows[at - 1]);
@@ -78,9 +76,8 @@
       onnavigate();
     } else if (e.key === ' ') {
       if (!session.isText(id)) session.selectedChannel = id;
-      if (shown && session.panel.kind === 'channel' && session.panel.id === id) closeChannelInfo(); else openChannelInfo(id);
-    } else if (e.key === 'Escape' && shown) closeChannelInfo();
-    else return;
+      ui.channelCard = { id };
+    } else return;
     e.preventDefault();
     e.stopPropagation();
   }

@@ -73,8 +73,8 @@ class Ui {
   pokes = $state<Poke[]>([]);
   // Set when a panel was opened on a layout where it is an overlay
   panelOpen = $state(false);
-  // The channel info was what opened the panel, so closing it closes the panel too (else the members list shows)
-  channelInfoOpenedPanel = $state(false);
+  // Asks a channel's row to open its info card: at a point (a menu) or at the row, which closes it if it is open (a key)
+  channelCard = $state<{ id: number; at?: { x: number; y: number } } | null>(null);
 }
 
 export const ui = new Ui();

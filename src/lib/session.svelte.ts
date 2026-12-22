@@ -80,10 +80,9 @@ export interface CertPrompt {
   previous: string;
 }
 
-// Right-hand panel: member list, a channel's description, or a user profile
+// Right-hand panel: member list or a user profile
 export type Panel =
   | { kind: 'members' }
-  | { kind: 'channel'; id: number }
   | { kind: 'user'; session: number };
 
 let nextId = 1;
@@ -734,7 +733,6 @@ export class Session {
         failUserMove(this.userMove, t('move.removed'));
         this.updateUserMove();
       }
-      if (this.panel.kind === 'channel' && this.panel.id === id) this.panel = { kind: 'members' };
       chatHistory.forget(this, `ch:${id}`);
       textChannels.channelRemoved(this, id);
       // The chat on screen is gone: back to the channel we are in
@@ -995,11 +993,6 @@ export class Session {
   }
 
   // ─── Panels, descriptions, comments ─────────────────────────────────────────
-
-  showChannel(id: number): void {
-    this.panel = { kind: 'channel', id };
-    this.loadDescription(id);
-  }
 
   showUser(session: number): void {
     this.panel = { kind: 'user', session };

@@ -7,7 +7,7 @@
   import { session } from '../lib/session.svelte.ts';
   import { menu } from '../lib/menu.svelte.ts';
   import { ui } from '../lib/ui.svelte.ts';
-  import { channelMenu, userMenu, openProfile, voiceMark, openChannelInfo, closeChannelInfo } from '../lib/actions.ts';
+  import { channelMenu, userMenu, openProfile, voiceMark } from '../lib/actions.ts';
   import { voice } from '../lib/audio/voice.svelte.ts';
   import { store } from '../lib/settings.svelte.ts';
   import { studio } from '../lib/theme-studio.svelte.ts';
@@ -17,7 +17,7 @@
   import { renderIncoming } from '../lib/html.ts';
   import { share } from '../lib/share.svelte.ts';
   import { sessions } from '../lib/session.svelte.ts';
-  import type { Channel } from '../core/client.ts';
+  import { PERM, type Channel } from '../core/client.ts';
   import { stripMark } from '../core/text-signal.ts';
   import { stripProfileMarks } from '../core/banner.ts';
   import { planMove } from '../core/channel-order.ts';
@@ -33,7 +33,7 @@
   const isText = $derived(session.isText(channel.id));
   // Without a tab strip the tree is the only place that shows which text channel is open
   const viewing = $derived(isText && !ui.chatTabs && session.view === `ch:${channel.id}`);
-  const selected = $derived((!isText && session.selectedChannel === channel.id) || (session.panel.kind === 'channel' && session.panel.id === channel.id && ui.panelOpen));
+  const selected = $derived(!isText && session.selectedChannel === channel.id);
   const unread = $derived(session.unread[`ch:${channel.id}`] ?? 0);
   const total = $derived(session.subtreeUserCount(channel.id));
 
@@ -42,6 +42,8 @@
   const descriptionHtml = $derived(channel.description ? renderIncoming(stripMark(channel.description), store.trustedHosts).html : '');
   let preview = $state<{ x: number; y: number } | null>(null);
   let hoverTimer: ReturnType<typeof setTimeout> | undefined;
+  // Opened on purpose (the marker, a key or the menu): stays until a click elsewhere or Escape
+  let pinned = $state(false);
   // Where the pointer is while it rests on the row; the preview opens there
   let pointer = { x: 0, y: 0 };
   function trackPointer(e: MouseEvent) {
@@ -56,6 +58,7 @@
       if (drag.item || !rowEl?.matches(':hover')) return;
       // Long descriptions are only announced by hash; the text is fetched now
       session.loadDescription(channel.id);
+      pinned = false;
       // Just below and right of the pointer, kept inside the window
       preview = { x: Math.max(8, Math.min(pointer.x + 12, window.innerWidth - 348)), y: Math.max(8, Math.min(pointer.y + 12, window.innerHeight - 340)) };
     }, 1000);
@@ -63,6 +66,7 @@
   // Short grace period, so the pointer can move from the row into the preview
   function leaveRow() {
     clearTimeout(hoverTimer);
+    if (pinned) return;
     // An image opened from the preview covers it; the preview stays underneath
     hoverTimer = setTimeout(() => { if (!ui.image) preview = null; }, 250);
   }
@@ -70,7 +74,7 @@
   // so an open preview also watches where the pointer is
   let rowEl = $state<HTMLElement>();
   $effect(() => {
-    if (!preview) return;
+    if (!preview || pinned) return;
     let away: ReturnType<typeof setTimeout> | undefined;
     const inside = () => !!rowEl?.matches(':hover') || !!popEl?.matches(':hover') || !!ui.image;
     const check = () => {
@@ -85,12 +89,44 @@
   let hadImage = false;
   $effect(() => {
     const open = !!ui.image;
-    if (hadImage && !open && preview && !popEl?.matches(':hover')) {
+    if (hadImage && !open && preview && !pinned && !popEl?.matches(':hover')) {
       clearTimeout(hoverTimer);
       hoverTimer = setTimeout(() => { if (!popEl?.matches(':hover')) preview = null; }, 1500);
     }
     hadImage = open;
   });
+  // The card at once, near a point (the marker, the menu) or the row (a key); kept until dismissed
+  function openCardAt(x: number, y: number) {
+    clearTimeout(hoverTimer);
+    session.loadDescription(channel.id);
+    preview = { x: Math.max(8, Math.min(x + 12, window.innerWidth - 348)), y: Math.max(8, Math.min(y + 12, window.innerHeight - 340)) };
+    pinned = true;
+  }
+  function closeCard() { clearTimeout(hoverTimer); preview = null; pinned = false; }
+  $effect(() => {
+    const req = ui.channelCard;
+    if (!req || req.id !== channel.id) return;
+    ui.channelCard = null;
+    const r = rowEl?.getBoundingClientRect();
+    if (req.at) openCardAt(req.at.x, req.at.y);
+    else if (pinned) closeCard();
+    else if (r) openCardAt(r.left + 48, r.bottom - 8);
+  });
+  $effect(() => {
+    if (!preview || !pinned) return;
+    const down = (e: MouseEvent) => {
+      const target = e.target as Node;
+      // The marker toggles it itself
+      if (!popEl?.contains(target) && !rowEl?.querySelector('.desc')?.contains(target) && !ui.image) closeCard();
+    };
+    const key = (e: KeyboardEvent) => { if ((e.key === 'Escape' || e.key === 'ArrowUp' || e.key === 'ArrowDown') && !ui.image) closeCard(); };
+    // The click that opened it is over by now, so it does not close it again
+    window.addEventListener('mousedown', down, true);
+    window.addEventListener('keydown', key);
+    return () => { window.removeEventListener('mousedown', down, true); window.removeEventListener('keydown', key); };
+  });
+  const noText = $derived(session.can(channel.id, PERM.TextMessage) === false);
+
   // Under the body: inside the channel list, the chat next to it would paint over the preview
   function portal(node: HTMLElement) {
     document.body.appendChild(node);
@@ -201,16 +237,13 @@
   const channelClicks = $derived(isText ? { onclick: () => { session.selectView(`ch:${channel.id}`); onnavigate(); } } : clickOrDouble(
     () => {
       session.selectedChannel = channel.id;
-      // While the panel shows a channel it follows the selection, like a details pane
-      if (session.panel.kind === 'channel' && ui.panelOpen) session.showChannel(channel.id);
     },
     () => { session.joinChannel(channel.id); onnavigate(); }
   ));
-  // The marker: the one visible way to the info, again to close it
-  function toggleInfo() {
+  // The marker: the one visible way to the info card, again to close it
+  function toggleInfo(e: MouseEvent) {
     if (!isText) session.selectedChannel = channel.id;
-    if (session.panel.kind === 'channel' && session.panel.id === channel.id && ui.panelOpen) closeChannelInfo();
-    else openChannelInfo(channel.id);
+    if (pinned) closeCard(); else openCardAt(e.clientX, e.clientY);
   }
 </script>
 
@@ -258,6 +291,17 @@
       {#if descriptionHtml}<div class="html">{@html descriptionHtml}</div>
       {:else if channel.descriptionHash && !channel.description}<p>{t('channel.loadingDescription')}</p>
       {:else}<p>{t('panel.noChannelDescription')}</p>{/if}
+      <p class="count-line">{t('panel.count', { here: users.length, all: total })}{channel.maxUsers ? `, ${t('panel.limit', { n: channel.maxUsers })}` : ''}{channel.temporary ? `, ${t('panel.temporary')}` : ''}</p>
+      <div class="acts">
+        {#if isText}
+          <button class="btn primary" onclick={() => { closeCard(); session.selectView(`ch:${channel.id}`); onnavigate(); }}>{t('panel.openChat')}</button>
+        {:else if here}
+          <span class="here-mark">{t('panel.here')}</span>
+        {:else}
+          <button class="btn primary" onclick={() => { closeCard(); session.joinChannel(channel.id); onnavigate(); }}>{channel.canEnter ? t('panel.join') : t('panel.enterPassword')}</button>
+          <button class="btn" disabled={noText} onclick={() => { closeCard(); ui.channelMessage = { id: channel.id, server: session.server?.id ?? '' }; }}>{t('menu.sendToChannel')}</button>
+        {/if}
+      </div>
     </div>
   {/if}
 
@@ -381,6 +425,13 @@
     background: var(--bg-1); border: 1px solid var(--line-strong); color: var(--text); font-size: 14px; }
   .desc-pop strong { display: block; margin-bottom: 6px; }
   .desc-pop p { margin: 0; color: var(--text-dim); }
+  .desc-pop .count-line { margin-top: 8px; font-size: 13px; }
+  .desc-pop .acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; align-items: center; }
+  .desc-pop .here-mark { color: var(--speaking); font-weight: 600; font-size: 14px; }
+  /* On phones the card is a sheet at the bottom */
+  @media (max-width: 759px) {
+    .desc-pop { left: 0 !important; right: 0; top: auto !important; bottom: 0; width: auto; max-width: none; border-width: 1px 0 0; }
+  }
   .desc-pop .html { overflow-wrap: anywhere; user-select: text; }
   .desc-pop .html :global(img) { max-width: 100%; }
   .count { flex: none; font-size: 11px; font-weight: 600; color: var(--text-dim); background: var(--bg-3); padding: 0 6px; line-height: 18px; }
