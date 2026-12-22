@@ -130,6 +130,7 @@ try {
     await page.getByRole('radio', { name: layout, exact: true }).click();
     await homeArt.waitFor();
   }
+  await page.getByRole('button', { name: /^Show all \d+ color schemes$/ }).click();
   for (const theme of ['Light', 'Windows 95', 'Dark']) {
     await page.getByRole('radio', { name: theme, exact: true }).click();
     await homeArt.waitFor();

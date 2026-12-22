@@ -673,6 +673,8 @@ export const de: Partial<Record<Key, string>> = {
   'appearance.frameTransparent': 'Durchsichtig',
   'appearance.narrowHelp': 'Schmale Fenster verwenden das Telefon-Layout, außer „Gestapelt“, das bleibt, wie es ist.',
   'appearance.scheme': 'Farbschema',
+  'appearance.showSchemes': 'Alle {n} Farbschemata anzeigen',
+  'appearance.hideSchemes': 'Farbschemata ausblenden',
   'appearance.findScheme': 'Farbschema suchen',
   'common.show': 'Anzeigen',
   'appearance.all': 'Alle {n}',

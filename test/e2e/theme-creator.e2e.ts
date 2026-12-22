@@ -50,6 +50,7 @@ try {
   const appearance = async () => {
     await button(page, 'Configure').click();
     await settings.getByRole('tab', { name: 'Appearance' }).click();
+    await settings.getByRole('button', { name: /^Show all \d+ color schemes$/ }).click();
   };
 
   await appearance();

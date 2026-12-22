@@ -95,6 +95,7 @@ class SettingsWindowStore {
     if (this.view) unmount(this.view);
     this.view = null;
     this.isOpen = false;
+    ui.schemesOpen = false;
     if (!w.closed) w.close();
   }
 }

@@ -671,6 +671,8 @@ export const en = {
   'appearance.frameTransparent': 'See-through',
   'appearance.narrowHelp': 'Narrow windows use the phone layout, except Stacked, which stays as it is.',
   'appearance.scheme': 'Color scheme',
+  'appearance.showSchemes': 'Show all {n} color schemes',
+  'appearance.hideSchemes': 'Hide color schemes',
   'appearance.findScheme': 'Find a color scheme',
   'common.show': 'Show',
   'appearance.all': 'All {n}',

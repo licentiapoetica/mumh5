@@ -341,7 +341,7 @@
 {#if ui.addServer}<ConnectDialog server={null} prefill={ui.addServer} onclose={() => (ui.addServer = null)} />{/if}
 {#if ui.publicServers}<PublicServers onclose={() => (ui.publicServers = false)} />{/if}
 {#if ui.serverInfo && session.status === 'connected'}<ServerInfoDialog onclose={() => (ui.serverInfo = false)} />{/if}
-{#if ui.settingsOpen && !settingsWindow.isOpen}<SettingsDialog tab={ui.settingsTab} onpopout={t => settingsWindow.open(t)} onclose={() => { ui.settingsOpen = false; ui.settingsTab = 'voice'; }} />{/if}
+{#if ui.settingsOpen && !settingsWindow.isOpen}<SettingsDialog tab={ui.settingsTab} onpopout={t => settingsWindow.open(t)} onclose={() => { ui.settingsOpen = false; ui.settingsTab = 'voice'; ui.schemesOpen = false; }} />{/if}
 {#if ui.profileEdit && session.status === 'connected'}
   <!-- A draft belongs to one server; before the prompt dialog, which opens on top of it -->
   {#key sessions.active}<ProfileDialog />{/key}

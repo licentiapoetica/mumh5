@@ -169,6 +169,7 @@ try {
   // A heading resets the settings below it, the button at the end the whole tab, both after asking
   const theme = () => page.evaluate(() => document.documentElement.dataset.theme ?? 'dark');
   const confirmReset = () => page.getByRole('button', { name: 'Reset', exact: true }).click();
+  await page.getByRole('button', { name: /^Show all \d+ color schemes$/ }).click();
   await page.getByRole('radio', { name: 'Light', exact: true }).click();
   await backgroundDesign.getByRole('button', { name: 'Dots', exact: true }).click();
   await page.locator('.home > .background-art[data-design="dots"]').waitFor();
@@ -908,6 +909,12 @@ try {
   // Color schemes apply right away and are remembered
   await page.getByTitle('Settings').click();
   await page.getByRole('tab', { name: 'Appearance' }).click();
+  // The long list is closed at first and shows only the scheme in use
+  const schemeList = page.getByRole('radiogroup', { name: 'Color scheme' });
+  assert.equal(await schemeList.getByRole('radio').count(), 1);
+  assert.equal(await schemeList.getByRole('radio', { name: 'Dark', exact: true }).getAttribute('aria-checked'), 'true');
+  assert.equal(await page.getByLabel('Find a color scheme').count(), 0);
+  await page.getByRole('button', { name: /^Show all \d+ color schemes$/ }).click();
   await page.getByRole('radio', { name: 'Windows 95' }).click();
   assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'win95');
   assert.equal(await page.locator('.rail').evaluate(el => getComputedStyle(el).backgroundColor), 'rgb(0, 128, 128)');
@@ -930,10 +937,12 @@ try {
   assert.equal(await page.getByRole('radiogroup', { name: 'Color scheme' }).getByRole('radio').count(), 1);
   await page.getByRole('radio', { name: 'Synthwave' }).click();
   assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('color-scheme').trim()), 'dark');
-  if (shots) { await page.getByRole('button', { name: 'Done', exact: true }).click(); await page.screenshot({ path: path.join(shots, 'theme-synthwave.png') }); await page.getByTitle('Settings').click(); await page.getByRole('tab', { name: 'Appearance' }).click(); }
+  if (shots) { await page.getByRole('button', { name: 'Done', exact: true }).click(); await page.screenshot({ path: path.join(shots, 'theme-synthwave.png') }); await page.getByTitle('Settings').click(); await page.getByRole('tab', { name: 'Appearance' }).click(); await page.getByRole('button', { name: /^Show all \d+ color schemes$/ }).click(); }
   await page.getByLabel('Find a color scheme').fill('');
   await page.getByRole('radio', { name: 'Dark', exact: true }).click();
   assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), undefined);
+  await page.getByRole('button', { name: 'Hide color schemes', exact: true }).click();
+  assert.equal(await schemeList.getByRole('radio').count(), 1);
   // Settings keep one size, and each section opens at its top
   const settingsDialog = page.getByRole('dialog', { name: 'Settings' });
   const settingsBox = await settingsDialog.boundingBox();
@@ -1230,6 +1239,7 @@ try {
   const darkIcon = await trayIcon();
   await page.getByTitle('Settings').click();
   await page.getByRole('tab', { name: 'Appearance' }).click();
+  await page.getByRole('button', { name: /^Show all \d+ color schemes$/ }).click();
   await page.getByRole('radio', { name: 'Forest' }).click();
   await within((async () => { while ((await trayIcon()) === darkIcon) await new Promise(r => setTimeout(r, 100)); })(), 'tray icon follows the accent');
   await page.getByRole('radio', { name: 'Dark', exact: true }).click();

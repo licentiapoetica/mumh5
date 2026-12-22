@@ -48,6 +48,8 @@ class Ui {
   quickAudio = $state<{ kind: 'input' | 'output'; anchor: HTMLElement; x: number; top: number; bottom: number; tools?: ToolbarEdit } | null>(null);
   // The toolbar's editor, from right-clicking it
   toolbarEdit = $state<ToolbarEdit | null>(null);
+  // The full list of color schemes in Appearance; kept while the dialog steps aside for the theme creator
+  schemesOpen = $state(false);
   settingsTab = $state<'voice' | 'video' | 'sharing' | 'sounds' | 'appearance' | 'accessibility' | 'files' | 'identities' | 'shortcuts' | 'about'>('voice');
   shortcutHelp = $state(false);
   publicServers = $state(false);
