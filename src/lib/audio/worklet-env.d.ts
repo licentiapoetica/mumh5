@@ -5,3 +5,4 @@ declare abstract class AudioWorkletProcessor {
 }
 declare function registerProcessor(name: string, ctor: new (options: AudioWorkletNodeOptions) => AudioWorkletProcessor): void;
 declare const sampleRate: number;
+declare const currentTime: number;

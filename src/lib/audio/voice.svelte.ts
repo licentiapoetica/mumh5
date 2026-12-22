@@ -5,7 +5,7 @@ import captureUrl from './capture.worklet.ts?worker&url';
 import playbackUrl from './playback.worklet.ts?worker&url';
 import denoiseUrl from './denoise.worklet.ts?worker&url';
 import { loadDeepFilter } from './denoise-load.ts';
-import { MicSilence } from './mic-silence.ts';
+import { MicSilence, describeSamples } from './mic-silence.ts';
 import { encodeVoice, decodeVoice } from '../../core/voice-packet.ts';
 import type { MumbleClient } from '../../core/client.ts';
 import { atDefaults, changedFrom, load, save } from '../storage.ts';
@@ -311,7 +311,6 @@ class VoiceEngine {
     // A request still out belongs to this graph; the next start asks anew
     this.inputRequest++;
     this.openingSince = 0;
-    this.silence = new MicSilence();
     for (const d of this.decoders.values()) { try { d.decoder.close(); } catch { /* closed */ } }
     this.decoders.clear();
     try { this.encoder?.close(); } catch { /* closed */ }
@@ -464,7 +463,44 @@ class VoiceEngine {
     else if (now - this.lastSoundAt > 2000) mic = `microphone gives only silence for ${Math.round((now - this.lastSoundAt) / 1000)} s`;
     else mic = 'microphone gives audio';
     if (track && (track.readyState !== 'live' || track.muted || !track.enabled)) mic += ` (track ${track.readyState}${track.muted ? ', muted' : ''}${track.enabled ? '' : ', disabled'})`;
-    return `voice: ${mic}, audio ${this.ctx?.state ?? 'closed'}, ${this.stats.sent} packets sent`;
+    return `voice: ${mic}, audio ${this.ctx?.state ?? 'closed'}, ${this.noiseState()}, ${this.stats.sent} packets sent`;
+  }
+
+  private noiseState(): string {
+    return `noise model ${this.denoise}${this.denoiser && this.denoisePaused ? ' (paused)' : ''}`;
+  }
+
+  // Where the audio is lost, for the log: what reaches the capture (zeros or not a number), the
+  // microphone before gain and noise model in this audio context, and in a new one
+  private async probe(): Promise<string> {
+    const parts = [`capture gets ${Number.isNaN(this.lastRms) ? 'not a number' : 'zeros'}`];
+    const ctx = this.ctx, source = this.source, stream = this.stream;
+    if (!ctx || !source || !stream) return parts.join(', ');
+    const read = (a: AnalyserNode) => {
+      const samples = new Float32Array(a.fftSize);
+      a.getFloatTimeDomainData(samples);
+      return describeSamples(samples);
+    };
+    const here = new AnalyserNode(ctx, { fftSize: 2048 });
+    source.connect(here);
+    let fresh: AudioContext | null = null;
+    let there: AnalyserNode | null = null;
+    try {
+      fresh = new AudioContext();
+      there = new AnalyserNode(fresh, { fftSize: 2048 });
+      fresh.createMediaStreamSource(stream).connect(there);
+      void fresh.resume().catch(() => {});
+    } catch (e) {
+      parts.push(`no new audio context (${(e as Error).name})`);
+    }
+    await new Promise(r => setTimeout(r, 300));
+    parts.push(`microphone in this audio context ${read(here)}`);
+    try { source.disconnect(here); } catch { /* replaced meanwhile */ }
+    // A context the browser holds suspended reads zeros, which would say nothing
+    if (fresh && there) parts.push(`in a new one ${fresh.state === 'running' ? read(there) : fresh.state}`);
+    void fresh?.close().catch(() => {});
+    parts.push(this.noiseState());
+    return parts.join(', ');
   }
 
   // ─── Noise suppression ──────────────────────────────────────────────────────
@@ -514,8 +550,9 @@ class VoiceEngine {
     }
   }
 
-  private onDenoiser(node: AudioWorkletNode, run: number, msg: { ready?: boolean; failed?: string; overloaded?: boolean }): void {
+  private onDenoiser(node: AudioWorkletNode, run: number, msg: { ready?: boolean; failed?: string; overloaded?: boolean; restarted?: boolean }): void {
     if (run !== this.denoiseRun || !this.inputGainNode) return this.closeDenoiser(node);
+    if (msg.restarted) return connLog.add('noise model gave samples that are not a number, restarted it');
     if (msg.ready) {
       if (this.capture) node.connect(this.capture);
       this.denoiser = node;
@@ -654,6 +691,8 @@ class VoiceEngine {
     this.unsubscribe.forEach(off => off());
     this.client = client;
     this.autoOpens = this.rebuilds = 0;
+    // Kept through an engine restart (the silence steps go on), new for each connection
+    this.silence = new MicSilence();
     this.wasSilent = this.silent();
     this.stats = { sent: 0, received: 0, decoded: 0, lost: 0 };
     this.unsubscribe = [
@@ -735,6 +774,7 @@ class VoiceEngine {
   private talkingSince = 0;
   private lastHeal = 0;
   private rebuilds = 0;          // audio engine restarts since the microphone last opened
+  private lastRms = 0;           // of the last capture frame; NaN when it held samples that are not a number
   private inputRequest = 0;      // counts microphone requests; an answer to an older one is dropped
   private lastSoundAt = 0;       // the last capture frame that was not exact silence
   private silence = new MicSilence();
@@ -785,13 +825,23 @@ class VoiceEngine {
     }
   }
 
-  private onSilence(report: ReturnType<MicSilence['frame']>): void {
-    if (report === 'reopen') {
-      connLog.add('microphone gives only silence, opening it again');
-      this.lastHeal = 0;
-      this.reopenInput();
+  private async onSilence(report: ReturnType<MicSilence['frame']>): Promise<void> {
+    if (report === 'reopen' || report === 'rebuild') {
+      const client = this.client, ctx = this.ctx;
+      const found = await this.probe();
+      // Gone or replaced while probing
+      if (this.client !== client || this.ctx !== ctx) return;
+      if (report === 'reopen') {
+        connLog.add(`microphone gives only silence (${found}), opening it again`);
+        this.lastHeal = 0;
+        this.reopenInput();
+      } else {
+        // What a reload renews: the audio context, the noise model and the microphone
+        connLog.add(`microphone still gives only silence (${found}), restarting the audio engine`);
+        void this.rebuild();
+      }
     } else if (report === 'stuck') {
-      connLog.add('microphone still gives only silence after opening it again');
+      connLog.add(`microphone still gives only silence after restarting the audio engine (${this.noiseState()})`);
       this.error = t('voice.micSilent');
     } else if (report === 'back') {
       connLog.add('microphone gives audio again');
@@ -834,9 +884,13 @@ class VoiceEngine {
     this.levelRaw = Math.max(-100, db);
     const now = performance.now();
     const s = this.settings;
+    this.lastRms = rms;
     if (rms > 0) this.lastSoundAt = now;
     // A gain of zero makes the silence itself
-    if (this.micOpen && s.inputGain > 0) this.onSilence(this.silence.frame(rms, now));
+    if (this.micOpen && s.inputGain > 0) {
+      const report = this.silence.frame(rms, now);
+      if (report) void this.onSilence(report);
+    }
 
     if (this.testing) this.playback?.port.postMessage({ session: -1, pcm: frame.slice() });
 

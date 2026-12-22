@@ -12,7 +12,8 @@ class StubProcessor {
 let Denoise: new (o: unknown) => Processor;
 Object.assign(globalThis, {
   AudioWorkletProcessor: StubProcessor,
-  registerProcessor: (_: string, ctor: typeof Denoise) => { Denoise = ctor; }
+  registerProcessor: (_: string, ctor: typeof Denoise) => { Denoise = ctor; },
+  currentTime: 0
 });
 await import('../src/lib/audio/denoise.worklet.ts');
 
@@ -73,4 +74,45 @@ test('a module it cannot start reports the failure and passes audio through', ()
   const i = new Float32Array(128).fill(0.25), o = new Float32Array(128);
   p.process([[i]], [[o]]);
   assert.deepEqual(o, i);
+});
+
+// Steady noise in blocks of 128, with a sample that is not a number where `bad` says
+function feed(p: Processor, blocks: number, bad: (q: number) => boolean = () => false): number[] {
+  const out: number[] = [];
+  let seed = 777;
+  for (let q = 0; q < blocks; q++) {
+    const i = Float32Array.from({ length: 128 }, () => {
+      seed = (Math.imul(seed, 1103515245) + 12345) & 0x7fffffff;
+      return (seed / 0x3fffffff - 1) * 0.1;
+    });
+    if (bad(q)) i[5] = NaN;
+    const o = new Float32Array(128);
+    p.process([[i]], [[o]]);
+    out.push(...o);
+  }
+  return out;
+}
+
+test('a sample that is not a number does not spoil the model', () => {
+  const p = withoutWindowApis(() => new Denoise({ processorOptions: { module, model } }));
+  const out = feed(p, 600, q => q % 50 === 10);
+  assert.ok(out.every(Number.isFinite), 'every output sample is a number');
+  assert.ok(rms(out.slice(-4800)) > 0, 'and it still gives audio');
+});
+
+test('a model whose output became NaN is made anew, and gives up if it happens again at once', () => {
+  const p = withoutWindowApis(() => new Denoise({ processorOptions: { module, model } }));
+  const state = p as unknown as { df: { process(f: Float32Array): Float32Array } };
+  const spoil = () => { state.df.process = f => new Float32Array(f.length).fill(NaN); };
+  feed(p, 100);
+  spoil();
+  const out = withoutWindowApis(() => feed(p, 400));
+  assert.deepEqual(p.port.posted.at(-1), { restarted: true });
+  assert.ok(out.every(Number.isFinite), 'nothing that is not a number gets out');
+  assert.ok(rms(out.slice(-4800)) > 0, 'the new model gives audio');
+  // Again within 10 s of the audio clock: it gives up, and the engine falls back to the browser's filter
+  spoil();
+  const after = feed(p, 50);
+  assert.deepEqual(p.port.posted.at(-1), { failed: 'output not a number' });
+  assert.ok(after.every(Number.isFinite));
 });
