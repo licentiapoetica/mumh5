@@ -112,12 +112,6 @@
     window.addEventListener('keydown', key);
     return () => { window.removeEventListener('mousedown', down, true); window.removeEventListener('keydown', key); };
   });
-  $effect(() => {
-    const req = ui.channelPreview;
-    if (!req || req.id !== channel.id) return;
-    ui.channelPreview = null;
-    showDescriptionAt(req.x, req.y);
-  });
 
   // Under the body: inside the channel list, the chat next to it would paint over the preview
   function portal(node: HTMLElement) {

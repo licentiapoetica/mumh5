@@ -1791,20 +1791,19 @@ try {
     assert.equal(await page.locator('.desc-pop').count(), 1, 'pinned preview stays');
     await page.keyboard.press('Escape');
     await page.locator('.desc-pop').waitFor({ state: 'detached' });
-    // The same from the menu
+    // The menu shows the same in the side panel, which also names the people and has Join
     await page.locator('.channel .name', { hasText: 'Lobby' }).click({ button: 'right' });
+    assert.equal(await page.getByRole('menuitem', { name: 'Channel info' }).count(), 0, 'one entry for the info');
     await page.getByRole('menuitem', { name: 'Show description' }).click();
-    await page.locator('.desc-pop .html', { hasText: 'Welcome to the lobby' }).waitFor();
-    await page.keyboard.press('Escape');
-    await page.locator('.desc-pop').waitFor({ state: 'detached' });
+    await page.locator('aside.panel .html', { hasText: 'Welcome to the lobby' }).waitFor();
+    await page.locator('aside.panel').getByRole('button', { name: 'Join channel' }).waitFor();
     // A channel without a description says so instead of loading for ever
     await page.locator('.channel .name', { hasText: 'Games' }).click({ button: 'right' });
     await page.getByRole('menuitem', { name: 'Show description' }).click();
-    await page.locator('.desc-pop', { hasText: 'This channel has no description.' }).waitFor();
-    assert.equal(await page.locator('.desc-pop', { hasText: 'Loading' }).count(), 0, 'not loading');
-    await page.keyboard.press('Escape');
-    await page.locator('.desc-pop').waitFor({ state: 'detached' });
-    console.log('ok: description previews on hover, marker and menu pin it');
+    await page.locator('aside.panel', { hasText: 'This channel has no description.' }).waitFor();
+    assert.equal(await page.locator('aside.panel', { hasText: 'Loading' }).count(), 0, 'not loading');
+    await page.locator('aside.panel').getByRole('button', { name: 'Close' }).first().click();
+    console.log('ok: description previews on hover and marker, the menu shows it in the panel');
 
     // Channel messages only reach people inside the channel, so a voice channel has no chat from outside
     const lobby = [...bob.channels.values()].find(c => c.name === 'Lobby')!;
@@ -1824,7 +1823,7 @@ try {
     // The menu of a voice channel joins it or shows its info, with no chat entry
     await page.locator('.channel .name', { hasText: 'Games' }).click({ button: 'right' });
     assert.equal(await page.getByRole('menuitem', { name: 'Open chat' }).count(), 0, 'no chat entry for a voice channel');
-    await page.getByRole('menuitem', { name: 'Channel info' }).click();
+    await page.getByRole('menuitem', { name: 'Show description' }).click();
     await page.locator('aside.panel h2', { hasText: 'Games' }).waitFor();
     assert.equal(await page.locator('aside.panel .composer').count(), 0, 'the panel has no chat');
     await page.locator('.me .who span', { hasText: 'Lobby' }).waitFor();

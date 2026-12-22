@@ -118,14 +118,13 @@ export function channelMenu(c: Channel): MenuItem[] {
       label: t('menu.sendToChannel'), disabled: no(PERM.TextMessage),
       action: () => (ui.channelMessage = { id: c.id, server: session.server?.id ?? '' })
     }]),
-    { label: t('menu.channelInfo'), action: () => openChannelInfo(c.id) }
   ];
   return [
     { header: true, label: c.name || t('userBar.root') },
     ...open,
     ...(!session.isText(c.id) ? [{ label: t('menu.selectPeople'), disabled: session.movingUsers || !session.usersIn(c.id).length,
       action: () => { userLists.last = 'tree'; session.selectChannelUsers(c.id); } }] : []),
-    { label: t('tree.showDescription'), action: () => { ui.channelPreview = { id: c.id, ...menu.last }; } },
+    { label: t('tree.showDescription'), action: () => openChannelInfo(c.id) },
     { separator: true, label: '' },
     { label: session.isExpanded(c.id) ? t('tree.collapse') : t('tree.expand'), action: () => session.toggleExpanded(c.id), disabled: c.id === 0 },
     { label: t('menu.expandAll'), action: () => session.setAllExpanded(true) },

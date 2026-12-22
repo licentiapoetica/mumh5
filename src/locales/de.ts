@@ -1849,7 +1849,6 @@ export const de: Partial<Record<Key, string>> = {
   'menu.deleteChannelText': 'Der Kanal, seine Unterkanäle und ihre Berechtigungen werden für alle entfernt. Personen darin werden hinausverschoben.',
   'menu.youAreHere': 'Du bist hier',
   'menu.joinPassword': 'Mit Passwort beitreten...',
-  'menu.channelInfo': 'Kanalinfo',
   'menu.sendToChannel': 'Nachricht an den Kanal senden...',
   'menu.sendToChannelTitle': 'Nachricht an {name}',
   'menu.sendToChannelText': 'Nur die Personen im Kanal bekommen sie. Antworten oder andere Nachrichten dort siehst du nicht.',

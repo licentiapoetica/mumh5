@@ -1847,7 +1847,6 @@ export const en = {
   'menu.deleteChannelText': 'The channel, its subchannels and their permissions are removed for everyone. People inside are moved out.',
   'menu.youAreHere': 'You are here',
   'menu.joinPassword': 'Join with password...',
-  'menu.channelInfo': 'Channel info',
   'menu.sendToChannel': 'Send message to channel...',
   'menu.sendToChannelTitle': 'Message to {name}',
   'menu.sendToChannelText': 'Only the people in the channel get it. You will not see replies or anything else written there.',
