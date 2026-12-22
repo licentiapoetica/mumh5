@@ -19,8 +19,8 @@
 ## Channels and people
 
 - Channel tree that starts collapsed; channels with people in them open up
-- Single click selects a channel, double click joins; its description shows when you rest on it or click the marker next to it
-- Side chat: write in any channel without leaving yours
+- Single click selects a voice channel, double click or Enter joins it, arrow keys move (a voice channel has no chat while you are outside, as the server only delivers its messages to the people in it, but its menu has Send message to channel..., a small window with the usual message box (pictures, files, formatting, code) that writes to it without joining and shows no replies). A channel with a description has a yellow marker: resting on the row shows the description, and the marker, Space or the menu's Show description pin it beside the list until you click elsewhere or press Escape. A text channel opens its chat on a click
+- Text channel chats are tabs next to the one of the channel you are in (with the channels above the chat and on narrow windows; elsewhere the channel list marks the one open), and stay when you are moved
 - Profile cards next to the person you click, with their picture, channel and formatted description; local nicknames and registration status
 - Profile pictures (Mumble avatars), cut square and sized for the server; the desktop Mumble client has them too
 - Change your name (mumh5 reconnects for you) and register on a server
@@ -68,7 +68,7 @@
 
 ## Interfaces and look
 
-- Three layouts: channels on top (the default), channels left and members right, or chat left and channels right
+- Three layouts: channels on top (the default), channels left of the chat (Modern), or channels right or left of it (Classic); Modern shows the member list beside the chat on wide windows, Classic as a drawer over the chat, and narrower windows show the voice tiles above it
 - 100 color schemes with a search box. Eleven are made by hand, the rest are generated from a hue and an accent
 - [Theme plugins](theme-plugins.md) add variants and CSS effects, and can draw their own window frame in the desktop app. Import and export plugins under Settings → Appearance
 

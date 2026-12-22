@@ -7,7 +7,7 @@
   import { session } from '../lib/session.svelte.ts';
   import { menu } from '../lib/menu.svelte.ts';
   import { ui } from '../lib/ui.svelte.ts';
-  import { channelMenu, userMenu, openProfile, voiceMark } from '../lib/actions.ts';
+  import { channelMenu, userMenu, openProfile, voiceMark, hasDescription, toggleDescription } from '../lib/actions.ts';
   import { voice } from '../lib/audio/voice.svelte.ts';
   import { store } from '../lib/settings.svelte.ts';
   import { studio } from '../lib/theme-studio.svelte.ts';
@@ -33,24 +33,24 @@
   const isText = $derived(session.isText(channel.id));
   // Without a tab strip the tree is the only place that shows which text channel is open
   const viewing = $derived(isText && !ui.chatTabs && session.view === `ch:${channel.id}`);
-  const selected = $derived((!isText && session.selectedChannel === channel.id) || (session.panel.kind === 'channel' && session.panel.id === channel.id && ui.panelOpen));
+  const selected = $derived(!isText && session.selectedChannel === channel.id);
   const unread = $derived(session.unread[`ch:${channel.id}`] ?? 0);
   const total = $derived(session.subtreeUserCount(channel.id));
 
-  // Resting on a channel that has a description for 1 second opens a quick preview next to its row
-  const hasDescription = $derived(!!(stripMark(channel.description) || (!channel.description && channel.descriptionHash)));
+  // Resting on a channel that has a description for 1 second opens a quick preview next to its row;
+  // the marker, Space or the menu pin it there until a click elsewhere or Escape
+  const described = $derived(hasDescription(channel));
+  const pinned = $derived(ui.pinnedChannel === channel.id);
   const descriptionHtml = $derived(channel.description ? renderIncoming(stripMark(channel.description), store.trustedHosts).html : '');
   let preview = $state<{ x: number; y: number } | null>(null);
   let hoverTimer: ReturnType<typeof setTimeout> | undefined;
-  // Opened on purpose (the marker or the menu): stays until a click elsewhere or Escape
-  let pinned = $state(false);
   // Where the pointer is while it rests on the row; the preview opens there
   let pointer = { x: 0, y: 0 };
   function trackPointer(e: MouseEvent) {
     pointer = { x: e.clientX, y: e.clientY };
   }
   function hoverRow(e: MouseEvent) {
-    if (!hasDescription) return;
+    if (!described || pinned) return;
     trackPointer(e);
     clearTimeout(hoverTimer);
     hoverTimer = setTimeout(() => {
@@ -58,7 +58,6 @@
       if (drag.item || !rowEl?.matches(':hover')) return;
       // Long descriptions are only announced by hash; the text is fetched now
       session.loadDescription(channel.id);
-      pinned = false;
       // Just below and right of the pointer, kept inside the window
       preview = { x: Math.max(8, Math.min(pointer.x + 12, window.innerWidth - 348)), y: Math.max(8, Math.min(pointer.y + 12, window.innerHeight - 340)) };
     }, 1000);
@@ -66,7 +65,6 @@
   // Short grace period, so the pointer can move from the row into the preview
   function leaveRow() {
     clearTimeout(hoverTimer);
-    if (pinned) return;
     // An image opened from the preview covers it; the preview stays underneath
     hoverTimer = setTimeout(() => { if (!ui.image) preview = null; }, 250);
   }
@@ -74,7 +72,7 @@
   // so an open preview also watches where the pointer is
   let rowEl = $state<HTMLElement>();
   $effect(() => {
-    if (!preview || pinned) return;
+    if (!preview) return;
     let away: ReturnType<typeof setTimeout> | undefined;
     const inside = () => !!rowEl?.matches(':hover') || !!popEl?.matches(':hover') || !!ui.image;
     const check = () => {
@@ -89,35 +87,63 @@
   let hadImage = false;
   $effect(() => {
     const open = !!ui.image;
-    if (hadImage && !open && preview && !pinned && !popEl?.matches(':hover')) {
+    if (hadImage && !open && preview && !popEl?.matches(':hover')) {
       clearTimeout(hoverTimer);
       hoverTimer = setTimeout(() => { if (!popEl?.matches(':hover')) preview = null; }, 1500);
     }
     hadImage = open;
   });
-  // The description at once, where the marker was clicked (or the menu opened)
-  function showDescriptionAt(x: number, y: number) {
-    clearTimeout(hoverTimer);
-    session.loadDescription(channel.id);
-    preview = { x: Math.max(8, Math.min(x + 12, window.innerWidth - 348)), y: Math.max(8, Math.min(y + 12, window.innerHeight - 340)) };
-    pinned = true;
+  // A pinned description sits beside the channel list at its row. Where the window has no room
+  // beside the list (stacked, where it is as wide as the window, and phones) it hangs under the
+  // marker and ends at it, or sits above the row near the bottom. It follows the row on scroll.
+  let markEl = $state<HTMLElement>();
+  let pinAt = $state<{ x: number; y: number } | null>(null);
+  function placePin() {
+    const row = rowEl?.getBoundingClientRect();
+    if (!row) return;
+    const mark = markEl?.getBoundingClientRect() ?? row;
+    const w = popEl?.offsetWidth || 340, h = popEl?.offsetHeight || 320, gap = 8;
+    const W = window.innerWidth, H = window.innerHeight;
+    if (row.right + gap + w + gap <= W) {
+      pinAt = { x: row.right + gap, y: Math.max(gap, Math.min(row.top, H - h - gap)) };
+      return;
+    }
+    const below = row.bottom + 4;
+    pinAt = {
+      x: Math.max(gap, Math.min(mark.right - w, W - w - gap)),
+      y: below + h <= H - gap ? below : Math.max(gap, row.top - 4 - h)
+    };
   }
   $effect(() => {
-    if (!preview || !pinned) return;
-    const close = () => { preview = null; pinned = false; };
-    const down = (e: MouseEvent) => { if (!popEl?.contains(e.target as Node) && !ui.image) close(); };
-    const key = (e: KeyboardEvent) => { if (e.key === 'Escape' && !ui.image) close(); };
-    // The click that opened it is over by now, so it does not close it again
-    window.addEventListener('mousedown', down, true);
-    window.addEventListener('keydown', key);
-    return () => { window.removeEventListener('mousedown', down, true); window.removeEventListener('keydown', key); };
+    if (!pinned) return;
+    clearTimeout(hoverTimer);
+    preview = null;
+    placePin();
+    // Not while an image from it is shown large: closing that is a click elsewhere too
+    const away = (e: PointerEvent) => {
+      const at = e.target as Node;
+      if (ui.image || popEl?.contains(at) || markEl?.contains(at)) return;
+      ui.pinnedChannel = null;
+    };
+    const escape = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || ui.image) return;
+      e.preventDefault();
+      e.stopPropagation();
+      ui.pinnedChannel = null;
+    };
+    window.addEventListener('pointerdown', away, true);
+    window.addEventListener('keydown', escape, true);
+    window.addEventListener('scroll', placePin, true);
+    window.addEventListener('resize', placePin);
+    return () => {
+      window.removeEventListener('pointerdown', away, true);
+      window.removeEventListener('keydown', escape, true);
+      window.removeEventListener('scroll', placePin, true);
+      window.removeEventListener('resize', placePin);
+    };
   });
-  $effect(() => {
-    const req = ui.channelPreview;
-    if (!req || req.id !== channel.id) return;
-    ui.channelPreview = null;
-    showDescriptionAt(req.x, req.y);
-  });
+  // A row that goes away (collapsed parent, channel removed, other server) takes its pin along
+  $effect(() => () => { if (ui.pinnedChannel === channel.id) ui.pinnedChannel = null; });
 
   // Under the body: inside the channel list, the chat next to it would paint over the preview
   function portal(node: HTMLElement) {
@@ -223,16 +249,23 @@
     sounds.play('channelMoved');
   }
 
-  const openText = () => { session.selectView(`ch:${channel.id}`); onnavigate(); };
-  const channelClicks = $derived(isText ? { onclick: openText } : clickOrDouble(
+  // A text channel opens its chat. A voice channel only has one while you are in it (Murmur sends
+  // channel messages to the people inside), so a click on another one selects it and a double click
+  // joins; a click on your own channel returns to its chat. The description is the marker, the menu or Space.
+  const channelClicks = $derived(isText ? { onclick: () => { session.selectView(`ch:${channel.id}`); onnavigate(); } } : clickOrDouble(
     () => { session.selectedChannel = channel.id; },
     () => { session.joinChannel(channel.id); onnavigate(); }
   ));
+  // The marker pins the description, again to close it
+  function toggleInfo() {
+    if (!isText) session.selectedChannel = channel.id;
+    toggleDescription(channel.id);
+  }
 </script>
 
 <!-- Behind an open channel is below its people and subchannels; the line is drawn there -->
 <li class:after-end={zone === 'after' && open} style:--indent="{8 + depth * 14}px" style:--d={depth}>
-  <div class="row channel" data-menu-row class:is-root={lines && channel.id === 0} class:here class:selected class:viewing class:dragging class:into={zone === 'into'} class:before={zone === 'before'} class:after={zone === 'after' && !open} class:target={zone === 'after' && open}
+  <div class="row channel" data-menu-row data-channel={channel.id} class:is-root={lines && channel.id === 0} class:here class:selected class:viewing class:dragging class:into={zone === 'into'} class:before={zone === 'before'} class:after={zone === 'after' && !open} class:target={zone === 'after' && open}
     style:padding-left="{8 + depth * 14}px"
     oncontextmenu={e => menu.show(e, channelMenu(channel))} role="presentation"
     ondragover={onDragOver}
@@ -262,16 +295,25 @@
       {#if !expanded && total > 0}<span class="count" title={tn('tree.inside', total)}>{total}</span>{/if}
       {#if unread}<span class="badge">{unread}</span>{/if}
     </button>
-    {#if hasDescription}
+    {#if described}
       <button class="desc" title={t('tree.showDescription')} aria-label={t('tree.showDescriptionOf', { name: channel.name || t('userBar.root') })}
-        onclick={e => showDescriptionAt(e.clientX, e.clientY)}><span></span></button>
+        aria-expanded={pinned} bind:this={markEl} onclick={toggleInfo}><span></span></button>
     {/if}
   </div>
-  {#if preview}
+  {#snippet descBody()}
+    <strong>{channel.name || t('userBar.root')}</strong>
+    {#if descriptionHtml}<div class="html">{@html descriptionHtml}</div>
+    {:else if channel.descriptionHash && !channel.description}<p>{t('channel.loadingDescription')}</p>
+    {:else}<p>{t('panel.noChannelDescription')}</p>{/if}
+  {/snippet}
+  {#if pinned && pinAt}
+    <div class="desc-pop" role="dialog" aria-label={channel.name || t('userBar.root')} use:portal bind:this={popEl} style:left="{pinAt.x}px" style:top="{pinAt.y}px">
+      {@render descBody()}
+    </div>
+  {:else if preview}
     <div class="desc-pop" role="tooltip" use:portal bind:this={popEl} style:left="{preview.x}px" style:top="{preview.y}px"
       onmouseenter={() => clearTimeout(hoverTimer)} onmouseleave={leaveRow}>
-      <strong>{channel.name || t('userBar.root')}</strong>
-      {#if descriptionHtml}<div class="html">{@html descriptionHtml}</div>{:else}<p>{t('channel.loadingDescription')}</p>{/if}
+      {@render descBody()}
     </div>
   {/if}
 
@@ -381,6 +423,8 @@
   .channel.viewing .label { color: var(--text); font-weight: 600; }
   .channel.here .label { color: var(--text); font-weight: 600; }
   .caret { width: 14px; flex: none; display: inline-flex; justify-content: center; color: var(--text-faint); }
+  button.caret { position: relative; }
+  button.caret::after { content: ''; position: absolute; inset: -8px 0 -8px -10px; }
   .caret.collapsed svg { transform: rotate(-90deg); }
   .name { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; padding: 5px 0; text-align: left; color: inherit; font-weight: 500; user-select: none; }
   .label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

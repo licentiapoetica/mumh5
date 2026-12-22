@@ -80,12 +80,6 @@ export interface CertPrompt {
   previous: string;
 }
 
-// Right-hand panel: member list, a channel (description preview or its side chat), or a user profile
-export type Panel =
-  | { kind: 'members' }
-  | { kind: 'channel'; id: number; tab: 'info' | 'chat' }
-  | { kind: 'user'; session: number };
-
 let nextId = 1;
 
 export class Session {
@@ -96,9 +90,11 @@ export class Session {
   // Bumped on every client state change; views read it to re-derive from the client's maps
   tick = $state(0);
   view = $state<ViewKey>('ch:0');
-  panel = $state<Panel>({ kind: 'members' });
   logs = $state<Record<string, ChatEntry[]>>({});
   unread = $state<Record<string, number>>({});
+  // Text channels opened as chat tabs; kept across a reconnect. A voice channel's chat is only the one you are in:
+  // Murmur delivers channel messages to the people in the channel, so there is nothing to read from outside.
+  openTexts = $state<number[]>([]);
   dmNames = $state<Record<string, string>>({});
   preparing = $state<FileJob[]>([]);
   certPrompt = $state<CertPrompt | null>(null);
@@ -445,13 +441,6 @@ export class Session {
     return user ? store.displayName(user) : this.dmNames[key] ?? t('chat.offlineUser');
   }
 
-  // Keys whose chat is on screen right now (main view and an open side chat)
-  private visibleKeys(): string[] {
-    const keys: string[] = [this.view];
-    if (this.panel.kind === 'channel' && this.panel.tab === 'chat') keys.push(`ch:${this.panel.id}`);
-    return keys;
-  }
-
   // ─── Connection ─────────────────────────────────────────────────────────────
 
   // automatic: a retry after the connection dropped. It keeps the chat, the channel tree and the
@@ -467,12 +456,11 @@ export class Session {
       // Sessions are numbered anew on every login: direct chats would reach someone else
       for (const k of Object.keys(this.logs)) if (k.startsWith('dm:')) delete this.logs[k];
       for (const k of Object.keys(this.unread)) if (k.startsWith('dm:')) delete this.unread[k];
-      if (this.panel.kind === 'user') this.panel = { kind: 'members' };
     } else {
       this.logs = {};
       this.unread = {};
+      this.openTexts = [];
       this.expanded = {};
-      this.panel = { kind: 'members' };
       this.disconnectInfo = null;
       this.lostChannel = null;
     }
@@ -732,11 +720,11 @@ export class Session {
         failUserMove(this.userMove, t('move.removed'));
         this.updateUserMove();
       }
-      if (this.panel.kind === 'channel' && this.panel.id === id) this.panel = { kind: 'members' };
       chatHistory.forget(this, `ch:${id}`);
       textChannels.channelRemoved(this, id);
       // The chat on screen is gone: back to the channel we are in
       if (this.view === `ch:${id}`) this.view = `ch:${client.self?.channelId ?? 0}`;
+      this.openTexts = this.openTexts.filter(x => x !== id);
       delete this.logs[`ch:${id}`];
       delete this.unread[`ch:${id}`];
       bump();
@@ -805,8 +793,8 @@ export class Session {
           this.refreshAdmins();
         } else if (changed.includes('channelId')) {
           if (user.session === self.session) {
-            // Follow our own channel moves in the chat view (also from a DM when we asked to join)
-            if (this.view.startsWith('ch:') || this.pendingJoin === user.channelId) this.selectView(`ch:${user.channelId}`, false);
+            // The chat follows our own channel moves only from the tab that is our channel (or when we asked to join from elsewhere); any other chat stays open
+            if (this.view === `ch:${before}` || this.pendingJoin === user.channelId) this.selectView(`ch:${user.channelId}`, false);
             this.pendingJoin = null;
             this.system(`ch:${user.channelId}`, t('system.youJoined', { channel: escapeHtml(this.channel(user.channelId)?.name || t('userBar.root')) }));
           } else if (user.channelId === self.channelId) {
@@ -853,7 +841,6 @@ export class Session {
           : t('system.kicked', params);
         this.system(`ch:${self.channelId}`, `${what}${reason ? `: ${escapeHtml(reason)}` : ''}`);
       }
-      if (this.panel.kind === 'user' && this.panel.session === user.session) this.panel = { kind: 'members' };
       const pic = this.pictures.get(user.session);
       if (pic) { URL.revokeObjectURL(pic.url); this.pictures.delete(user.session); }
       bump();
@@ -991,22 +978,7 @@ export class Session {
     if (changed.includes('recording') && user.channelId === mine) sounds.play(user.recording ? 'recordingStarted' : 'recordingStopped');
   }
 
-  // ─── Panels, descriptions, comments ─────────────────────────────────────────
-
-  showChannel(id: number, tab: 'info' | 'chat' = 'info'): void {
-    this.panel = { kind: 'channel', id, tab };
-    if (tab === 'chat') delete this.unread[`ch:${id}`];
-    this.loadDescription(id);
-  }
-
-  showUser(session: number): void {
-    this.panel = { kind: 'user', session };
-    this.loadComment(session);
-  }
-
-  closePanel(): void {
-    this.panel = { kind: 'members' };
-  }
+  // ─── Descriptions and comments ──────────────────────────────────────────────
 
   // Long descriptions and comments are only announced by hash; fetch the text on demand
   loadDescription(id: number): void {
@@ -1260,7 +1232,7 @@ export class Session {
     const id = nextId++;
     log.splice(at, 0, { ...entry, reactions: opts.reactions ?? [], id, time, historyId: opts.historyId });
     if (opts.raw !== undefined && !opts.quiet) chatHistory.record(this, key, opts.raw, log[at]);
-    if (!opts.quiet && (sessions.active !== this || !this.visibleKeys().includes(key))) this.unread[key] = (this.unread[key] ?? 0) + 1;
+    if (!opts.quiet && (sessions.active !== this || key !== this.view)) this.unread[key] = (this.unread[key] ?? 0) + 1;
     // Files announced just now; ones from earlier wait for a click
     if (!opts.quiet && !entry.self) for (const e of entry.embeds) if (e.file) files.offered(this, e.file, entry.authorSession);
     return id;
@@ -1361,18 +1333,36 @@ export class Session {
 
   // Opening a server marks what is on screen as read
   markVisibleRead(): void {
-    for (const k of this.visibleKeys()) delete this.unread[k];
+    delete this.unread[this.view];
   }
 
   // reveal: false when the server moved you, which should not pull you off the home screen
   selectView(key: ViewKey, reveal = true): void {
     this.view = key;
+    const id = key.startsWith('ch:') ? Number(key.slice(3)) : null;
+    const text = id != null && this.isText(id) ? id : null;
+    // Without tabs nothing could close a text channel again, so only the one on screen counts as open
+    if (!ui.chatTabs) this.openTexts = text != null ? [text] : [];
+    else if (text != null && !this.openTexts.includes(text)) this.openTexts.push(text);
     if (key.startsWith('dm:')) {
       if (!this.logs[key]) this.logs[key] = [];
       chatHistory.record(this, key, '');
     }
     delete this.unread[key];
     if (reveal) sessions.homeShown = false;
+  }
+
+  // After writing to a voice channel you are not in: Murmur delivers it to the people inside and
+  // nothing comes back, so there is no chat for it; the answer is a note in the chat on screen.
+  sentToChannel(id: number): void {
+    this.system(this.view, t('system.sentTo', { channel: escapeHtml(this.channel(id)?.name || t('userBar.root')) }));
+  }
+
+  // Closes the tab of a text channel
+  closeTextChat(id: number): void {
+    this.openTexts = this.openTexts.filter(x => x !== id);
+    delete this.unread[`ch:${id}`];
+    if (this.view === `ch:${id}`) this.view = `ch:${this.self?.channelId ?? 0}`;
   }
 
   // Hides a direct chat; opening it or receiving a message restores its retained history.

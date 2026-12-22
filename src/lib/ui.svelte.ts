@@ -39,6 +39,8 @@ class Ui {
   // Whether chats open as tabs above the log, so the channel tree need not mark the open text channel
   chatTabs = $state(false);
   prompt = $state<PromptRequest | null>(null);
+  // Write to a voice channel you are not in (it has no chat of its own)
+  channelMessage = $state<{ id: number; server: string } | null>(null);
   cert = $state<CertRequest | null>(null);
   settingsOpen = $state(false);
   wizard = $state<'setup' | 'add' | null>(null);
@@ -64,15 +66,17 @@ class Ui {
   rolesDialog = $state<{ tab?: 'roles' | 'members' | 'keys'; userId?: number | null } | null>(null);
   // Session whose connection information is shown
   userInfo = $state<number | null>(null);
-  // Description preview of a channel in the tree, opened from its menu at that point
-  channelPreview = $state<{ id: number; x: number; y: number } | null>(null);
   // Profile card of a person, opened next to the area that was clicked
   // el: what was clicked, followed when the list scrolls; anchor: its box at the time (or a point)
   profile = $state<{ session: number; anchor: { left: number; top: number; right: number; bottom: number }; el?: Element; row?: Element } | null>(null);
   // Pokes not yet dismissed, oldest first
   pokes = $state<Poke[]>([]);
-  // Set when a panel was opened on a layout where it is an overlay
+  // Width of the app (not the window: the docked theme creator takes part of it); size rules follow it
+  appWidth = $state(window.innerWidth);
+  // The member list is shown: beside the chat in Modern on wide windows (open by default), else as a drawer
   panelOpen = $state(false);
+  // The channel whose description popup is pinned open (by its marker, Space or the menu)
+  pinnedChannel = $state<number | null>(null);
 }
 
 export const ui = new Ui();

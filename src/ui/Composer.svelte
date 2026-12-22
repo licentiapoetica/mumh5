@@ -18,7 +18,9 @@
   import { loadEmoji, savedTone } from '../lib/emoji-data.ts';
 
   // target: the chat this composer sends to ("ch:<id>" or "dm:<session>")
-  let { target, placeholder, autofocus = true }: { target: string; placeholder: string; autofocus?: boolean } = $props();
+  // onsent: after something went out (a dialog around the composer closes then)
+  let { target, placeholder, autofocus = true, onsent }: { target: string; placeholder: string; autofocus?: boolean; onsent?: () => void } = $props();
+  const sendFiles = (files: File[]) => session.sendFiles(files, target).then(() => onsent?.());
 
   let input: HTMLDivElement;
   let picker: HTMLInputElement;
@@ -55,6 +57,7 @@
       ? session.sendHtml(toMumbleHtml(html, { linkify: true }), target)
       : session.sendText(input.innerText, target);
     if (!ok) return;
+    onsent?.();
     if (history.at(-1) !== html) history.push(html);
     if (history.length > 50) history.shift();
     recalled = -1;
@@ -237,7 +240,7 @@
     const files = [...(e.clipboardData?.files ?? [])];
     e.preventDefault();
     if (files.length) {
-      session.sendFiles(files, target);
+      sendFiles(files);
       if (send && !empty) submit();
       return;
     }
@@ -342,9 +345,9 @@
     <div class="box">
       <button class="icon-btn" title={t('composer.sendFile')} {disabled} onclick={() => picker.click()}><Icon name="paperclip" /></button>
       <input bind:this={picker} type="file" multiple hidden
-        onchange={() => { session.sendFiles([...(picker.files ?? [])], target); picker.value = ''; }} />
+        onchange={() => { sendFiles([...(picker.files ?? [])]); picker.value = ''; }} />
       <input bind:this={imagePicker} type="file" accept="image/*" hidden
-        onchange={() => { session.sendFiles([...(imagePicker.files ?? [])], target); imagePicker.value = ''; }} />
+        onchange={() => { sendFiles([...(imagePicker.files ?? [])]); imagePicker.value = ''; }} />
       <button class="icon-btn" title={t('composer.codeHint')} aria-label={t('composer.code')} {disabled} onclick={() => (snippet = true)}><Icon name="code" /></button>
       <div class="input" class:blank={empty} bind:this={input} contenteditable={!disabled}
         role="textbox" aria-multiline="true" aria-label={t('composer.message')} tabindex="0" data-placeholder={placeholder} data-paste-send

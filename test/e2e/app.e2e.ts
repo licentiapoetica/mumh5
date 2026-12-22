@@ -1040,6 +1040,41 @@ try {
   await page.getByRole('button', { name: 'Done', exact: true }).click();
   await page.locator('.app.classic').waitFor();
   assert.ok((await box('.sidebar')).x > (await box('.chat')).x, 'classic: channel list right of chat');
+  // Classic keeps the member list a drawer even on a wide window; a click on the dimmed backdrop closes it
+  assert.equal(await page.locator('aside.panel').count(), 0, 'classic: member list starts closed');
+  assert.equal(await page.locator('.chat').getByRole('region', { name: 'Voice channel' }).count(), 0, 'classic wide: no voice tiles');
+  await page.locator('.chat header').getByRole('button', { name: 'Members', exact: true }).click();
+  await page.locator('.panel-drawer aside.panel').waitFor();
+  await page.mouse.click(200, 400);
+  await page.locator('.panel-drawer').waitFor({ state: 'detached' });
+  // Narrower, like Modern: voice tiles above the chat, the member list as a drawer that Escape
+  // closes, and that gets out of the way when a chat opens from it
+  await page.setViewportSize({ width: 900, height: 800 });
+  await page.locator('.app.medium.classic').waitFor();
+  await page.locator('.chat').getByRole('region', { name: 'Voice channel' }).waitFor();
+  assert.equal(await page.locator('aside.panel').count(), 0, 'classic medium: member list closed');
+  await page.locator('.chat header').getByRole('button', { name: 'Members', exact: true }).click();
+  await page.locator('.panel-drawer aside.panel').waitFor();
+  await page.keyboard.press('Escape');
+  await page.locator('.panel-drawer').waitFor({ state: 'detached' });
+  await page.locator('.chat header').getByRole('button', { name: 'Members', exact: true }).click();
+  await page.locator('.panel-drawer .members button', { hasText: 'bob' }).click();
+  await page.getByRole('dialog', { name: /bob/ }).getByRole('button', { name: 'Send message' }).click();
+  await page.locator('.panel-drawer').waitFor({ state: 'detached' });
+  await page.locator('.chat header h1', { hasText: 'bob' }).waitFor();
+  await page.locator('.channel.here .name').first().click();
+  await page.locator('.chat header h1', { hasText: 'bob' }).waitFor({ state: 'detached' });
+  // The start screen does not open under the member drawer (only the keyboard reaches the rail behind it)
+  await page.locator('.chat header').getByRole('button', { name: 'Members', exact: true }).click();
+  await page.locator('.panel-drawer').waitFor();
+  await page.locator('.rail').getByRole('button', { name: 'Go to home screen' }).focus();
+  await page.keyboard.press('Enter');
+  await page.locator('.home-over').waitFor();
+  assert.equal(await page.locator('.panel-drawer').count(), 0, 'member drawer closed under the start screen');
+  await page.locator('.rail').getByRole('button', { name: 'Back to server' }).first().click();
+  await page.locator('.home-over').waitFor({ state: 'detached' });
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.locator('.app.wide.classic').waitFor();
   await page.getByTitle('Settings').click();
   await page.getByRole('tab', { name: 'Appearance' }).click();
   // Classic can have the channel list on either side
@@ -1123,6 +1158,20 @@ try {
   await page.getByRole('radio', { name: 'Modern' }).click();
   await page.getByRole('button', { name: 'Done', exact: true }).click();
   await page.locator('.app.side').waitFor();
+  // Phone width, start screen over the connected server: the server list lives in the closed
+  // channel drawer there, so the start screen shows it itself
+  await page.setViewportSize({ width: 420, height: 800 });
+  await page.locator('.app.narrow.side').waitFor();
+  await page.getByRole('button', { name: 'Open channels' }).click();
+  await page.locator('.nav.drawer').getByRole('button', { name: 'Go to home screen' }).click();
+  await page.locator('.home-over').waitFor();
+  const showServers = page.locator('.home-over').getByRole('button', { name: 'Show servers' });
+  if (await showServers.count()) await showServers.click();
+  await page.locator('.home-over .rail').waitFor();
+  await page.locator('.home-over .rail').getByRole('button', { name: 'Back to server' }).click();
+  await page.locator('.home-over').waitFor({ state: 'detached' });
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.locator('.app.wide.side').waitFor();
   console.log('ok: classic and stacked layouts');
 
   // Public server list, from a local list in the official XML format
@@ -1771,12 +1820,43 @@ try {
     assert.equal(await page.locator('.channel', { hasText: 'Minecraft' }).count(), 0, 'empty subchannels start collapsed');
     console.log('ok: channels collapsed by default');
 
-    // Single click only selects the channel: no panel, no joining
+    // Single click only selects the channel: no panel, no chat (nobody outside hears a channel's messages), no joining
     await page.locator('.channel .name', { hasText: 'Lobby' }).click();
     await page.locator('.channel.selected', { hasText: 'Lobby' }).waitFor();
     assert.equal(await page.locator('aside.panel h2', { hasText: 'Lobby' }).count(), 0, 'no channel panel on a single click');
+    assert.equal(await page.locator('.chat h1', { hasText: 'Lobby' }).count(), 0, 'a voice channel you are not in has no chat');
     assert.equal(await page.locator('.me .who span').textContent(), 'Root');
-    console.log('ok: single click selects without opening a panel or joining');
+    // No hidden second or third click: clicking the selected channel again changes nothing
+    await page.locator('.channel .name', { hasText: 'Lobby' }).click();
+    await page.waitForTimeout(500);
+    assert.equal(await page.getByRole('dialog', { name: 'Lobby' }).count(), 0, 'a second click pins nothing');
+    // Keys on a focused name: Space pins the description of a channel that has one, Escape closes it
+    const pinnedLobby = page.getByRole('dialog', { name: 'Lobby' });
+    await page.locator('.channel .name', { hasText: 'Games' }).click();
+    await page.locator('.channel.selected', { hasText: 'Games' }).waitFor();
+    await page.keyboard.press('Space');
+    await page.waitForTimeout(300);
+    assert.equal(await page.getByRole('dialog', { name: 'Games' }).count(), 0, 'nothing to pin without a description');
+    await page.locator('.channel .name', { hasText: 'Lobby' }).focus();
+    await page.keyboard.press('Space');
+    await pinnedLobby.locator('.html', { hasText: 'Welcome to the lobby' }).waitFor();
+    await page.keyboard.press('Space');
+    await pinnedLobby.waitFor({ state: 'detached' });
+    await page.keyboard.press('Space');
+    await pinnedLobby.waitFor();
+    await page.keyboard.press('Escape');
+    await pinnedLobby.waitFor({ state: 'detached' });
+    assert.equal(await page.locator('aside.panel h2', { hasText: 'Lobby' }).count(), 0, 'no channel info in the side panel');
+    // Arrows move the selection and take a pinned description along
+    await page.keyboard.press('Space');
+    await pinnedLobby.waitFor();
+    const selectedBefore = await page.locator('.channel.selected .label').first().textContent();
+    await page.keyboard.press('ArrowDown');
+    if (await page.locator('.channel.selected .label').first().textContent() === selectedBefore) await page.keyboard.press('ArrowUp');
+    assert.notEqual(await page.locator('.channel.selected .label').first().textContent(), selectedBefore, 'arrows move the selection');
+    assert.equal(await page.locator('.me .who span').textContent(), 'Root', 'arrows do not join');
+    await pinnedLobby.waitFor({ state: 'detached' });
+    console.log('ok: single click selects, keys move and pin the description');
 
     // Description marker: only on channels that have one. Resting on the row previews, clicking the marker pins the preview
     const marker = page.locator('.channel', { hasText: 'Lobby' }).getByRole('button', { name: 'Show description of Lobby' });
@@ -1796,45 +1876,67 @@ try {
       await page.mouse.move(700, 400);
       await page.locator('.desc-pop').waitFor({ state: 'detached' });
     }
+    // The marker pins the preview beside the channel list at its row; it stays when the pointer
+    // leaves and goes on the marker, a click elsewhere or Escape
     await marker.click();
-    await page.locator('.desc-pop .html', { hasText: 'Welcome to the lobby' }).waitFor();
-    // Wider than the channel list, and on top of the chat beside it
-    const overChat = await page.locator('.desc-pop').evaluate(el => {
-      const r = el.getBoundingClientRect();
-      const chat = document.querySelector('.chat')!.getBoundingClientRect();
-      return r.right > chat.left && el.contains(document.elementFromPoint(r.right - 6, r.top + 6));
-    });
-    assert.ok(overChat, 'description opens over the chat');
-    // Opened on purpose, it stays when the pointer moves away; Escape closes it
+    await pinnedLobby.locator('.html', { hasText: 'Welcome to the lobby' }).waitFor();
+    const lobbyRow = (await page.locator('.channel', { hasText: 'Lobby' }).first().boundingBox())!;
+    const pinBox = (await pinnedLobby.boundingBox())!;
+    assert.ok(pinBox.x >= lobbyRow.x + lobbyRow.width && pinBox.y <= lobbyRow.y + 1, 'pinned beside its row');
     await page.mouse.move(700, 400);
-    await page.waitForTimeout(800);
-    assert.equal(await page.locator('.desc-pop').count(), 1, 'pinned preview stays');
+    await page.waitForTimeout(1500);
+    assert.equal(await pinnedLobby.count(), 1, 'stays when the pointer leaves');
+    assert.equal(await page.locator('.desc-pop').count(), 1, 'no second preview');
+    await marker.click();
+    await pinnedLobby.waitFor({ state: 'detached' });
+    await marker.click();
+    await pinnedLobby.waitFor();
+    await page.mouse.click(700, 400);
+    await pinnedLobby.waitFor({ state: 'detached' });
+    // Stacked: the list is as wide as the window, so the pin hangs under its marker and ends there
+    const appearance = async (layout: string, cls: string) => {
+      await page.getByTitle('Settings').click();
+      await page.getByRole('tab', { name: 'Appearance' }).click();
+      await page.getByRole('radio', { name: layout }).click();
+      await page.getByRole('button', { name: 'Done', exact: true }).click();
+      await page.locator(`.app.${cls}`).waitFor();
+    };
+    await appearance('Stacked', 'stacked');
+    await marker.click();
+    await pinnedLobby.locator('.html', { hasText: 'Welcome to the lobby' }).waitFor();
+    {
+      const m = (await marker.boundingBox())!;
+      const pop = (await pinnedLobby.boundingBox())!;
+      assert.ok(Math.abs(pop.x + pop.width - (m.x + m.width)) < 2 && pop.y >= m.y + m.height,
+        `stacked: pinned under its marker (popup ${pop.x},${pop.y} ${pop.width}w, marker ${m.x},${m.y})`);
+    }
     await page.keyboard.press('Escape');
-    await page.locator('.desc-pop').waitFor({ state: 'detached' });
-    // The same from the menu
+    await pinnedLobby.waitFor({ state: 'detached' });
+    await appearance('Modern', 'side');
+    // The menu pins it too; a channel without a description has no such entry
     await page.locator('.channel .name', { hasText: 'Lobby' }).click({ button: 'right' });
+    assert.equal(await page.getByRole('menuitem', { name: 'Channel info' }).count(), 0, 'one entry for the description');
     await page.getByRole('menuitem', { name: 'Show description' }).click();
-    await page.locator('.desc-pop .html', { hasText: 'Welcome to the lobby' }).waitFor();
+    await pinnedLobby.locator('.html', { hasText: 'Welcome to the lobby' }).waitFor();
+    assert.equal(await page.locator('aside.panel h2', { hasText: 'Lobby' }).count(), 0, 'not in the side panel');
     await page.keyboard.press('Escape');
-    await page.locator('.desc-pop').waitFor({ state: 'detached' });
-    console.log('ok: description previews on hover, marker and menu pin it');
+    await pinnedLobby.waitFor({ state: 'detached' });
+    await page.locator('.channel .name', { hasText: 'Games' }).click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Copy channel name' }).waitFor();
+    assert.equal(await page.getByRole('menuitem', { name: 'Show description' }).count(), 0, 'nothing to show for Games');
+    await page.keyboard.press('Escape');
+    await page.getByRole('menuitem', { name: 'Copy channel name' }).waitFor({ state: 'detached' });
+    console.log('ok: description previews on hover, the marker, Space and the menu pin it');
 
-    // Side chat sends to that channel while staying in Root
+    // Channel messages only reach people inside the channel, so a voice channel has no chat from outside
     const lobby = [...bob.channels.values()].find(c => c.name === 'Lobby')!;
-    await page.locator('.channel .name', { hasText: 'Lobby' }).click({ button: 'right' });
-    await page.getByRole('menuitem', { name: 'Send message to channel' }).click();
-    await page.locator('.panel [role=tab][aria-selected=true]', { hasText: 'Chat' }).waitFor();
-    // Channel messages only reach people in that channel, so listen from inside Lobby
     admin.joinChannel(lobby.id);
     await new Promise(r => setTimeout(r, 300));
-    const sideMsg = new Promise<number[]>(res => admin.on('text', m => { if (m.html === 'side hello') res(m.channels); }));
-    await page.locator('.panel .composer [contenteditable]').fill('side hello');
-    await page.locator('.panel .composer [contenteditable]').press('Enter');
-    assert.deepEqual(await within(sideMsg, 'side chat message'), [lobby.id]);
-    await page.locator('.panel .msg', { hasText: 'side hello' }).waitFor();
-    assert.equal(await page.locator('.chat .msg', { hasText: 'side hello' }).count(), 0);
-    console.log('ok: side chat sends to the previewed channel');
 
+    // Enter on a focused name joins
+    await page.locator('.channel .name', { hasText: 'Lobby' }).focus();
+    await page.keyboard.press('Enter');
+    await page.locator('.me .who span', { hasText: 'Lobby' }).waitFor();
     // Double click joins; the joined channel opens up
     await page.locator('.channel .name', { hasText: 'Games' }).dblclick();
     await page.locator('.me .who span', { hasText: 'Games' }).waitFor();
@@ -1845,15 +1947,47 @@ try {
     await page.locator('.channel .name', { hasText: 'Lobby' }).click({ button: 'right' });
     await page.getByRole('menuitem', { name: 'Join channel' }).click();
     await page.locator('.me .who span', { hasText: 'Lobby' }).waitFor();
-    // Messaging a channel from its menu opens the side chat, ready to type, without joining
+    // The menu of a voice channel joins it, with no chat entry
     await page.locator('.channel .name', { hasText: 'Games' }).click({ button: 'right' });
-    await page.getByRole('menuitem', { name: 'Send message to channel' }).click();
-    const sideInput = page.locator('.panel .composer [contenteditable]');
-    await sideInput.waitFor();
-    assert.equal(await sideInput.getAttribute('data-placeholder'), 'Message #Games');
-    await page.waitForFunction(() => document.activeElement === document.querySelector('.panel .composer [contenteditable]'), null, { timeout: 3000 });
+    assert.equal(await page.getByRole('menuitem', { name: 'Open chat' }).count(), 0, 'no chat entry for a voice channel');
+    await page.keyboard.press('Escape');
     await page.locator('.me .who span', { hasText: 'Lobby' }).waitFor();
-    console.log('ok: channel context menu joins, and messages a channel from the side chat');
+    console.log('ok: channel context menu joins');
+
+    // Write to a channel you are not in: only the people inside get it, and the answer is a note
+    {
+      const gamesId = [...admin.channels.values()].find(c => c.name === 'Games')!.id;
+      admin.joinChannel(gamesId);
+      await new Promise(r => setTimeout(r, 300));
+      const got = new Promise<number[]>(res => admin.on('text', m => { if (m.html.includes('hello from outside')) res(m.channels); }));
+      await page.locator('.channel .name', { hasText: 'Games' }).click({ button: 'right' });
+      await page.getByRole('menuitem', { name: 'Send message to channel...' }).click();
+      const box = page.getByRole('dialog').locator('.composer [contenteditable]');
+      assert.equal(await box.getAttribute('data-placeholder'), 'Message #Games');
+      assert.ok(await page.getByRole('dialog').locator('.composer input[type=file]').count() > 0, 'files can be attached');
+      await box.fill('hello from outside');
+      await box.press('Enter');
+      assert.deepEqual(await within(got, 'message to a channel you are not in'), [gamesId]);
+      await page.locator('.chat .system', { hasText: 'Message sent to Games' }).waitFor();
+      assert.equal(await page.getByRole('dialog').count(), 0, 'the dialog closes after sending');
+      await page.locator('.me .who span', { hasText: 'Lobby' }).waitFor();
+      // Pictures go the same way
+      const smallPng = path.join(userData, 'outside.png');
+      writeFileSync(smallPng, testPng(64, 64));
+      const gotPicture = new Promise<number[]>(res => admin.on('text', m => { if (/<img/.test(m.html)) res(m.channels); }));
+      await page.locator('.channel .name', { hasText: 'Games' }).click({ button: 'right' });
+      await page.getByRole('menuitem', { name: 'Send message to channel...' }).click();
+      await page.getByRole('dialog').locator('.composer input[type=file]').first().setInputFiles(smallPng);
+      assert.deepEqual(await within(gotPicture, 'picture to a channel you are not in'), [gamesId]);
+      await page.getByRole('dialog').waitFor({ state: 'detached' });
+      // Your own channel has no such entry: its chat is the chat
+      await page.locator('.channel .name', { hasText: 'Lobby' }).click({ button: 'right' });
+      assert.equal(await page.getByRole('menuitem', { name: 'Send message to channel...' }).count(), 0);
+      await page.keyboard.press('Escape');
+      admin.joinChannel(lobby.id);
+      await new Promise(r => setTimeout(r, 300));
+      console.log('ok: a message to a channel you are not in reaches it without joining');
+    }
 
     // Side panel can be resized by dragging its left edge
     const panelBox = (await page.locator('aside.panel').boundingBox())!;
@@ -2146,7 +2280,7 @@ try {
     await page.locator('.sidebar .user', { hasText: 'carol' }).locator('.orb .ball').waitFor();
     assert.equal(await page.locator('.chat .msg .orb').count(), 0, 'chat keeps pictures and letters');
     await page.getByRole('button', { name: 'Done', exact: true }).click();
-    // The panel may be closed or showing a channel; one click brings up the members either way
+    // The member list may be closed; one click brings it up
     const panelWasOpen = await page.locator('aside.panel').count() > 0;
     const membersPanel = page.locator('aside.panel', { has: page.locator('h2', { hasText: /^Members$/ }) });
     if (!(await membersPanel.count())) await page.getByTitle('Members').click();
@@ -2651,6 +2785,25 @@ try {
     assert.equal(await page.locator('.chat-tab', { hasText: 'notes' }).count(), 0);
     await page.setViewportSize({ width: 1280, height: 800 });
     console.log('ok: text channel as a closable tab next to the voice channel tab, wheel steps through tabs');
+    // A move of your own follows only from the first tab: on a text channel tab the view stays
+    {
+      const here = chByName(voiceChannel!)?.id ?? 0;
+      const target = [0, chByName('Lobby')!.id, chByName('Games')!.id].find(id => id !== here)!;
+      const targetName = target === 0 ? 'Root' : [...bob.channels.values()].find(c => c.id === target)!.name;
+      await page.setViewportSize({ width: 390, height: 800 });
+      await page.getByRole('button', { name: 'Open channels' }).click();
+      await page.locator('.channel .name', { hasText: 'notes' }).click();
+      await page.locator('.chat-tab.active .name', { hasText: 'notes' }).waitFor();
+      admin.setUserState(aliceSession(), { channel_id: target });
+      await page.waitForFunction(n => document.querySelector('.chat-tab .name')?.textContent === n, targetName, { timeout: 5000 });
+      assert.equal(await page.locator('.chat-tab.active .name').textContent(), 'notes', 'a move does not pull you off a text channel');
+      await page.locator('.chat-tab').first().locator('[role="tab"]').click();
+      admin.setUserState(aliceSession(), { channel_id: here });
+      await page.waitForFunction(n => document.querySelector('.chat-tab.active .name')?.textContent === n, voiceChannel, { timeout: 5000 });
+      assert.equal(await page.locator('.chat-tab.active .name').textContent(), voiceChannel, 'from the first tab the view follows');
+      await page.setViewportSize({ width: 1280, height: 800 });
+      console.log('ok: moves follow only from the first tab');
+    }
     // Closing the tab left the text channel; open it again for the file
     await notesRow.locator('.name').click();
     await page.locator('.chat h1', { hasText: 'notes' }).waitFor();
@@ -2675,6 +2828,11 @@ try {
     await page.locator('.chat h1', { hasText: voiceChannel! }).waitFor();
     await bobSend([aliceSession()], TEXT.msg, { i: 'bob-2', c: notesId, h: 'second from bob' });
     await notesRow.locator('.badge', { hasText: '1' }).waitFor();
+    // On a phone the channel list is in the drawer: its button counts what is unread only there
+    await page.setViewportSize({ width: 390, height: 800 });
+    assert.equal(await page.locator('.chat-tab', { hasText: 'notes' }).count(), 0, 'not a tab');
+    await page.getByRole('button', { name: 'Open channels' }).locator('.unread', { hasText: '1' }).waitFor();
+    await page.setViewportSize({ width: 1280, height: 800 });
     // The same message again is not shown twice
     await bobSend([aliceSession()], TEXT.msg, { i: 'bob-2', c: notesId, h: 'second from bob' });
     await page.waitForTimeout(500);

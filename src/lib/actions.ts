@@ -10,6 +10,7 @@ import { sounds } from './audio/sounds.svelte.ts';
 import { menu, type MenuItem } from './menu.svelte.ts';
 import { PERM, type Channel, type User } from '../core/client.ts';
 import { POKE_MAX } from '../core/poke.ts';
+import { stripMark } from '../core/text-signal.ts';
 import { moderationAllowed, resetContentState } from '../core/moderation.ts';
 import { roleSubmenu } from './quick-roles.svelte.ts';
 import { makeAnimatedAvatar } from './images.ts';
@@ -66,6 +67,18 @@ export function showServerCert(): void {
   };
 }
 
+// Whether a channel has a description to show (text channel and role marks alone are none).
+// Long ones are announced by hash only, so a hash counts until the text arrives.
+export function hasDescription(c: Channel): boolean {
+  return !!(stripMark(c.description) || (!c.description && c.descriptionHash));
+}
+
+// Pins a channel's description popup next to its row, or unpins it when it already is
+export function toggleDescription(id: number): void {
+  ui.pinnedChannel = ui.pinnedChannel === id ? null : id;
+  if (ui.pinnedChannel != null) session.loadDescription(id);
+}
+
 // Right-click menu for a channel in the tree
 export function channelMenu(c: Channel): MenuItem[] {
   const here = session.self?.channelId === c.id;
@@ -96,20 +109,22 @@ export function channelMenu(c: Channel): MenuItem[] {
       })
     });
   }
-  // A text channel is opened, not joined
-  const open: MenuItem[] = session.isText(c.id)
-    ? [{ label: t('panel.openText'), action: () => session.selectView(`ch:${c.id}`) }]
-    : [
-      { label: here ? t('menu.youAreHere') : c.canEnter ? t('panel.join') : t('menu.joinPassword'), action: () => session.joinChannel(c.id), disabled: here },
-      // Opens the channel's chat in the side panel, ready to type, without joining it
-      { label: t('menu.messageChannel'), action: () => { session.showChannel(c.id, 'chat'); ui.panelOpen = true; } }
-    ];
+  // A text channel is opened, not joined; a voice channel is joined
+  const open: MenuItem[] = [
+    session.isText(c.id)
+      ? { label: t('panel.openChat'), action: () => session.selectView(`ch:${c.id}`) }
+      : { label: here ? t('menu.youAreHere') : c.canEnter ? t('panel.join') : t('menu.joinPassword'), action: () => session.joinChannel(c.id), disabled: here },
+    ...(session.isText(c.id) || here ? [] : [{
+      label: t('menu.sendToChannel'), disabled: no(PERM.TextMessage),
+      action: () => (ui.channelMessage = { id: c.id, server: session.server?.id ?? '' })
+    }]),
+  ];
   return [
     { header: true, label: c.name || t('userBar.root') },
     ...open,
     ...(!session.isText(c.id) ? [{ label: t('menu.selectPeople'), disabled: session.movingUsers || !session.usersIn(c.id).length,
       action: () => { userLists.last = 'tree'; session.selectChannelUsers(c.id); } }] : []),
-    { label: t('tree.showDescription'), action: () => { ui.channelPreview = { id: c.id, ...menu.last }; } },
+    ...(hasDescription(c) ? [{ label: t('tree.showDescription'), action: () => { ui.pinnedChannel = null; toggleDescription(c.id); } }] : []),
     { separator: true, label: '' },
     { label: session.isExpanded(c.id) ? t('tree.collapse') : t('tree.expand'), action: () => session.toggleExpanded(c.id), disabled: c.id === 0 },
     { label: t('menu.expandAll'), action: () => session.setAllExpanded(true) },

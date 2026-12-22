@@ -10,6 +10,9 @@
   import ResizeHandle from './ResizeHandle.svelte';
   import { share } from '../lib/share.svelte.ts';
   import { session } from '../lib/session.svelte.ts';
+  import { ui } from '../lib/ui.svelte.ts';
+  import { store } from '../lib/settings.svelte.ts';
+  import { serverUnread } from '../lib/server-menu.ts';
   import { channelTopic } from '../core/text-signal.ts';
   import { updates } from '../lib/updates.svelte.ts';
 
@@ -52,6 +55,18 @@
   const isDm = $derived(session.view.startsWith('dm:'));
   const isText = $derived(!isDm && session.isText(Number(session.view.slice(3))));
   const title = $derived(session.status === 'connected' ? session.viewTitle() : 'mumh5');
+  // On phones the servers and the channel list are in the drawer: its button carries what is
+  // unread only there (other servers, text channels not open as tabs)
+  const drawerUnread = $derived.by(() => {
+    if (!showMenu) return 0;
+    let n = store.servers.reduce((sum, s) => sum + serverUnread(s.id), 0);
+    for (const [key, count] of Object.entries(session.unread)) {
+      if (!key.startsWith('ch:')) continue;
+      const id = Number(key.slice(3));
+      if (session.isText(id) && !session.openTexts.includes(id)) n += count;
+    }
+    return n;
+  });
   const topic = $derived.by(() => {
     if (isDm || session.status !== 'connected') return '';
     return channelTopic(session.channel(Number(session.view.slice(3)))?.description ?? '');
@@ -62,11 +77,12 @@
   <Background />
   <!-- Stacked layout: no title bar; the channel list above already names the channel -->
   {#if !videoOnly}
-  <header class:with-server={serverButton}>
+  <header class:with-server={serverButton} class:compact={ui.appWidth <= 600}>
     {#if serverButton}<ServerButton />{/if}
-    <!-- The drawer holds the server list, and with it the update button -->
+    <!-- The drawer holds the server list, and with it the update button and what is unread there -->
     {#if showMenu}<button class="icon-btn menu" class:update={updates.available} onclick={onmenu} aria-label={t('chat.openChannels')}
-      title={updates.available ? t('rail.update') : undefined}><Icon name="menu" /></button>{/if}
+      title={updates.available ? t('rail.update') : undefined}><Icon name="menu" />
+      {#if drawerUnread}<span class="unread">{drawerUnread > 99 ? '99+' : drawerUnread}</span>{/if}</button>{/if}
     <Icon name={isDm ? 'message' : isText ? 'hash' : 'volume'} size={20} />
     <h1>{title}</h1>
     {#if topic}<span class="topic" title={topic}>{topic}</span>{/if}
@@ -135,7 +151,13 @@
   .grow { flex: 1; }
   .topic + .grow { flex: 0; }
   /* On phones the channel name matters more than its description */
-  @media (max-width: 600px) { .topic { display: none; } h1 { max-width: none; } .topic + .grow { flex: 1; } }
+  header.compact .topic { display: none; }
+  header.compact h1 { max-width: none; }
+  header.compact .topic + .grow { flex: 1; }
+  .unread {
+    position: absolute; right: -3px; top: -3px; min-width: 18px; padding: 0 3px; line-height: 14px; text-align: center;
+    font-size: 10px; font-weight: 700; background: var(--danger); color: #fff; border: 2px solid var(--bg-2);
+  }
   .empty { padding: 40px 20px 8px; max-width: 640px; }
   .empty h2 { margin: 0 0 6px; font-size: 24px; font-weight: 700; letter-spacing: -0.02em; }
   .empty p { margin: 0; color: var(--text-dim); }

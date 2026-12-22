@@ -6,7 +6,7 @@
   import ChannelNode from './ChannelNode.svelte';
   import { session, sessions } from '../lib/session.svelte.ts';
   import { ui } from '../lib/ui.svelte.ts';
-  import { showServerCert } from '../lib/actions.ts';
+  import { showServerCert, hasDescription, toggleDescription } from '../lib/actions.ts';
   import { menu } from '../lib/menu.svelte.ts';
   import { PERM } from '../core/client.ts';
   import { linkLabel } from '../lib/link-label.ts';
@@ -49,6 +49,41 @@
   const marked = $derived(!!cert || session.status === 'connected');
 
   // Right-click on free space in the channel list (rows open their own menus and stop the event)
+  // Keys on a focused channel name: arrows move and expand, Enter joins or opens, Space pins the
+  // description (Escape closes it, see ChannelNode). Without this Enter would only select, as a click does.
+  function channelKeys(e: KeyboardEvent) {
+    if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+    const target = e.target as HTMLElement;
+    const row = target.closest<HTMLElement>('.row.channel[data-channel]');
+    if (!row || !target.classList.contains('name')) return;
+    const id = Number(row.dataset.channel);
+    const rows = [...(e.currentTarget as HTMLElement).querySelectorAll<HTMLElement>('.row.channel[data-channel]')];
+    const at = rows.indexOf(row);
+    const caret = row.querySelector<HTMLElement>('button.caret');
+    const go = (to?: HTMLElement) => {
+      const name = to?.querySelector<HTMLElement>('.name');
+      if (!name) return;
+      name.focus();
+      const next = Number(to!.dataset.channel);
+      if (!session.isText(next)) session.selectedChannel = next;
+      ui.pinnedChannel = null;
+    };
+    if (e.key === 'ArrowDown') go(rows[at + 1]);
+    else if (e.key === 'ArrowUp') go(rows[at - 1]);
+    else if (e.key === 'ArrowRight' && caret?.getAttribute('aria-expanded') === 'false') caret.click();
+    else if (e.key === 'ArrowLeft' && caret?.getAttribute('aria-expanded') === 'true') caret.click();
+    else if (e.key === 'Enter') {
+      if (session.isText(id)) session.selectView(`ch:${id}`); else session.joinChannel(id);
+      onnavigate();
+    } else if (e.key === ' ') {
+      if (!session.isText(id)) session.selectedChannel = id;
+      const c = session.channel(id);
+      if (c && hasDescription(c)) toggleDescription(id);
+    } else return;
+    e.preventDefault();
+    e.stopPropagation();
+  }
+
   function listMenu(e: MouseEvent) {
     if (session.status !== 'connected') return;
     const here = session.self?.channelId ?? 0;
@@ -96,7 +131,7 @@
   <!-- The background starts under the header with the connection wave -->
   <div class="tree-bg" data-background>
     <Background area="tree" />
-    <div class="scroll" data-user-list="tree" role="presentation" oncontextmenu={listMenu}>
+    <div class="scroll" data-user-list="tree" role="presentation" oncontextmenu={listMenu} onkeydown={channelKeys}>
       {#if session.status === 'connected'}
         <ul class="tree">
           {#each roots as c (c.id)}<ChannelNode channel={c} {onnavigate} />{/each}
