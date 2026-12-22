@@ -4,7 +4,7 @@ import { desktop, isWeb } from '../native.ts';
 import { putBlob, getBlob, deleteBlob } from '../blobstore.ts';
 import { zipSync } from 'fflate';
 import { isPackClip, listAudioPack, readAudioPack, readPackClip } from '../../core/audio-pack.ts';
-import { SOUND_EVENTS, PACK_PATHS, PACK_VARIANTS, QUIET_EVENTS, defaultSoundSettings, upgradeSoundSettings, type SoundEvent, type SoundSettings, type SoundPack } from '../../core/sound-events.ts';
+import { SOUND_EVENTS, PACK_PATHS, PACK_VARIANTS, QUIET_EVENTS, STATE_EVENTS, defaultSoundSettings, upgradeSoundSettings, type SoundEvent, type SoundSettings, type SoundPack } from '../../core/sound-events.ts';
 import { proxyInfo } from '../web.svelte.ts';
 import { DEFAULT_AUDIO_PACK_LIMITS, audioSize, type AudioPackLimits } from '../../core/audio-pack-limits.ts';
 import { renderTones } from './tones.ts';
@@ -496,7 +496,8 @@ class Sounds {
   // Claim the slot before loading audio so a slower, older request cannot play later.
   async play(ev: SoundEvent, force = false): Promise<void> {
     await this.ready;
-    const silent = () => !force && (!this.settings.enabled || !this.isOn(ev) || !this.settings.volume);
+    // Deafened means nothing to hear but the answer to your own mute, deafen and push to talk
+    const silent = () => !force && (!this.settings.enabled || !this.isOn(ev) || !this.settings.volume || (voice.deafened && !STATE_EVENTS.has(ev)));
     if (silent()) return;
     this.stop();
     const generation = this.generation;

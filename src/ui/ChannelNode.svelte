@@ -42,8 +42,6 @@
   const descriptionHtml = $derived(channel.description ? renderIncoming(stripMark(channel.description), store.trustedHosts).html : '');
   let preview = $state<{ x: number; y: number } | null>(null);
   let hoverTimer: ReturnType<typeof setTimeout> | undefined;
-  // Opened on purpose (the marker or the menu): stays until a click elsewhere or Escape
-  let pinned = $state(false);
   // Where the pointer is while it rests on the row; the preview opens there
   let pointer = { x: 0, y: 0 };
   function trackPointer(e: MouseEvent) {
@@ -58,7 +56,6 @@
       if (drag.item || !rowEl?.matches(':hover')) return;
       // Long descriptions are only announced by hash; the text is fetched now
       session.loadDescription(channel.id);
-      pinned = false;
       // Just below and right of the pointer, kept inside the window
       preview = { x: Math.max(8, Math.min(pointer.x + 12, window.innerWidth - 348)), y: Math.max(8, Math.min(pointer.y + 12, window.innerHeight - 340)) };
     }, 1000);
@@ -66,7 +63,6 @@
   // Short grace period, so the pointer can move from the row into the preview
   function leaveRow() {
     clearTimeout(hoverTimer);
-    if (pinned) return;
     // An image opened from the preview covers it; the preview stays underneath
     hoverTimer = setTimeout(() => { if (!ui.image) preview = null; }, 250);
   }
@@ -74,7 +70,7 @@
   // so an open preview also watches where the pointer is
   let rowEl = $state<HTMLElement>();
   $effect(() => {
-    if (!preview || pinned) return;
+    if (!preview) return;
     let away: ReturnType<typeof setTimeout> | undefined;
     const inside = () => !!rowEl?.matches(':hover') || !!popEl?.matches(':hover') || !!ui.image;
     const check = () => {
@@ -89,30 +85,12 @@
   let hadImage = false;
   $effect(() => {
     const open = !!ui.image;
-    if (hadImage && !open && preview && !pinned && !popEl?.matches(':hover')) {
+    if (hadImage && !open && preview && !popEl?.matches(':hover')) {
       clearTimeout(hoverTimer);
       hoverTimer = setTimeout(() => { if (!popEl?.matches(':hover')) preview = null; }, 1500);
     }
     hadImage = open;
   });
-  // The description at once, where the marker was clicked (or the menu opened)
-  function showDescriptionAt(x: number, y: number) {
-    clearTimeout(hoverTimer);
-    session.loadDescription(channel.id);
-    preview = { x: Math.max(8, Math.min(x + 12, window.innerWidth - 348)), y: Math.max(8, Math.min(y + 12, window.innerHeight - 340)) };
-    pinned = true;
-  }
-  $effect(() => {
-    if (!preview || !pinned) return;
-    const close = () => { preview = null; pinned = false; };
-    const down = (e: MouseEvent) => { if (!popEl?.contains(e.target as Node) && !ui.image) close(); };
-    const key = (e: KeyboardEvent) => { if (e.key === 'Escape' && !ui.image) close(); };
-    // The click that opened it is over by now, so it does not close it again
-    window.addEventListener('mousedown', down, true);
-    window.addEventListener('keydown', key);
-    return () => { window.removeEventListener('mousedown', down, true); window.removeEventListener('keydown', key); };
-  });
-
   // Under the body: inside the channel list, the chat next to it would paint over the preview
   function portal(node: HTMLElement) {
     document.body.appendChild(node);
@@ -218,26 +196,27 @@
   }
 
   // A text channel opens its chat. A voice channel only has one while you are in it (Murmur sends
-  // channel messages to the people inside), so a click on another one selects it, a second click on
-  // the selected one (or any click while the panel shows a channel) opens its info, another click on
-  // the one it shows closes it again, and a double
-  // click joins; a click on your own channel returns to its chat.
+  // channel messages to the people inside), so a click on another one selects it and a double click
+  // joins; a click on your own channel returns to its chat. Info is the marker, the menu or Space.
   const channelClicks = $derived(isText ? { onclick: () => { session.selectView(`ch:${channel.id}`); onnavigate(); } } : clickOrDouble(
     () => {
-      const shown = session.panel.kind === 'channel' && session.panel.id === channel.id && ui.panelOpen;
-      const again = session.selectedChannel === channel.id || (session.panel.kind === 'channel' && ui.panelOpen);
       session.selectedChannel = channel.id;
-      // A click on the channel the panel shows closes it again, so the pointer need not travel to the X
-      if (shown) closeChannelInfo();
-      else if (again) openChannelInfo(channel.id);
+      // While the panel shows a channel it follows the selection, like a details pane
+      if (session.panel.kind === 'channel' && ui.panelOpen) session.showChannel(channel.id);
     },
     () => { session.joinChannel(channel.id); onnavigate(); }
   ));
+  // The marker: the one visible way to the info, again to close it
+  function toggleInfo() {
+    if (!isText) session.selectedChannel = channel.id;
+    if (session.panel.kind === 'channel' && session.panel.id === channel.id && ui.panelOpen) closeChannelInfo();
+    else openChannelInfo(channel.id);
+  }
 </script>
 
 <!-- Behind an open channel is below its people and subchannels; the line is drawn there -->
 <li class:after-end={zone === 'after' && open} style:--indent="{8 + depth * 14}px" style:--d={depth}>
-  <div class="row channel" data-menu-row class:is-root={lines && channel.id === 0} class:here class:selected class:viewing class:dragging class:into={zone === 'into'} class:before={zone === 'before'} class:after={zone === 'after' && !open} class:target={zone === 'after' && open}
+  <div class="row channel" data-menu-row data-channel={channel.id} class:is-root={lines && channel.id === 0} class:here class:selected class:viewing class:dragging class:into={zone === 'into'} class:before={zone === 'before'} class:after={zone === 'after' && !open} class:target={zone === 'after' && open}
     style:padding-left="{8 + depth * 14}px"
     oncontextmenu={e => menu.show(e, channelMenu(channel))} role="presentation"
     ondragover={onDragOver}
@@ -269,7 +248,7 @@
     </button>
     {#if hasDescription}
       <button class="desc" title={t('tree.showDescription')} aria-label={t('tree.showDescriptionOf', { name: channel.name || t('userBar.root') })}
-        onclick={e => showDescriptionAt(e.clientX, e.clientY)}><span></span></button>
+        onclick={toggleInfo}><span></span></button>
     {/if}
   </div>
   {#if preview}
@@ -388,6 +367,8 @@
   .channel.viewing .label { color: var(--text); font-weight: 600; }
   .channel.here .label { color: var(--text); font-weight: 600; }
   .caret { width: 14px; flex: none; display: inline-flex; justify-content: center; color: var(--text-faint); }
+  button.caret { position: relative; }
+  button.caret::after { content: ''; position: absolute; inset: -8px 0 -8px -10px; }
   .caret.collapsed svg { transform: rotate(-90deg); }
   .name { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; padding: 5px 0; text-align: left; color: inherit; font-weight: 500; user-select: none; }
   .label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

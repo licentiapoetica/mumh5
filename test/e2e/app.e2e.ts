@@ -1743,26 +1743,29 @@ try {
     assert.equal(await page.locator('aside.panel h2', { hasText: 'Lobby' }).count(), 0, 'no channel panel on a single click');
     assert.equal(await page.locator('.chat h1', { hasText: 'Lobby' }).count(), 0, 'a voice channel you are not in has no chat');
     assert.equal(await page.locator('.me .who span').textContent(), 'Root');
-    // A second click on the selected channel opens its info; clicking another one then switches it
+    // No hidden second or third click: clicking the selected channel again changes nothing
     const infoPanelWasOpen = await page.locator('aside.panel').count() > 0;
     await page.locator('.channel .name', { hasText: 'Lobby' }).click();
-    await page.locator('aside.panel h2', { hasText: 'Lobby' }).waitFor();
-    assert.equal(await page.locator('.me .who span').textContent(), 'Root', 'still not joined');
+    await page.waitForTimeout(500);
+    assert.equal(await page.locator('aside.panel h2', { hasText: 'Lobby' }).count(), 0, 'a second click opens nothing');
+    // Keys on a focused name: arrows move the selection, Space shows the info, Escape closes it
     await page.locator('.channel .name', { hasText: 'Games' }).click();
+    await page.locator('.channel.selected', { hasText: 'Games' }).waitFor();
+    await page.keyboard.press('Space');
     await page.locator('aside.panel h2', { hasText: 'Games' }).waitFor();
-    // Another click on the channel it shows closes it again, without going to the X
-    await page.locator('.channel .name', { hasText: 'Games' }).click();
+    await page.keyboard.press('Space');
     await page.locator('aside.panel h2', { hasText: 'Games' }).waitFor({ state: 'detached' });
-    assert.equal(await page.locator('aside.panel').count() > 0, infoPanelWasOpen, 'closed the way the X does');
-    await page.locator('.channel .name', { hasText: 'Games' }).click();
+    await page.keyboard.press('Space');
     await page.locator('aside.panel h2', { hasText: 'Games' }).waitFor();
-    await page.locator('aside.panel').getByRole('button', { name: 'Close' }).first().click();
+    await page.keyboard.press('Escape');
     await page.locator('aside.panel h2', { hasText: 'Games' }).waitFor({ state: 'detached' });
-    // One close is enough: the panel goes back to how it was (closed, or the members list)
     assert.equal(await page.locator('aside.panel').count() > 0, infoPanelWasOpen, 'the panel is back to how it was');
-    await page.locator('.channel .name', { hasText: 'Lobby' }).click();
-    await page.locator('.channel.selected', { hasText: 'Lobby' }).waitFor();
-    console.log('ok: single click selects without opening a panel, a chat or joining');
+    const selectedBefore = await page.locator('.channel.selected .label').first().textContent();
+    await page.keyboard.press('ArrowDown');
+    if (await page.locator('.channel.selected .label').first().textContent() === selectedBefore) await page.keyboard.press('ArrowUp');
+    assert.notEqual(await page.locator('.channel.selected .label').first().textContent(), selectedBefore, 'arrows move the selection');
+    assert.equal(await page.locator('.me .who span').textContent(), 'Root', 'arrows do not join');
+    console.log('ok: single click selects, keys move and show the info');
 
     // Description marker: only on channels that have one. Resting on the row previews, clicking the marker pins the preview
     const marker = page.locator('.channel', { hasText: 'Lobby' }).getByRole('button', { name: 'Show description of Lobby' });
@@ -1782,21 +1785,11 @@ try {
       await page.mouse.move(700, 400);
       await page.locator('.desc-pop').waitFor({ state: 'detached' });
     }
+    // The marker is the visible way to the info: it opens the panel and closes it again
     await marker.click();
-    await page.locator('.desc-pop .html', { hasText: 'Welcome to the lobby' }).waitFor();
-    // Wider than the channel list, and on top of the chat beside it
-    const overChat = await page.locator('.desc-pop').evaluate(el => {
-      const r = el.getBoundingClientRect();
-      const chat = document.querySelector('.chat')!.getBoundingClientRect();
-      return r.right > chat.left && el.contains(document.elementFromPoint(r.right - 6, r.top + 6));
-    });
-    assert.ok(overChat, 'description opens over the chat');
-    // Opened on purpose, it stays when the pointer moves away; Escape closes it
-    await page.mouse.move(700, 400);
-    await page.waitForTimeout(800);
-    assert.equal(await page.locator('.desc-pop').count(), 1, 'pinned preview stays');
-    await page.keyboard.press('Escape');
-    await page.locator('.desc-pop').waitFor({ state: 'detached' });
+    await page.locator('aside.panel .html', { hasText: 'Welcome to the lobby' }).waitFor();
+    await marker.click();
+    await page.locator('aside.panel h2', { hasText: 'Lobby' }).waitFor({ state: 'detached' });
     // The menu shows the same in the side panel, which also names the people and has Join
     await page.locator('.channel .name', { hasText: 'Lobby' }).click({ button: 'right' });
     assert.equal(await page.getByRole('menuitem', { name: 'Channel info' }).count(), 0, 'one entry for the info');
@@ -1809,13 +1802,17 @@ try {
     await page.locator('aside.panel', { hasText: 'This channel has no description.' }).waitFor();
     assert.equal(await page.locator('aside.panel', { hasText: 'Loading' }).count(), 0, 'not loading');
     await page.locator('aside.panel').getByRole('button', { name: 'Close' }).first().click();
-    console.log('ok: description previews on hover and marker, the menu shows it in the panel');
+    console.log('ok: description previews on hover, the marker and the menu show it in the panel');
 
     // Channel messages only reach people inside the channel, so a voice channel has no chat from outside
     const lobby = [...bob.channels.values()].find(c => c.name === 'Lobby')!;
     admin.joinChannel(lobby.id);
     await new Promise(r => setTimeout(r, 300));
 
+    // Enter on a focused name joins
+    await page.locator('.channel .name', { hasText: 'Lobby' }).focus();
+    await page.keyboard.press('Enter');
+    await page.locator('.me .who span', { hasText: 'Lobby' }).waitFor();
     // Double click joins; the joined channel opens up
     await page.locator('.channel .name', { hasText: 'Games' }).dblclick();
     await page.locator('.me .who span', { hasText: 'Games' }).waitFor();
