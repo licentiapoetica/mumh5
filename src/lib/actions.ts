@@ -66,6 +66,19 @@ export function showServerCert(): void {
   };
 }
 
+// Shows a channel's info in the side panel, opening the panel if it was closed
+export function openChannelInfo(id: number): void {
+  if (session.panel.kind !== 'channel' || !ui.panelOpen) ui.channelInfoOpenedPanel = !ui.panelOpen;
+  session.showChannel(id);
+  ui.panelOpen = true;
+}
+
+// The X of the channel info: back to where the panel was before it showed the channel
+export function closeChannelInfo(): void {
+  session.closePanel();
+  if (ui.channelInfoOpenedPanel) ui.panelOpen = false;
+}
+
 // Right-click menu for a channel in the tree
 export function channelMenu(c: Channel): MenuItem[] {
   const here = session.self?.channelId === c.id;
@@ -105,7 +118,7 @@ export function channelMenu(c: Channel): MenuItem[] {
       label: t('menu.sendToChannel'), disabled: no(PERM.TextMessage),
       action: () => (ui.channelMessage = { id: c.id, server: session.server?.id ?? '' })
     }]),
-    { label: t('menu.channelInfo'), action: () => { session.showChannel(c.id); ui.panelOpen = true; } }
+    { label: t('menu.channelInfo'), action: () => openChannelInfo(c.id) }
   ];
   return [
     { header: true, label: c.name || t('userBar.root') },

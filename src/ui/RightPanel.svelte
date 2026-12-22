@@ -9,7 +9,7 @@
   import { store } from '../lib/settings.svelte.ts';
   import { menu } from '../lib/menu.svelte.ts';
   import { ui } from '../lib/ui.svelte.ts';
-  import { userMenu, changeNamePrompt } from '../lib/actions.ts';
+  import { userMenu, changeNamePrompt, closeChannelInfo } from '../lib/actions.ts';
   import { voice } from '../lib/audio/voice.svelte.ts';
   import { renderIncoming } from '../lib/html.ts';
   import { share } from '../lib/share.svelte.ts';
@@ -49,7 +49,7 @@
   {:else if channel && panel.kind === 'channel'}
     <header>
       <h2>{channel.name || t('userBar.root')}</h2>
-      <button class="icon-btn" onclick={() => session.closePanel()} aria-label={t('common.close')}><Icon name="x" size={18} /></button>
+      <button class="icon-btn" onclick={closeChannelInfo} aria-label={t('common.close')}><Icon name="x" size={18} /></button>
     </header>
     <div class="body">
       {#if description}

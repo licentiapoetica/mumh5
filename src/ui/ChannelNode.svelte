@@ -7,7 +7,7 @@
   import { session } from '../lib/session.svelte.ts';
   import { menu } from '../lib/menu.svelte.ts';
   import { ui } from '../lib/ui.svelte.ts';
-  import { channelMenu, userMenu, openProfile, voiceMark } from '../lib/actions.ts';
+  import { channelMenu, userMenu, openProfile, voiceMark, openChannelInfo } from '../lib/actions.ts';
   import { voice } from '../lib/audio/voice.svelte.ts';
   import { store } from '../lib/settings.svelte.ts';
   import { studio } from '../lib/theme-studio.svelte.ts';
@@ -231,7 +231,7 @@
     () => {
       const again = session.selectedChannel === channel.id || (session.panel.kind === 'channel' && ui.panelOpen);
       session.selectedChannel = channel.id;
-      if (again) { session.showChannel(channel.id); ui.panelOpen = true; }
+      if (again) openChannelInfo(channel.id);
     },
     () => { session.joinChannel(channel.id); onnavigate(); }
   ));
