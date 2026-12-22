@@ -263,6 +263,7 @@ try {
   for (const t of ['light', 'midnight', 'frost', 'win95', 'dark']) {
     await page.getByTitle('Settings').click();
     await tab('Appearance');
+    await page.getByRole('button', { name: /^Show all \d+ color schemes$/ }).click();
     await page.locator(`[data-theme-preview="${t}"]`).click();
     await page.waitForFunction(theme => (document.documentElement.dataset.theme || 'dark') === theme, t);
     // Clicking scrolled the list to the scheme; the picture shows it from the top

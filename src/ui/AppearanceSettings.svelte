@@ -37,11 +37,21 @@
     store.saveSettings();
   }
 
+  // The full list is long, so it stays closed until asked for; closed, it shows only the scheme in use
+  const open = $derived(ui.schemesOpen);
+  // A plugin just installed says "choose a scheme below", so its schemes must be there
+  let known = studio.schemes.length;
+  $effect(() => {
+    const n = studio.schemes.length;
+    if (n > known) ui.schemesOpen = true;
+    known = n;
+  });
   // With this many schemes the list can be narrowed by name and by dark or light
   let find = $state('');
   let shade = $state<'all' | 'dark' | 'light'>('all');
-  const shown = $derived(studio.schemes.filter(th => (shade === 'all' || (shade === 'light') === th.light)
-    && (!find.trim() || `${themeName(th)} ${themeNote(th)}`.toLowerCase().includes(find.trim().toLowerCase()))));
+  const shown = $derived(!open ? studio.schemes.filter(th => th.id === store.settings.theme)
+    : studio.schemes.filter(th => (shade === 'all' || (shade === 'light') === th.light)
+      && (!find.trim() || `${themeName(th)} ${themeNote(th)}`.toLowerCase().includes(find.trim().toLowerCase()))));
 
   function pick(id: ThemeId) {
     store.settings.theme = id;
@@ -145,14 +155,19 @@
 <ThemeLibrary />
 <ThemePluginSettings />
 <div class="narrow">
-  <input type="search" placeholder={t('appearance.findScheme')} aria-label={t('appearance.findScheme')} bind:value={find} />
-  <div class="shades" role="group" aria-label={t('common.show')}>
-    {#each ['all', 'dark', 'light'] as const as k (k)}
-      <button class:on={shade === k} aria-pressed={shade === k} onclick={() => (shade = k)}>{k === 'all' ? t('appearance.all', { n: studio.schemes.length }) : k === 'dark' ? t('theme.dark') : t('theme.light')}</button>
-    {/each}
-  </div>
+  <button class="btn" aria-expanded={open} aria-controls="scheme-list" onclick={() => (ui.schemesOpen = !open)}>
+    {open ? t('appearance.hideSchemes') : t('appearance.showSchemes', { n: studio.schemes.length })}
+  </button>
+  {#if open}
+    <input type="search" placeholder={t('appearance.findScheme')} aria-label={t('appearance.findScheme')} bind:value={find} />
+    <div class="shades" role="group" aria-label={t('common.show')}>
+      {#each ['all', 'dark', 'light'] as const as k (k)}
+        <button class:on={shade === k} aria-pressed={shade === k} onclick={() => (shade = k)}>{k === 'all' ? t('appearance.all', { n: studio.schemes.length }) : k === 'dark' ? t('theme.dark') : t('theme.light')}</button>
+      {/each}
+    </div>
+  {/if}
 </div>
-<div class="themes" role="radiogroup" aria-label={t('appearance.scheme')}>
+<div class="themes" id="scheme-list" role="radiogroup" aria-label={t('appearance.scheme')}>
   {#each shown as th (th.id)}
     {@const edit = studio.edits[th.id]}
     {@const on = store.settings.theme === th.id}
@@ -182,7 +197,7 @@
     </div>
   {/each}
 </div>
-{#if !shown.length}<p class="nothing">{t('appearance.noMatch')}</p>{/if}
+{#if open && !shown.length}<p class="nothing">{t('appearance.noMatch')}</p>{/if}
 
 <style>
   .role-opts { max-width: 280px; }

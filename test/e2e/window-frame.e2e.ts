@@ -230,6 +230,7 @@ try {
   await windowCorner(0);
   await page.waitForFunction(() => getComputedStyle(document.querySelector('.app-frame')!).borderTopLeftRadius === '48px');
   // A built-in scheme gets a frame only from the setting
+  await prefs.getByRole('button', { name: /^Show all \d+ color schemes$/ }).click();
   await prefs.getByRole('radio', { name: 'Dark', exact: true }).click();
   await caption.waitFor({ state: 'detached' });
   await frameChoice('App').click();
