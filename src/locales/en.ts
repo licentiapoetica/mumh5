@@ -1778,6 +1778,8 @@ export const en = {
   'rail.update': 'Update available',
   'rail.checkUpdates': 'Check for updates',
   'rail.checking': 'Checking for updates',
+  'rail.tipShow': 'Shows the update.',
+  'rail.tipCheck': 'Asks GitHub now.',
   'members.selectMac': 'Shift- or Cmd-click to select',
   'members.select': 'Shift- or Ctrl-click to select',
   'link.stalled': 'No answer from the server for {n} s',

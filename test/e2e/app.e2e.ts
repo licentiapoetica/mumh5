@@ -1052,6 +1052,13 @@ try {
   // The rail's update button keeps the marker and brings the bar back
   const railUpdate = page.locator('.rail').getByRole('button', { name: 'Update available' });
   assert.ok(await railUpdate.evaluate(b => b.classList.contains('new')));
+  // Its tooltip shows without hints: how the update stands and what a click does
+  await railUpdate.hover();
+  const railTip = page.getByRole('tooltip').filter({ hasText: 'The update is downloaded.' });
+  await railTip.getByText('Shows the update.').waitFor();
+  assert.equal(await railUpdate.getAttribute('title'), null, 'no native tooltip on top of it');
+  await page.mouse.move(600, 400);
+  await railTip.waitFor({ state: 'detached' });
   await railUpdate.click();
   await updateBar.getByRole('button', { name: 'Restart to update' }).waitFor();
   await updateBar.getByRole('button', { name: 'Not now' }).click();

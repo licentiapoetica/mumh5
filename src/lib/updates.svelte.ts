@@ -40,10 +40,18 @@ class Updates {
 
   readonly web = isWeb;
   readonly possible = desktop ? !!build.commit : /^[0-9a-f]{6,64}$/.test(webBuild);
+  // The server list's update button and its markers: desktop only. The browser build shows its
+  // bar by itself and a reload is the update, so a button there would only repeat it.
+  readonly inRail = this.possible && !isWeb;
 
   // Something to act on: a newer build, or one downloading or downloaded
   get available(): boolean {
     return !!this.info?.newer || this.install.phase === 'downloading' || this.install.phase === 'ready';
+  }
+
+  // The marker on the update button, and where that button is out of sight
+  get marked(): boolean {
+    return this.inRail && this.available;
   }
 
   get showBar(): boolean {
