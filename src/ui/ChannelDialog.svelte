@@ -53,6 +53,33 @@
   const canPermanent = $derived(session.can(parentId ?? 0, PERM.MakeChannel) !== false);
   $effect(() => { if (mode === 'create' && !canPermanent && canTemp) temporary = true; });
 
+  // Links, applied on save. Adding needs Link on both channels; a removal goes through either side
+  let links = $state<number[]>(initial ? [...initial.links] : []);
+  let linkPick = $state('');
+  const linkName = (id: number) => session.channel(id)?.name || t('userBar.root');
+  const mayRemoveLink = (other: number) => channelId != null && (session.mayUnlink(channelId) !== false || session.mayUnlink(other) !== false);
+  // Voice channels that could be linked, in name order
+  const linkChoices = $derived(channelId == null ? [] : session.channelIds()
+    .filter(id => id !== channelId && !links.includes(id) && !session.isText(id))
+    .map(id => ({ id, name: linkName(id), may: session.mayLink(channelId, id) !== false }))
+    .sort((a, b) => a.name.localeCompare(b.name)));
+  function addLink() {
+    const id = Number(linkPick);
+    if (linkPick !== '' && !links.includes(id)) links = [...links, id];
+    linkPick = '';
+  }
+  function saveLinks(ch: { links: Set<number> }): boolean {
+    if (!client || channelId == null) return false;
+    const add = links.filter(id => !ch.links.has(id));
+    const remove = [...ch.links].filter(id => !links.includes(id));
+    if (add.length || remove.length) {
+      const here = session.mayUnlink(channelId) !== false;
+      client.setLinks(channelId, add, here ? remove : []);
+      if (!here) for (const id of remove) client.setLinks(id, [], [channelId]);
+    }
+    return add.length + remove.length > 0;
+  }
+
   // Long descriptions arrive later; take them into the editor once they do
   const descPending = $derived(!!channel?.descriptionHash && !channel.description);
   let descLoaded = $state(!(initial?.descriptionHash && !initial?.description));
@@ -328,6 +355,7 @@
     if (position !== ch.position) fields.position = Number(position) || 0;
     if (maxUsers !== ch.maxUsers) fields.maxUsers = Number(maxUsers) || 0;
     if (Object.keys(fields).length) client.updateChannel(channelId, fields);
+    const linksChanged = !textChannel && saveLinks(ch);
     const saveRules = !!acl && (aclDirty || passwordChanged);
     if (acl && saveRules) {
       const rules = $state.snapshot(acl) as ChannelAcl;
@@ -336,7 +364,7 @@
       // Who holds Write on root may have changed
       if (isRoot) session.refreshAdmins();
     }
-    if (Object.keys(fields).length || saveRules) sounds.play('channelEdited');
+    if (Object.keys(fields).length || saveRules || linksChanged) sounds.play('channelEdited');
     onclose();
   }
 
@@ -388,6 +416,29 @@
         <input type="checkbox" bind:checked={textChannel} disabled={!textPossible} /> {t('channel.textChannel')}
       </label>
       {#if !textPossible}<p class="dim small">{t('channel.textNeeds')}</p>{/if}
+    {/if}
+    {#if mode === 'edit' && !textChannel}
+      <h4 title={t('links.help')}>{t('links.title')}</h4>
+      {#if links.length}
+        <ul class="members links">
+          {#each links as id (id)}
+            <li><span>{linkName(id)}</span>
+              <button class="link danger" disabled={!mayRemoveLink(id)} title={mayRemoveLink(id) ? undefined : t('links.needsOne')}
+                aria-label={t('links.removeOf', { name: linkName(id) })} onclick={() => (links = links.filter(x => x !== id))}>{t('common.remove')}</button></li>
+          {/each}
+        </ul>
+      {:else}
+        <p class="dim small">{t('links.none')}</p>
+      {/if}
+      <div class="target">
+        <select class="pick" aria-label={t('links.add')} bind:value={linkPick} title={t('links.help')}>
+          <option value="">{t('links.add')}</option>
+          {#each linkChoices as c (c.id)}
+            <option value={String(c.id)} disabled={!c.may}>{c.may ? c.name : t('links.noPermission', { name: c.name })}</option>
+          {/each}
+        </select>
+        <button class="btn" type="button" disabled={linkPick === ''} onclick={addLink}>{t('links.addButton')}</button>
+      </div>
     {/if}
     <p class="dim small">{t('channel.positionHelp')}</p>
   {:else if !acl}
@@ -547,6 +598,8 @@
   fieldset:disabled { opacity: 0.6; }
   .target { display: flex; gap: 6px; }
   .target select { width: 100px; flex: none; }
+  .target .pick { width: auto; flex: 1; min-width: 0; }
+  .links button:disabled { color: var(--text-faint); }
   .applies { display: flex; gap: 16px; flex-wrap: wrap; }
   .perms { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 13px; }
   .perms th { text-align: left; color: var(--text-faint); font-weight: 600; padding: 4px 6px; border-bottom: 1px solid var(--line); }

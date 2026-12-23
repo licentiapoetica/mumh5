@@ -2144,6 +2144,47 @@ try {
     await bobSees('access room removed', () => !chByName('Access Room'));
     console.log('ok: access presets, grid and checker');
 
+    // Channel links: linked from the menu, marked in the tree, removed in the channel dialog
+    admin.createChannel(0, 'Linked Room');
+    await bobSees('linked room', () => !!chByName('Linked Room'));
+    const linkedId = chByName('Linked Room')!.id;
+    const aliceChannel = () => [...bob.users.values()].find(u => u.name === 'alice')!.channelId;
+    await page.locator('.channel .name', { hasText: 'Linked Room' }).click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Link to my channel' }).click();
+    await bobSees('channels linked', () => !!chByName('Linked Room')?.links.has(aliceChannel()));
+    const linkedRow = page.locator('.channel', { has: page.locator('.name', { hasText: 'Linked Room' }) });
+    const linkMark = linkedRow.locator('.link.yours');
+    await linkMark.waitFor();
+    assert.equal(await linkMark.getAttribute('aria-label'), 'Linked to your channel: voice crosses between them');
+    // The pointer on the mark lights the channels of the group, yours among them, and opens the card
+    // that lists them; a click there brings the channel into view
+    await linkMark.hover();
+    await page.locator(`.channel.link-lit[data-channel="${aliceChannel()}"]`).waitFor();
+    const linkCard = page.getByRole('tooltip', { name: 'Linked to your channel: voice crosses between them' });
+    await linkCard.getByText('your channel', { exact: true }).waitFor();
+    await linkMark.click();
+    const pinnedCard = page.getByRole('dialog', { name: 'Linked to your channel: voice crosses between them' });
+    await pinnedCard.waitFor();
+    if (shots) await page.screenshot({ path: path.join(shots, 'channel-links.png') });
+    await pinnedCard.getByRole('button', { name: /your channel/ }).click();
+    await pinnedCard.waitFor({ state: 'detached' });
+    await page.waitForFunction(id => document.activeElement?.closest('.row.channel')?.getAttribute('data-channel') === String(id), aliceChannel());
+    await linkedRow.locator('.name').click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Unlink from my channel' }).waitFor();
+    await page.keyboard.press('Escape');
+    await linkedRow.locator('.name').click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Edit channel...' }).click();
+    const linkDlg = page.getByRole('dialog', { name: 'Channel: Linked Room' });
+    const mineName = bob.channels.get(aliceChannel())!.name || 'Root';
+    await linkDlg.getByRole('button', { name: `Remove the link to ${mineName}` }).click();
+    await linkDlg.getByText('Not linked to other channels.').waitFor();
+    await linkDlg.getByRole('button', { name: 'Save', exact: true }).click();
+    await bobSees('channels unlinked', () => chByName('Linked Room')?.links.size === 0);
+    await linkMark.waitFor({ state: 'detached' });
+    admin.removeChannel(linkedId);
+    await bobSees('linked room removed', () => !chByName('Linked Room'));
+    console.log('ok: channel links');
+
     // Roles: permission, look, member and access key in one dialog, enforced by the server
     const carol = await headless('carol');
     admin.register(carol.session!);

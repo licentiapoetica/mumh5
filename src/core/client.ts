@@ -785,6 +785,7 @@ export class MumbleClient extends Emitter<ClientEvents> {
         break;
       case 'ChannelRemove':
         this.channels.delete(msg.channel_id);
+        for (const ch of this.channels.values()) ch.links.delete(msg.channel_id);
         this.emit('channelRemove', msg.channel_id);
         break;
       case 'UserState':
@@ -901,9 +902,19 @@ export class MumbleClient extends Emitter<ClientEvents> {
     if (msg.temporary != null) ch.temporary = msg.temporary;
     if (msg.max_users != null) ch.maxUsers = msg.max_users;
     if (msg.can_enter != null) ch.canEnter = msg.can_enter;
-    if (msg.links?.length) ch.links = new Set(msg.links);
-    for (const l of msg.links_add ?? []) ch.links.add(l);
-    for (const l of msg.links_remove ?? []) ch.links.delete(l);
+    // Links go both ways, but Murmur announces a change only on the channel it was made on
+    const link = (other: number, on: boolean) => {
+      if (other === id) return;
+      if (on) { ch.links.add(other); this.channels.get(other)?.links.add(id); }
+      else { ch.links.delete(other); this.channels.get(other)?.links.delete(id); }
+    };
+    if (msg.links?.length) {
+      const next = new Set<number>(msg.links);
+      for (const l of ch.links) if (!next.has(l)) link(l, false);
+      for (const l of next) link(l, true);
+    }
+    for (const l of msg.links_add ?? []) link(l, true);
+    for (const l of msg.links_remove ?? []) link(l, false);
     this.emit('channel', ch);
   }
 
