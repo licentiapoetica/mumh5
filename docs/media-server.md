@@ -1,6 +1,6 @@
 # Media player in channels
 
-With a [mumble-media-application-gateway](https://github.com/lokoamigo/mumble-media-application-gateway) beside the Mumble server, a channel can have a media player: music, radio and video that everyone in the channel hears or sees at the same position. The media server is the source, not one of the people, so it goes on when whoever started it leaves. There is no bot in the channel and the Mumble server stays unmodified. Without a media server mumh5 shows nothing of this.
+With a [mumble-media-application-gateway](https://github.com/lokoamigo/mumble-media-application-gateway) beside the Mumble server, a channel can have a media player: music, radio and video that everyone in the channel hears or sees at the same position. The media server is the source, not one of the people, so it plays until the last person has left the channel; then it pauses and keeps its place. There is no bot in the channel and the Mumble server stays unmodified. Without a media server mumh5 shows nothing of this.
 
 ## Use
 
