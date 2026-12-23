@@ -45,6 +45,9 @@
     <label class="check"><input type="checkbox" bind:checked={s.audio} /> {t('cm.allowAudio')}</label>
     <label class="check"><input type="checkbox" bind:checked={s.video} /> {t('cm.allowVideo')}</label>
     <label class="check"><input type="checkbox" bind:checked={s.external} /> {t('cm.allowExternal')}</label>
+    {#if session.media.features.includes('youtube')}
+      <label class="check"><input type="checkbox" bind:checked={s.youtube} disabled={!s.external || !s.video} /> {t('cm.allowYoutube')}</label>
+    {/if}
     <div class="pair">
       <label for="cm-default">{t('cm.defaultVolume')}<input id="cm-default" type="number" min="0" max={s.maxVolume} bind:value={s.defaultVolume} /></label>
       <label for="cm-max">{t('cm.maxVolume')}<input id="cm-max" type="number" min="0" max="100" bind:value={s.maxVolume} /></label>

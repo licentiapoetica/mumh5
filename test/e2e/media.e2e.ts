@@ -2,6 +2,9 @@
 // mumble-media-server, which this script starts from a checkout next to this one.
 //   npm run build && MUMBLE_TEST_HOST=... MUMBLE_SUPERUSER_PASSWORD=... MUMBLE_ICE=... MUMBLE_ICE_SECRET=... \
 //   MEDIA_SERVER_DIR=../mumble-media [MUMPEER_API=... MUMPEER_API_SECRET=...] npm run test:e2e:media
+// E2E_INTERNET=1: also a title from YouTube Music. Its name comes from YouTube, the player is a stand-in below.
+// E2E_INTERNET=youtube: the real player (not behind a VPN). No jump then: YouTube sends a browser that a test
+// driver controls (navigator.webdriver) only the beginning of a title.
 // E2E_WEB=1: the second person uses the browser build through the gateway (needs npm run build:web).
 import './english.ts';
 import assert from 'node:assert/strict';
@@ -33,6 +36,28 @@ const dir = mkdtempSync(path.join(tmpdir(), 'mumh5-media-e2e-'));
 const tag = Date.now() % 1e6;
 const LISTEN = 19470 + Math.floor(Math.random() * 1000);
 const channelName = `Music ${tag}`;
+
+// Answers like YouTube's embedded player, with the time a jump takes there
+const STAND_IN = `<!doctype html><script>
+const id = location.pathname.split('/').pop();
+let at = Number(new URLSearchParams(location.search).get('start')) || 0, since = Date.now(), state = 3, volume = 1, muted = false;
+const now = () => state === 1 ? at + (Date.now() - since) / 1000 : at;
+const tell = () => parent.postMessage(JSON.stringify({ event: 'infoDelivery', info: { playerState: state, currentTime: now(), duration: 201.6, videoData: { video_id: id, isLive: false } } }), '*');
+const go = (s, to = now()) => { at = to; since = Date.now(); state = s; tell(); };
+let timer; const load = to => { go(3, to); clearTimeout(timer); timer = setTimeout(() => go(1), 400); };
+window.standIn = { get currentTime() { return now(); }, get paused() { return state !== 1; }, get volume() { return volume; }, get muted() { return muted; } };
+onmessage = e => {
+  const { event, func, args = [] } = JSON.parse(e.data);
+  if (event === 'listening') tell();
+  if (func === 'playVideo' && state !== 1) load(now());
+  if (func === 'pauseVideo') { clearTimeout(timer); go(2); }
+  if (func === 'seekTo') state === 2 ? go(2, args[0]) : load(args[0]);
+  if (func === 'setVolume') volume = args[0] / 100;
+  if (func === 'mute') muted = true;
+  if (func === 'unMute') muted = false;
+};
+setInterval(tell, 250); load(at);
+</script>`;
 
 async function until<T>(fn: () => T | Promise<T>, what: string, ms = 15000): Promise<NonNullable<T>> {
   for (const end = Date.now() + ms; ;) {
@@ -267,6 +292,64 @@ try {
   await player(bob).getByText('Short song').waitFor();
   await flows(bob, 'audio');
   ok('upload, library, playlist, next');
+
+  if (process.env.E2E_INTERNET) {
+    const real = process.env.E2E_INTERNET === 'youtube';
+    if (!real) for (const page of [boss, bob]) await page.context().route('https://www.youtube-nocookie.com/**', r => r.fulfill({ contentType: 'text/html', body: STAND_IN }));
+    const clip = async (page: Page) => {
+      const frame = page.frames().find(f => f.url().startsWith('https://www.youtube-nocookie.com/embed/'));
+      return frame ? frame.evaluate(() => { const v = document.querySelector('video') ?? (window as any).standIn as HTMLVideoElement | undefined; return v && { at: v.currentTime, when: Date.now(), paused: v.paused, volume: v.volume, muted: v.muted }; }).catch(() => null) : null;
+    };
+    const apart = async () => {
+      const [a, b] = await Promise.all([clip(boss), clip(bob)]);
+      return a && b && !a.paused && !b.paused ? Math.abs((a.at - a.when / 1000) - (b.at - b.when / 1000)) : 99;
+    };
+    const together = async (what: string) => {
+      await until(async () => await apart() < 0.5, `the same position after ${what}`, 30000);
+      await delay(1500);
+      console.log(`   ${what}: ${(await apart()).toFixed(2)} s apart`);
+    };
+    await player(boss).getByRole('button', { name: 'Queue', exact: true }).click();
+    await dialog.getByLabel('Address', { exact: true }).fill('https://music.youtube.com/watch?v=J7p4bzqLvCw&si=test');
+    await dialog.getByRole('button', { name: 'Play now' }).click();
+    await dialog.getByText('Blinding Lights').waitFor();
+    await dialog.getByRole('button', { name: 'Close' }).last().click();
+    // YouTube is asked for nothing before each person agrees
+    for (const page of [boss, bob]) {
+      await page.getByRole('button', { name: 'Play from YouTube' }).waitFor();
+      assert.equal(page.frames().some(f => /youtube/.test(f.url())), false, 'no frame before consent');
+    }
+    await boss.getByRole('button', { name: 'Play from YouTube' }).click();
+    await until(async () => (await clip(boss))?.paused === false, 'the title at boss', 25000);
+    await bob.getByRole('button', { name: 'Play from YouTube' }).click();
+    await together('joining later');
+    await player(bob).getByText(/3:2[12]/).waitFor(); // the length, learned from the players
+    if (!real) {
+    await player(boss).getByLabel('Position').fill('100');
+    await until(async () => ((await clip(bob))?.at ?? 0) >= 99, 'the jump at bob', 20000);
+    await until(async () => ((await clip(bob))?.at ?? 0) > 101 && ((await clip(boss))?.at ?? 0) > 101, 'both to play on after the jump', 25000);
+    await together('a jump');
+    }
+    if (process.env.SHOTS_DIR) await boss.screenshot({ path: path.join(process.env.SHOTS_DIR, 'media-youtube.png') });
+    await player(boss).getByRole('button', { name: 'Pause', exact: true }).click();
+    await until(async () => (await clip(boss))?.paused && (await clip(bob))?.paused, 'the pause for both');
+    await player(boss).getByRole('button', { name: 'Play', exact: true }).click();
+    await together('a pause');
+    await player(bob).getByLabel('Your volume').fill('0.5');
+    await until(async () => { const c = await clip(bob); return c && !c.muted && Math.abs((await clip(boss))!.volume - c.volume) > 0.01; }, 'a volume of their own');
+    // The sound goes on when something else is shown, in the same frame
+    await bob.getByRole('button', { name: 'Small, in the corner' }).click();
+    await bob.locator('.youtube.docked').waitFor();
+    if (process.env.SHOTS_DIR) await bob.screenshot({ path: path.join(process.env.SHOTS_DIR, 'media-youtube-small.png') });
+    await together('made small');
+    await bob.locator('.youtube.docked').getByRole('button', { name: 'Back above the chat' }).click();
+    // Mixed queue: back to a file from the media server
+    await player(boss).getByRole('button', { name: 'Previous', exact: true }).click();
+    await player(bob).getByText('Short song').waitFor();
+    await until(async () => !(await clip(bob)), 'the frame to go');
+    await flows(bob, 'audio');
+    ok('a title from YouTube Music, in step, between files');
+  }
 
   // Leaving the channel ends it for the one who leaves only
   await boss.locator('.sidebar .channel, .sidebar').getByText('Root', { exact: true }).first().dblclick();

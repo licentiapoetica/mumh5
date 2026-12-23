@@ -284,6 +284,15 @@
     <h3>{t('cm.title')}</h3>
     <label class="check"><input type="checkbox" bind:checked={s.mediaServer} onchange={() => { store.saveSettings(); for (const one of sessions.list) one.media.settingChanged(); }} /> {t('cm.use')}</label>
     <p class="help">{t('cm.useHelp')}</p>
+    <label for="s-cm-yt">{t('cm.youtubeSetting')}</label>
+    <select id="s-cm-yt" bind:value={s.channelYoutube} onchange={() => store.saveSettings()}>
+      <option value="ask">{t('cm.youtubeSettingAsk')}</option>
+      <option value="always">{t('cm.youtubeSettingAlways')}</option>
+    </select>
+    {#if desktop}
+      <label class="check"><input type="checkbox" bind:checked={s.youtubeFilter} onchange={() => store.saveSettings()} /> {t('cm.youtubeFilter')}</label>
+      <p class="help">{t('cm.youtubeFilterHelp')}</p>
+    {:else}<p class="help">{t('cm.youtubeFilterWeb')}</p>{/if}
     <h3>{t('settings.embeds')}</h3>
     <label for="s-media">{t('settings.mediaLinks')}</label>
     <select id="s-media" bind:value={s.mediaLinks} onchange={saveFiles}>

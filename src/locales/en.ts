@@ -2305,7 +2305,25 @@ export const en = {
   'cm.error.lost': 'The connection to the media server was lost.',
   'cm.error.source': 'The source stopped working.',
   'cm.error.blockedSound': 'The browser blocked the sound. Click Leave, then Listen again.',
-  'cm.error.failed': 'That did not work.'
+  'cm.error.failed': 'That did not work.',
+  'cm.youtubePlayer': 'YouTube player',
+  'cm.youtubeAsk': 'This title comes from YouTube. Your mumh5 plays it from there directly, so Google sees your IP address.',
+  'cm.youtubePlay': 'Play from YouTube',
+  'cm.youtubeAlways': 'Always',
+  'cm.youtubeFailed': 'YouTube does not play this title for you',
+  'cm.small': 'Small, in the corner',
+  'cm.large': 'Back above the chat',
+  'cm.allowYoutube': 'Allow YouTube and YouTube Music',
+  'cm.addressHintYoutube': 'Address of a file, station or playlist, or a YouTube link',
+  'cm.partial': 'Added {n} titles. The playlist may have more: without a key for its API, YouTube names only the first ones.',
+  'cm.youtubeSetting': 'YouTube titles in the media player',
+  'cm.youtubeSettingAsk': 'Ask after each click on Listen',
+  'cm.youtubeSettingAlways': 'Play without asking',
+  'cm.youtubeFilter': 'Keep ads out of this player',
+  'cm.youtubeFilterHelp': 'YouTube can change its player at any time. If a title does not start, turn this off and listen again.',
+  'cm.youtubeFilterWeb': 'In the browser version mumh5 cannot keep ads out of YouTube\'s player. An ad blocker in your browser can.',
+  'cm.error.youtubeOff': 'YouTube is not allowed in this channel.',
+  'cm.error.notEmbeddable': 'YouTube does not let this title play here. Either its owner does not allow it, or YouTube asks for a sign-in, which often happens with a VPN.'
 };
 
 export type Key = keyof typeof en;

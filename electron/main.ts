@@ -21,6 +21,7 @@ import type { DesktopFrame } from '../src/lib/theme-plugin.ts';
 import type { WindowFrameState } from '../src/lib/native.ts';
 import { watchKWinSnap } from './kwin-snap.ts';
 import { watchX11Snap } from './x11-snap.ts';
+import { YouTubeFilter } from './youtube-filter.ts';
 
 const devUrl = process.env.VITE_DEV_SERVER_URL;
 
@@ -714,6 +715,9 @@ function switchPopups() {
   }
 }
 
+let youtubeFilter: YouTubeFilter | null = null;
+ipcMain.handle('youtube:filter', (e, on: unknown) => (e.sender === mainView?.webContents ? youtubeFilter?.set(on === true) ?? false : false));
+
 function createWindow() {
   const view = new WebContentsView({
     webPreferences: {
@@ -730,6 +734,7 @@ function createWindow() {
     }
   });
   const contents = view.webContents;
+  youtubeFilter = new YouTubeFilter(contents);
   mainView = view;
   requestedFrameMode = savedFrameMode();
   frameMode = requestedFrameMode;

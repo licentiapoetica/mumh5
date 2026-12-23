@@ -66,6 +66,8 @@ export interface Settings {
   shareVolume: number;    // volume of streams we watch, 0 to 1
   mediaVolume: number;    // volume of videos and sounds in the chat, 0 to 1
   mediaServer: boolean;   // use the media server a Mumble server names (shared music and video in channels)
+  channelYoutube: 'ask' | 'always'; // YouTube titles in a channel's media player: ask after each Listen, or play
+  youtubeFilter: boolean; // desktop: keep ads out of that player
   channelMediaVolume: number; // our own volume of a channel's media player, 0 to 1
   screenShareRoute: ScreenShareRoute;
   relayServer: string;    // a mumh5 web proxy whose STUN and relay to use for screen sharing
@@ -152,6 +154,8 @@ const defaults: Settings = {
   mediaVolume: 1,
   mediaServer: true,
   channelMediaVolume: 0.7,
+  channelYoutube: 'ask',
+  youtubeFilter: true,
   screenShareRoute: 'automatic',
   relayServer: '',
   stunServer: '',
@@ -190,7 +194,7 @@ const PARTS: Record<keyof Settings, SettingsPart> = {
   shareQuality: 'sharing', shareResolution: 'sharing', shareContent: 'sharing', shareVolume: 'sharing', screenShareRoute: 'sharing', relayServer: 'sharing', stunServer: 'sharing',
   shareNoticeSeen: 'kept',
   mediaVolume: 'files',
-  mediaServer: 'files', channelMediaVolume: 'files',
+  mediaServer: 'files', channelMediaVolume: 'files', channelYoutube: 'files', youtubeFilter: 'files',
   hints: 'accessibility',
   language: 'accessibility',
   updateCheck: 'about',

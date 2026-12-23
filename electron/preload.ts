@@ -40,6 +40,8 @@ contextBridge.exposeInMainWorld('mumh5Native', {
   updateTray: (state: unknown) => ipcRenderer.send('tray:update', state),
   attention: () => ipcRenderer.send('window:attention'),
   showWindow: () => ipcRenderer.send('window:show'),
+  // Resolves once the filter is (or is not) in place
+  youtubeFilter: (on: boolean): Promise<boolean> => ipcRenderer.invoke('youtube:filter', on),
   raiseWindow: (name: string) => ipcRenderer.send('window:raise', name),
   windowFrame: {
     setMode: (mode: DesktopFrame) => ipcRenderer.send('window:setFrameMode', mode),

@@ -42,6 +42,8 @@ export function mediaErrorText(e: unknown): string {
     case 'unsupported': return t('cm.error.unsupported');
     case 'external-off': return t('cm.error.externalOff');
     case 'audio-off': return t('cm.error.audioOff');
+    case 'youtube-off': return t('cm.error.youtubeOff');
+    case 'not-embeddable': return t('cm.error.notEmbeddable');
     case 'video-off': return t('cm.error.videoOff');
     case 'not-allowed': return t('cm.error.notAllowed');
     case 'server-busy': case 'channel-full': return t('cm.error.busy');
@@ -68,6 +70,11 @@ export class MediaSession {
   /** Host of a media server left alone because of the route setting */
   skipped = $state('');
   uploadMb = $state(0);
+  features = $state<string[]>([]);
+  /** Agreed to YouTube since the last click on Listen */
+  youtubeAgreed = $state(false);
+  /** Our own YouTube player cannot play the current title */
+  youtubeError = $state(false);
   listening = $state<Listening | null>(null);
   /** The picture, while there is one to show */
   picture = $state.raw<MediaStream | null>(null);
@@ -180,6 +187,7 @@ export class MediaSession {
         this.routes = Array.isArray(m.routes) ? m.routes : [];
         this.version = String(m.version ?? '');
         this.uploadMb = Number(m.uploadMb) || 0;
+        this.features = Array.isArray(m.features) ? m.features : [];
         break;
       case 'ready':
         this.available = true;
@@ -250,6 +258,7 @@ export class MediaSession {
 
   /** Left the Mumble server. */
   close(): void {
+    this.youtubeAgreed = false;
     this.nonce = '';
     this.delay = RETRY_MIN;
     this.disconnect();
@@ -312,6 +321,25 @@ export class MediaSession {
       xhr.send(file);
     });
     return { done, cancel: () => xhr.abort() };
+  }
+
+  // Titles from YouTube: the media server keeps the time, YouTube's player here plays them
+
+  /** The title to play here now, while we listen. */
+  get youtube(): { channel: number; item: MediaItem; status: MediaState['status'] } | null {
+    const l = this.listening;
+    const state = l?.state === 'live' ? this.channels[l.channel] : undefined;
+    return state?.item?.youtube && state.status !== 'stopped' ? { channel: state.id, item: state.item, status: state.status } : null;
+  }
+  /** "Mumpeer only" promises no unnoticed direct connection, so there "always" does not count. */
+  get youtubeAllowed(): boolean {
+    return this.youtubeAgreed || (store.settings.channelYoutube === 'always' && store.settings.screenShareRoute !== 'relay-only');
+  }
+  report(item: string, fields: object): void { this.ask('report', { ...fields, item }).catch(() => {}); }
+  /** Own and shared volume together, 0 to 1. */
+  loudness(channel: number): number {
+    const own = Math.min(1, Math.max(0, Number(store.settings.channelMediaVolume) || 0));
+    return this.muted ? 0 : own * (this.channels[channel]?.volume ?? 100) / 100;
   }
 
   // Listening: only after a click, and only in our own channel
@@ -461,6 +489,7 @@ export class MediaSession {
 
   leave(): void {
     if (!this.listening) return;
+    this.youtubeAgreed = false;
     this.end();
     this.ask('leave').catch(() => {});
   }

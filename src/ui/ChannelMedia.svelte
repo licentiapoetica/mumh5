@@ -32,6 +32,7 @@
     if (player.error && !active) return mediaErrorText(player.error);
     if (listening && listening.state !== 'live') return t('cm.connecting');
     if (player.status === 'buffering') return t('cm.buffering');
+    if (listening && item?.youtube) return 'YouTube';
     if (listening) return listening.route === 'relay' ? t('cm.viaRelay') : t('cm.connected');
     return '';
   });
@@ -99,7 +100,7 @@
       <div class="mine">
         {#if listening}
           <button class="btn small" onclick={() => media.leave()}>{t('cm.leave')}</button>
-          {#if item?.kind === 'video'}
+          {#if item?.kind === 'video' && !item.youtube}
             <button class="icon-btn" title={media.hidden ? t('cm.showPicture') : t('cm.hidePicture')} aria-label={media.hidden ? t('cm.showPicture') : t('cm.hidePicture')} onclick={() => media.showPicture(media.hidden)}><Icon name={media.hidden ? 'eye-off' : 'eye'} size={16} /></button>
           {/if}
           <button class="icon-btn" title={media.muted ? t('userBar.unmute') : t('userBar.mute')} aria-label={media.muted ? t('cm.unmute') : t('cm.mute')} aria-pressed={media.muted} onclick={() => media.toggleMute()}><Icon name={media.muted || !own ? 'volume-off' : 'volume'} size={16} /></button>

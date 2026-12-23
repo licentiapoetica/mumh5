@@ -66,6 +66,10 @@ class Ui {
   channelDialog = $state<{ mode: 'create'; parent: number } | { mode: 'edit'; id: number; tab?: 'general' | 'permissions' | 'groups' | 'media' } | null>(null);
   // Queue, library and playlists of a channel's media player
   mediaDialog = $state<number | null>(null);
+  // The place the stage keeps free for the YouTube player, the player itself, and whether it was made small
+  youtubeSlot = $state.raw<HTMLElement | null>(null);
+  youtubeBox = $state.raw<HTMLElement | null>(null);
+  youtubeSmall = $state(false);
   // Roles, members and access keys of the current server; userId: the person to open on
   rolesDialog = $state<{ tab?: 'roles' | 'members' | 'keys'; userId?: number | null } | null>(null);
   // Session whose connection information is shown

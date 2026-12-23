@@ -1,0 +1,187 @@
+<script lang="ts">
+  import Icon from './Icon.svelte';
+  import { command, embedUrl, Follower, LISTENING, readMessage, YT, YT_ORIGIN } from '../core/youtube-embed.ts';
+  import { t } from '../lib/i18n.svelte.ts';
+  import { desktop } from '../lib/native.ts';
+  import { sessions } from '../lib/session.svelte.ts';
+  import { store } from '../lib/settings.svelte.ts';
+  import { ui } from '../lib/ui.svelte.ts';
+
+  // The channel's current title in YouTube's own player, kept at the media server's position. It
+  // lives beside the app's views and only lies over the place the stage keeps free for it: moved
+  // in the page a frame starts anew, so switching the server or opening Home would stop the
+  // sound. Without such a place it sits small in the corner. YouTube wants it visible.
+  const media = $derived(sessions.list.find(s => s.media.youtube)?.media ?? null);
+  const current = $derived(media?.youtube ?? null);
+  const video = $derived(current?.item.youtube ?? '');
+  const wanted = $derived(!!current && media!.youtubeAllowed);
+
+  let box = $state<HTMLElement>();
+  let frame = $state<HTMLIFrameElement>();
+  let src = $state('');
+  let playing = $state(false);
+
+  // As told by the frame
+  let at = 0, atTime = 0, playState: number = YT.unstarted, shown = '', length = 0, live = false, failed = false, retried = false, stateSince = 0;
+  const follower = new Follower();
+  let loaded = '', item = '', reportedLength = 0, lastReady = 0, lastPush = 0;
+  const send = (func: string, ...args: unknown[]) => frame?.contentWindow?.postMessage(command(func, ...args), YT_ORIGIN);
+
+  // The filter has to be in place before the frame loads anything
+  let round = 0;
+  $effect(() => {
+    if (!wanted) { round++; src = ''; loaded = ''; item = ''; playing = false; desktop?.youtubeFilter(false).catch(() => {}); return; }
+    if (src || !video) return;
+    const mine = ++round, first = video;
+    (desktop && store.settings.youtubeFilter ? desktop.youtubeFilter(true) : Promise.resolve(false)).catch(() => false).then(() => {
+      if (mine !== round || !current) return;
+      forget(first);
+      src = embedUrl(first, media!.position(current.channel), location.origin);
+    });
+  });
+  $effect(() => () => { desktop?.youtubeFilter(false).catch(() => {}); });
+
+  function forget(next: string) {
+    loaded = next;
+    retried = false;
+    shown = ''; at = 0; atTime = 0; length = 0; live = false; failed = false; playState = YT.unstarted; stateSince = performance.now(); reportedLength = 0;
+    if (media) media.youtubeError = false;
+    follower.reset();
+  }
+
+  function message(e: MessageEvent) {
+    if (!frame || e.source !== frame.contentWindow || e.origin !== YT_ORIGIN) return;
+    const m = readMessage(e.data);
+    if (!m) return;
+    if (m.video) shown = m.video;
+    // 5 is the player's own trouble, which a second try often solves; the others are final
+    if (m.error === 5 && !retried) { retry(); return; }
+    if (m.error != null) { failed = true; if (media) media.youtubeError = true; report({ failed: true }); return; }
+    if (m.duration) length = m.duration;
+    if (m.live != null) live = m.live;
+    if (m.time != null) { at = m.time; atTime = performance.now(); }
+    if (m.state != null && m.state !== playState) { playState = m.state; stateSince = performance.now(); playing = m.state === YT.playing || m.state === YT.buffering; if (m.state === YT.playing && media) media.youtubeError = false; }
+  }
+  function retry() {
+    if (!current || !media) return;
+    retried = true;
+    playState = YT.unstarted;
+    stateSince = lastPush = performance.now();
+    follower.reset();
+    send('loadVideoById', { videoId: loaded, startSeconds: media.position(current.channel) });
+  }
+  const report = (fields: object) => { if (current) media?.report(current.item.id, fields); };
+
+  function hello() {
+    frame?.contentWindow?.postMessage(LISTENING, YT_ORIGIN);
+    for (const event of ['onStateChange', 'onError']) send('addEventListener', event);
+    volume();
+  }
+
+  const loudness = $derived(media && current ? media.loudness(current.channel) : 0);
+  function volume() { send('setVolume', Math.round(loudness * 100)); send(loudness ? 'unMute' : 'mute'); }
+  $effect(() => { void loudness; if (src) volume(); });
+
+  function tick() {
+    if (!src || !current || !media) return;
+    const now = performance.now();
+    const { status } = current;
+    const target = media.position(current.channel);
+    if (video !== loaded) {
+      // The next title in the same frame: no new load, and browsers let it play on
+      forget(video);
+      send('loadVideoById', { videoId: video, startSeconds: target });
+      return;
+    }
+    if (current.item.id !== item) { item = current.item.id; reportedLength = 0; }
+    if (failed || (shown && shown !== video)) return;
+    // The first message can be lost when the frame was not ready for it
+    if (!shown) { if (now - lastPush > 1000) { lastPush = now; hello(); } return; }
+
+    const actual = playState === YT.playing ? at + (now - atTime) / 1000 : at;
+    if (length && !live && Math.abs(length - (current.item.duration ?? 0)) > 1 && reportedLength !== length) { reportedLength = length; report({ duration: length }); }
+    if (live && !current.item.live && reportedLength !== -1) { reportedLength = -1; report({ live: true }); }
+
+    if (status === 'paused') {
+      if (playState === YT.playing || playState === YT.buffering) send('pauseVideo');
+      else if (!live && Math.abs(target - at) > 1 && now - lastPush > 2000) { lastPush = now; send('seekTo', target, true); }
+      return;
+    }
+    if (playState !== YT.playing) {
+      const over = !live && !!current.item.duration && target >= current.item.duration - 1;
+      const waited = now - stateSince;
+      if (playState === YT.buffering) {
+        // Paused while it loaded, it stays silent about it; and sometimes no more data comes at all
+        if (waited > 12000 && !retried) retry();
+        else if (waited > 25000) media.youtubeError = true;
+        else if (waited > 3000 && now - lastPush > 3000) { lastPush = now; send('playVideo'); }
+      } else if (!over && waited > 700 && now - lastPush > 1500) { lastPush = now; send('playVideo'); }
+      return;
+    }
+    if (live) { if (status === 'buffering') report({ ready: true }); return; }
+    if (status === 'buffering') {
+      // The clock starts with the first player that is there
+      const to = follower.step(target, actual, now, false);
+      if (to != null) send('seekTo', to, true);
+      else if (Math.abs(actual - target) < 3 && now - lastReady > 700) { lastReady = now; report({ ready: true }); }
+      return;
+    }
+    const to = follower.step(target, actual, now);
+    if (to != null) send('seekTo', to, true);
+  }
+  $effect(() => {
+    if (!src) return;
+    const timer = setInterval(tick, 500);
+    return () => clearInterval(timer);
+  });
+
+  // Over the stage's free place, or in the corner
+  let docked = $state(true);
+  $effect(() => {
+    if (!src || !box) return;
+    const node = box;
+    let last = '', id = 0;
+    const place = () => {
+      id = requestAnimationFrame(place);
+      const slot = !ui.youtubeSmall && !sessions.homeShown && media === sessions.active?.media ? ui.youtubeSlot : null;
+      const r = slot?.isConnected ? slot.getBoundingClientRect() : null;
+      const free = r && r.width >= 200 && r.height > 0 ? r : null;
+      const key = free ? [free.left, free.top, free.width, free.height].join() : 'dock';
+      if (key === last) return;
+      last = key;
+      docked = !free;
+      node.style.cssText = free ? `left:${free.left}px;top:${free.top}px;width:${free.width}px;height:${free.height}px` : '';
+    };
+    place();
+    return () => cancelAnimationFrame(id);
+  });
+  $effect(() => { ui.youtubeBox = src ? box ?? null : null; return () => { ui.youtubeBox = null; }; });
+</script>
+
+<svelte:window onmessage={message} />
+
+{#if src}
+  <section class="youtube" class:docked bind:this={box} aria-label={t('cm.youtubePlayer')}>
+    {#if docked}
+      <div class="bar">
+        <span>{current?.item.title}</span>
+        {#if ui.youtubeSmall}<button class="icon-btn" title={t('cm.large')} aria-label={t('cm.large')} onclick={() => (ui.youtubeSmall = false)}><Icon name="expand" size={14} /></button>{/if}
+        <button class="icon-btn" title={t('cm.leave')} aria-label={t('cm.leave')} onclick={() => media?.leave()}><Icon name="x" size={14} /></button>
+      </div>
+    {/if}
+    <!-- Clicks pass only while it does not play (a question from YouTube): one on the picture would pause it for you alone -->
+    <iframe bind:this={frame} {src} onload={hello} class:playing title={current?.item.title ?? 'YouTube'} allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
+      referrerpolicy="strict-origin-when-cross-origin" sandbox="allow-scripts allow-same-origin allow-presentation allow-popups"></iframe>
+  </section>
+{/if}
+
+<style>
+  /* Under drawers, menus and dialogs, which start at 15 */
+  .youtube { position: fixed; z-index: 13; display: flex; flex-direction: column; background: #000; }
+  .docked { z-index: 14; right: 16px; bottom: 96px; width: 356px; height: 232px; max-width: calc(100vw - 32px); border: 1px solid var(--line-strong); box-shadow: 0 4px 16px rgb(0 0 0 / 0.4); }
+  .bar { flex: none; display: flex; align-items: center; height: 30px; padding: 0 2px 0 8px; font-size: 12px; color: var(--text-dim); background: var(--bg-1); }
+  .bar span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .bar .icon-btn { width: 26px; height: 26px; }
+  iframe { flex: 1; min-height: 0; width: 100%; border: 0; }
+  iframe.playing { pointer-events: none; }
+</style>

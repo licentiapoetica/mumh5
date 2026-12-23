@@ -72,6 +72,8 @@ interface NativeApi extends PlatformApi {
   showWindow(): void;
   // Bring one of the app's pop-up windows forward, by its frame name
   raiseWindow(name: string): void;
+  // Keep ads out of the YouTube player of a channel (electron/youtube-filter.ts); false: not possible
+  youtubeFilter(on: boolean): Promise<boolean>;
   windowFrame: {
     setMode(mode: DesktopFrame): void;
     control(action: 'minimize' | 'maximize' | 'close', popup?: string): void;

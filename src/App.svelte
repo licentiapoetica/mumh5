@@ -20,6 +20,7 @@
   import ToolbarEditor from './ui/ToolbarEditor.svelte';
   import UserInfoDialog from './ui/UserInfoDialog.svelte';
   import ChannelDialog from './ui/ChannelDialog.svelte';
+  import YouTubePlayer from './ui/YouTubePlayer.svelte';
   import MediaDialog from './ui/MediaDialog.svelte';
   import PublicServers from './ui/PublicServers.svelte';
   import ServerInfoDialog from './ui/ServerInfoDialog.svelte';
@@ -359,6 +360,7 @@
 {#if ui.channelDialog && session.status === 'connected'}
   {#key ui.channelDialog}<ChannelDialog {...ui.channelDialog} onclose={() => (ui.channelDialog = null)} />{/key}
 {/if}
+<YouTubePlayer />
 {#if ui.mediaDialog != null && session.media.channels[ui.mediaDialog]}
   {#key ui.mediaDialog}<MediaDialog id={ui.mediaDialog} onclose={() => (ui.mediaDialog = null)} />{/key}
 {/if}

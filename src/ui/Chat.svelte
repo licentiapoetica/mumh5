@@ -92,7 +92,7 @@
   </header>
   {/if}
 
-  {#if session.media.picture}<MediaStage />{/if}
+  {#if session.media.picture || session.media.youtube}<MediaStage />{/if}
   {#if session.status === 'connected'}<VoiceStage always={showStage} {videoOnly} />{/if}
 
 

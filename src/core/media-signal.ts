@@ -63,12 +63,14 @@ export interface MediaItem {
   favorite?: boolean;
   file?: boolean;
   size?: number;
+  /** Video id: played here in YouTube's own player */
+  youtube?: string;
 }
 
 export interface MediaState {
   id: number;
   rights: Record<MediaRight, boolean>;
-  allow: { audio: boolean; video: boolean; external: boolean };
+  allow: { audio: boolean; video: boolean; external: boolean; youtube?: boolean };
   rev: number;
   playRev: number;
   queueRev: number;
@@ -97,6 +99,7 @@ export interface MediaSettings {
   audio: boolean;
   video: boolean;
   external: boolean;
+  youtube?: boolean;
   defaultVolume: number;
   maxVolume: number;
   rules: Record<MediaRight, string[]>;
