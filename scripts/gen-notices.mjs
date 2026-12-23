@@ -1,15 +1,16 @@
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import * as esbuild from 'esbuild';
+import { build } from 'vite';
 import { options as electronOptions } from './build-electron.mjs';
 
 // Writes the npm part of THIRD_PARTY_NOTICES.md: the full license text of every package that ends up in
 // the app. The file ships with the desktop app, where node_modules is gone, so the texts have to be in it.
-// esbuild finds the packages: every file in src/ is an entry (so workers and worklets count), .svelte files
-// by their scripts plus the Svelte runtime the compiler imports, and the Electron entries as
-// scripts/build-electron.mjs bundles them. Packages kept external there ship as node_modules with their
-// dependencies. `--check` only compares.
+// The renderer's packages come from Vite's own license list (build.license, from a build that writes
+// nothing); the Electron main and preload packages from esbuild bundling them as
+// scripts/build-electron.mjs does. Packages kept external there ship as node_modules with their
+// dependencies. Release builds run this before packaging; `--check` only compares.
 
 const START = '<!-- npm-notices:start -->';
 const END = '<!-- npm-notices:end -->';
@@ -23,73 +24,27 @@ const MISSING = { x11: 'x11.txt' };
 const UNTEXTED = {
   'lazy-val': 'MIT according to its package.json, author Vladimir Krivosheev. Neither the package nor its repository includes a license text.'
 };
-// What compiled components import besides their own scripts.
-const SVELTE_RUNTIME = "import 'svelte/internal/client';\nimport 'svelte/internal/disclose-version';\n";
-const ASSETS = ['.css', '.wasm', '.zip', '.bin', '.png', '.svg', '.woff', '.woff2', '.ttf', '.json'];
 
-function* files(dir) {
-  for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    const path = join(dir, entry.name);
-    if (entry.isDirectory()) yield* files(path);
-    else if (/\.(ts|js|mjs|svelte)$/.test(entry.name) && !entry.name.endsWith('.d.ts')) yield path;
-  }
+// The web build bundles the same packages (checked when this was written), so the desktop one stands for both.
+async function rendererPackages(root) {
+  const fileName = 'licenses.json';
+  const result = await build({ root, logLevel: 'error', build: { write: false, emptyOutDir: false, license: { fileName } } });
+  const file = (Array.isArray(result) ? result : [result]).flatMap(r => r.output).find(f => f.fileName === fileName);
+  if (!file) throw new Error('Vite wrote no license list');
+  return JSON.parse(file.source);
 }
 
-// Only what is bundled matters here, so a component is its script blocks.
-const svelteScripts = {
-  name: 'svelte-scripts',
-  setup(build) {
-    build.onLoad({ filter: /\.svelte$/ }, ({ path }) => {
-      const code = readFileSync(path, 'utf8');
-      const scripts = [...code.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/g)].map(m => m[1]).join('\n');
-      return { contents: `${SVELTE_RUNTIME}${scripts}\nexport default {};\n`, loader: 'ts', resolveDir: dirname(path) };
-    });
-  }
-};
-
-// Vite's ?url, ?raw and ?worker&url give a string; the file itself still ships, so the stub imports it.
-const queries = {
-  name: 'queries',
-  setup(build) {
-    build.onResolve({ filter: /\?[\w&]+$/ }, async args => {
-      const result = await build.resolve(args.path.replace(/\?[\w&]+$/, ''), { kind: args.kind, resolveDir: args.resolveDir });
-      return result.errors.length ? { errors: result.errors } : { path: result.path, namespace: 'query' };
-    });
-    build.onLoad({ filter: /.*/, namespace: 'query' }, ({ path }) => ({
-      contents: `import ${JSON.stringify(path)};\nexport default '';\n`,
-      loader: 'js',
-      resolveDir: dirname(path)
-    }));
-  }
-};
-
-function packagesIn(metafile, root) {
-  const names = new Set();
+async function mainPackageDirs(root) {
+  const { metafile } = await esbuild.build({ ...electronOptions, absWorkingDir: root, write: false, metafile: true, sourcemap: false, logLevel: 'silent' });
+  const dirs = new Set();
   for (const input of Object.keys(metafile.inputs)) {
-    // Namespaced inputs: our ?url stubs (the file they import is listed too) and (disabled): browser stubs.
-    if (/^[^/\\]+:/.test(input)) continue;
     const path = input.replace(/\\/g, '/');
     const at = path.lastIndexOf('node_modules/');
     if (at < 0) continue;
     const rest = path.slice(at + 'node_modules/'.length).split('/');
-    names.add(join(root, path.slice(0, at), 'node_modules', ...rest.slice(0, rest[0].startsWith('@') ? 2 : 1)));
+    dirs.add(join(root, path.slice(0, at), 'node_modules', ...rest.slice(0, rest[0].startsWith('@') ? 2 : 1)));
   }
-  return names;
-}
-
-async function bundledPackages(root) {
-  const loader = Object.fromEntries(ASSETS.map(ext => [ext, 'empty']));
-  const common = { absWorkingDir: root, bundle: true, write: false, metafile: true, logLevel: 'silent', loader, outdir: 'notices-out' };
-  const renderer = await esbuild.build({
-    ...common,
-    entryPoints: [...files(join(root, 'src'))],
-    platform: 'browser',
-    format: 'esm',
-    conditions: ['svelte', 'browser'],
-    plugins: [svelteScripts, queries]
-  });
-  const main = await esbuild.build({ ...electronOptions, ...common, sourcemap: false });
-  return { dirs: new Set([...packagesIn(renderer.metafile, root), ...packagesIn(main.metafile, root)]), external: electronOptions.external };
+  return dirs;
 }
 
 function findPackage(name, from, root) {
@@ -131,11 +86,19 @@ function fence(text) {
   return `${ticks}\n${text.replace(/\s+$/, '')}\n${ticks}`;
 }
 
-export async function collect(root) {
-  const { dirs, external } = await bundledPackages(root);
+export async function collect(cwd) {
+  const root = resolve(cwd);
+  const dirs = await mainPackageDirs(root);
+  // Vite's entries are matched to their installed copy, so both halves read texts the same way.
+  const fromVite = [];
+  for (const entry of await rendererPackages(root)) {
+    const dir = findPackage(entry.name, root, root);
+    if (dir && JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')).version === entry.version) dirs.add(dir);
+    else fromVite.push(entry);
+  }
   const missing = [];
   // External packages ship as node_modules with their dependencies.
-  const queue = external.filter(name => !SKIP.has(name)).map(name => ({ name, from: root }));
+  const queue = electronOptions.external.filter(name => !SKIP.has(name)).map(name => ({ name, from: root }));
   while (queue.length) {
     const { name, from } = queue.shift();
     const dir = findPackage(name, from, root);
@@ -155,6 +118,11 @@ export async function collect(root) {
 
   // One entry per name; several installed versions only differ when their texts do.
   const byName = new Map();
+  for (const e of fromVite) {
+    if (!e.text && !MISSING[e.name] && !UNTEXTED[e.name]) throw new Error(`${e.name} has no license file; add its upstream text to scripts/notices/ and MISSING`);
+    const text = e.text ?? (MISSING[e.name] ? readFileSync(join(OWN_TEXTS, MISSING[e.name]), 'utf8') : null);
+    byName.set(e.name, { name: e.name, license: e.identifier ?? 'unknown', url: null, texts: text ? [text] : [] });
+  }
   for (const [dir, pkg] of seen) {
     const texts = licenseTexts(dir, pkg.name);
     if (!texts.length && !UNTEXTED[pkg.name]) {
