@@ -204,6 +204,8 @@
   </div>
 
   <div class="pane" role="tabpanel">
+  <!-- A section that fails says so, instead of taking all of Settings with it -->
+  {#key tab}<svelte:boundary onerror={e => console.error('Settings section failed', e)}>
   {#if tab === 'voice'}
     <VoiceSettings />
   {:else if tab === 'video'}
@@ -340,7 +342,7 @@
       <button class="btn" disabled={!connLog.entries.length} onclick={() => connLog.clear()}>{t('common.clear')}</button>
     </div>
     <ol class="log" aria-label={t('about.log')}>
-      {#each [...connLog.entries].reverse() as e (e.at + e.text)}
+      {#each [...connLog.entries].reverse() as e}
         <li><time>{formatTime(e.at)}</time> {e.text}</li>
       {:else}
         <li class="none">{t('about.logEmpty')}</li>
@@ -357,6 +359,11 @@
     <p class="help">{t('settings.identitiesHelp')}{isWeb ? ` ${t('settings.identitiesHelpWeb')}` : ''}</p>
     <IdentityList />
   {/if}
+  {#snippet failed(error, retry)}
+    <p class="failed">{t('settings.failed', { error: error instanceof Error ? error.message : String(error) })}</p>
+    <button class="btn" onclick={retry}>{t('common.tryAgain')}</button>
+  {/snippet}
+  </svelte:boundary>{/key}
   {#if reset}
     <div class="reset"><ResetButton what={reset.what} changed={reset.changed} note={reset.note} onreset={reset.run} /></div>
   {/if}
@@ -401,6 +408,7 @@
   .stun-custom { margin-top: 6px; }
   .opt { text-transform: none; font-weight: 400; letter-spacing: 0; color: var(--text-faint); }
   .help { margin: 10px 0 0; font-size: 13px; color: var(--text-dim); }
+  .failed { margin: 10px 0; color: var(--danger); overflow-wrap: anywhere; }
   .row { display: flex; align-items: flex-end; gap: 8px; }
   .row.kept { align-items: center; margin-top: 10px; }
   .row.kept .help { flex: 1; margin: 0; }
