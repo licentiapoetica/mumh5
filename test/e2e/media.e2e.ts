@@ -1,7 +1,7 @@
 // The media player of a channel: two built Electron apps, a real Mumble server and a real
-// mumble-media-server, which this script starts from a checkout next to this one.
+// mumble-media-application-gateway, which this script starts from a checkout next to this one.
 //   npm run build && MUMBLE_TEST_HOST=... MUMBLE_SUPERUSER_PASSWORD=... MUMBLE_ICE=... MUMBLE_ICE_SECRET=... \
-//   MEDIA_SERVER_DIR=../mumble-media [MUMPEER_API=... MUMPEER_API_SECRET=...] npm run test:e2e:media
+//   MEDIA_SERVER_DIR=../mumble-media-application-gateway [MUMPEER_API=... MUMPEER_API_SECRET=...] npm run test:e2e:media
 // E2E_INTERNET=1: also a title from YouTube Music. Its name comes from YouTube, the player is a stand-in below.
 // E2E_INTERNET=youtube: the real player (not behind a VPN). No jump then: YouTube sends a browser that a test
 // driver controls (navigator.webdriver) only the beginning of a title.

@@ -1,4 +1,4 @@
-// The media server (mumble-media-server) next to a Mumble server: how it is found, and what it
+// The media server (mumble-media-application-gateway) next to a Mumble server: how it is found, and what it
 // says. Its docs/protocol.md is the reference. Nothing here needs a bot: the client puts a random
 // number into its plugin identity, which Murmur keeps to itself, and the media server, which sees
 // it through Ice, answers with a message from the server that carries its address and a ticket.

@@ -73,7 +73,7 @@ still apply. Larger limits increase the browser memory needed to import a pack.
 
 ## Media player
 
-Music and video in channels need a [mumble-media-server](media-server.md) beside the Mumble server. The gateway needs no setting for it; for the way through mumpeer the relay's port has to be in `MUMH5_MUMPEER_PORTS`.
+Music and video in channels need a [mumble-media-application-gateway](media-server.md) beside the Mumble server. The gateway needs no setting for it; for the way through mumpeer the relay's port has to be in `MUMH5_MUMPEER_PORTS`.
 
 ## HTTPS reverse proxy
 

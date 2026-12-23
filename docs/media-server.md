@@ -1,6 +1,6 @@
 # Media player in channels
 
-With a [mumble-media-server](https://github.com/lokoamigo/mumble-media) beside the Mumble server, a channel can have a media player: music, radio and video that everyone in the channel hears or sees at the same position. The media server is the source, not one of the people, so it goes on when whoever started it leaves. There is no bot in the channel and the Mumble server stays unmodified. Without a media server mumh5 shows nothing of this.
+With a [mumble-media-application-gateway](https://github.com/lokoamigo/mumble-media-application-gateway) beside the Mumble server, a channel can have a media player: music, radio and video that everyone in the channel hears or sees at the same position. The media server is the source, not one of the people, so it goes on when whoever started it leaves. There is no bot in the channel and the Mumble server stays unmodified. Without a media server mumh5 shows nothing of this.
 
 ## Use
 
@@ -32,7 +32,7 @@ Two built apps with a real Mumble server (Ice on) and a media server from a chec
 ```bash
 npm run build
 MUMBLE_TEST_HOST=127.0.0.1:64739 MUMBLE_SUPERUSER_PASSWORD=testsuper MUMBLE_ICE=127.0.0.1:6502 MUMBLE_ICE_SECRET=... \
-MEDIA_SERVER_DIR=../mumble-media npm run test:e2e:media
+MEDIA_SERVER_DIR=../mumble-media-application-gateway npm run test:e2e:media
 ```
 
 With `MUMPEER_API` and `MUMPEER_API_SECRET` as well, the media goes through mumpeer. `E2E_WEB=1` puts the second person into the browser build behind the gateway (after `npm run build:web`; `MUMPEER_TLS_PORT` names the relay's port, 7443 if unset).

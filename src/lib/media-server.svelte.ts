@@ -1,4 +1,4 @@
-// The media players of a server's channels, run by a mumble-media-server next to it. This side
+// The media players of a server's channels, run by a mumble-media-application-gateway next to it. This side
 // shows their state, asks for changes and, after a click on Listen, receives the sound and the
 // picture. It is never the source. Without such a server nothing of this shows anywhere.
 import {
@@ -146,7 +146,7 @@ export class MediaSession {
     try {
       const answer = await fetch(`${url}/v1/capabilities`, { credentials: 'omit', signal: AbortSignal.timeout(8000) });
       const c = await answer.json();
-      if (c?.service !== 'mumble-media-server' || !Array.isArray(c.api) || !c.api.includes(MEDIA_API)) return;
+      if (c?.service !== 'mumble-media-application-gateway' || !Array.isArray(c.api) || !c.api.includes(MEDIA_API)) return;
       if (this.nonce !== nonce || this.ws) return;
     } catch { return this.later(); }
     this.url = url;
