@@ -10,6 +10,8 @@ export const options = {
   platform: 'node',
   format: 'cjs',
   target: 'node22',
+  // electron-builder ships `dependencies` as node_modules, so only packages kept external here belong there;
+  // everything bundled goes in devDependencies
   external: ['electron', 'x11'],
   sourcemap: true,
   logLevel: 'info'
