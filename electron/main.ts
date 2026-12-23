@@ -416,6 +416,7 @@ function isMaximized(win: BaseWindow, mode: DesktopFrame) {
 
 const popupOptions = new Map<string, BrowserWindowConstructorOptions>([
   ['mumh5-stream', { width: 960, height: 600, minWidth: 320, minHeight: 200, backgroundColor: '#000000', title: 'mumh5' }],
+  ['mumh5-media', { width: 960, height: 600, minWidth: 320, minHeight: 200, backgroundColor: '#000000', title: 'mumh5' }],
   ['mumh5-settings', { width: 920, height: 820, minWidth: 360, minHeight: 420, backgroundColor: '#141518', title: 'Settings' }],
   ['mumh5-themes', { width: 460, height: 820, minWidth: 360, minHeight: 420, backgroundColor: '#141518', title: 'Theme creator' }],
   ['mumh5-roles', { width: 980, height: 760, minWidth: 360, minHeight: 420, backgroundColor: '#141518', title: 'Roles and members' }]

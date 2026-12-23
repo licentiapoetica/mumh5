@@ -281,6 +281,9 @@
       <button class="btn" disabled={!files.usage} onclick={() => files.clear()}>{t('settings.deleteKept')}</button>
     </div>
 
+    <h3>{t('cm.title')}</h3>
+    <label class="check"><input type="checkbox" bind:checked={s.mediaServer} onchange={() => { store.saveSettings(); for (const one of sessions.list) one.media.settingChanged(); }} /> {t('cm.use')}</label>
+    <p class="help">{t('cm.useHelp')}</p>
     <h3>{t('settings.embeds')}</h3>
     <label for="s-media">{t('settings.mediaLinks')}</label>
     <select id="s-media" bind:value={s.mediaLinks} onchange={saveFiles}>

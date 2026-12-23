@@ -71,6 +71,10 @@ proxy or the Mumble server. Nginx's request-body limit does not affect them.
 Desktop imports keep the defaults. The 512-entry archive limit and WAV/path checks
 still apply. Larger limits increase the browser memory needed to import a pack.
 
+## Media player
+
+Music and video in channels need a [mumble-media-server](media-server.md) beside the Mumble server. The gateway needs no setting for it; for the way through mumpeer the relay's port has to be in `MUMH5_MUMPEER_PORTS`.
+
 ## HTTPS reverse proxy
 
 Example for nginx. `Host` must be passed on unchanged, because the proxy only accepts requests whose origin matches it. `X-Forwarded-For` carries the visitor's address; start the proxy with `MUMH5_TRUST_PROXY=1` so its per-address limits use it.

@@ -6,6 +6,7 @@ All notable changes to mumh5. Versions follow the `version` in `package.json`.
 
 ### Added
 
+- Media player in channels, with a mumble-media-server beside the Mumble server: music, radio and video for everyone in a channel at the same position, played by the media server without a bot. Turned on per channel in its settings, with queue, library, playlists, uploads and rights by Mumble groups; nothing plays before you click Listen. The sound comes through mumpeer or directly, as set for screen sharing. Without a media server nothing of it shows; Settings > Chat and files turns it off. See docs/media-server.md.
 - Keyboard shortcuts: mute, deafen, disconnect, jump to the message box, open Settings, move to the previous or next chat tab (Ctrl+Alt+PageUp and PageDown, or Ctrl+Tab and Ctrl+Shift+Tab in the desktop app) and a list of the shortcuts (F1). All can be changed or removed in Settings > Shortcuts. They work only while the window is in front.
 - Updating from inside the app (AppImage, Windows installer, and a `.tar.gz` installed for you only with its `install.sh`): the update bar and Settings > About have Download and restart, which fetches the build from the snapshot release, checks its hash and installs it on restart. Other formats keep the Download link. Snapshot builds now have versions like `0.2.0-snapshot.57`.
 - Browser version: `MUMH5_DEFAULT_SERVER` (also in `docker-compose.yml`) puts one server into the saved servers of every visitor on their first visit. Removing it sticks; the first connect asks for a name.

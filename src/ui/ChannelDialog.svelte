@@ -3,6 +3,7 @@
   import Modal from './Modal.svelte';
   import RichEditor from './RichEditor.svelte';
   import ChannelAccess from './ChannelAccess.svelte';
+  import MediaSettings from './MediaSettings.svelte';
   import AccessCheck from './AccessCheck.svelte';
   import { effectivePermissions, type AccessLevel, type AccessTarget } from '../core/access.ts';
   import { session } from '../lib/session.svelte.ts';
@@ -18,7 +19,7 @@
 
   type Props =
     | { mode: 'create'; parent: number; onclose: () => void; tab?: undefined; id?: undefined }
-    | { mode: 'edit'; id: number; tab?: 'general' | 'permissions' | 'groups'; onclose: () => void; parent?: undefined };
+    | { mode: 'edit'; id: number; tab?: 'general' | 'permissions' | 'groups' | 'media'; onclose: () => void; parent?: undefined };
   let props: Props = $props();
 
   // svelte-ignore state_referenced_locally
@@ -34,7 +35,7 @@
   const isRoot = channelId === 0;
 
   // svelte-ignore state_referenced_locally
-  let tab = $state<'general' | 'permissions' | 'check' | 'groups'>(props.tab ?? 'general');
+  let tab = $state<'general' | 'permissions' | 'check' | 'groups' | 'media'>(props.tab ?? 'general');
   let error = $state('');
 
   // ─── General ────────────────────────────────────────────────────────────────
@@ -329,10 +330,16 @@
     touch();
   }
 
+  // ─── Media player ──────────────────────────────────────────────────────────
+  const mediaTab = $derived(mode === 'edit' && !textChannel && session.media.available
+    && (session.can(channelId ?? 0, PERM.Write) !== false || !!session.media.channels[channelId ?? 0]?.rights.manage));
+  let mediaPart = $state<{ save: () => Promise<boolean> }>();
+
   // ─── Save ───────────────────────────────────────────────────────────────────
-  function save() {
+  async function save() {
     if (!client) return;
     error = '';
+    if (mediaPart && !(await mediaPart.save())) return;
     const passwordChanged = password !== savedPassword;
     const problem = passwordChanged ? passwordProblem(password) : null;
     if (problem) { error = passwordProblemText(problem); return; }
@@ -378,6 +385,7 @@
       <button role="tab" aria-selected={tab === 'permissions'} class:active={tab === 'permissions'} onclick={() => (tab = 'permissions')}>{t('channel.access')}</button>
       <button role="tab" aria-selected={tab === 'check'} class:active={tab === 'check'} onclick={() => (tab = 'check')} title={t('channel.checkHint')}>{t('channel.check')}</button>
       <button role="tab" aria-selected={tab === 'groups'} class:active={tab === 'groups'} onclick={() => (tab = 'groups')}>{t('channel.groups')}</button>
+      {#if mediaTab}<button role="tab" aria-selected={tab === 'media'} class:active={tab === 'media'} onclick={() => (tab = 'media')}>{t('cm.title')}</button>{/if}
     </div>
   {/if}
 
@@ -441,6 +449,9 @@
       </div>
     {/if}
     <p class="dim small">{t('channel.positionHelp')}</p>
+  {:else if tab === 'media'}
+    <!-- Kept by the media server, not by Mumble; saved together with the rest -->
+    {#if mediaTab && channelId != null}<MediaSettings bind:this={mediaPart} channel={channelId} groups={groupSuggestions} />{/if}
   {:else if !acl}
     <p class="dim">{t('channel.loadingPermissions')}</p>
   {:else if tab === 'permissions'}

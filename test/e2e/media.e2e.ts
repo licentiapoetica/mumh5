@@ -1,0 +1,327 @@
+// The media player of a channel: two built Electron apps, a real Mumble server and a real
+// mumble-media-server, which this script starts from a checkout next to this one.
+//   npm run build && MUMBLE_TEST_HOST=... MUMBLE_SUPERUSER_PASSWORD=... MUMBLE_ICE=... MUMBLE_ICE_SECRET=... \
+//   MEDIA_SERVER_DIR=../mumble-media [MUMPEER_API=... MUMPEER_API_SECRET=...] npm run test:e2e:media
+// E2E_WEB=1: the second person uses the browser build through the gateway (needs npm run build:web).
+import './english.ts';
+import assert from 'node:assert/strict';
+import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
+import { createReadStream, mkdtempSync, rmSync, statSync } from 'node:fs';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import { _electron as electron, type Page } from 'playwright-core';
+import electronPath from 'electron';
+import { openTls } from '../../electron/tls-transport.ts';
+import { generateIdentity } from '../../electron/identity.ts';
+import { MumbleClient } from '../../src/core/client.ts';
+import { createCodec } from '../../src/core/proto.ts';
+import type { Transport } from '../../src/core/transport.ts';
+import { startGateway, type Gateway } from './gateway.ts';
+
+const { MUMBLE_TEST_HOST, MUMBLE_SUPERUSER_PASSWORD, MUMBLE_ICE, MUMBLE_ICE_SECRET, MEDIA_SERVER_DIR, MUMPEER_API, MUMPEER_API_SECRET } = process.env;
+if (!MUMBLE_TEST_HOST || !MUMBLE_SUPERUSER_PASSWORD || !MUMBLE_ICE || !MUMBLE_ICE_SECRET || !MEDIA_SERVER_DIR) {
+  console.log('Set MUMBLE_TEST_HOST, MUMBLE_SUPERUSER_PASSWORD, MUMBLE_ICE, MUMBLE_ICE_SECRET and MEDIA_SERVER_DIR to run the media player E2E test.');
+  process.exit(0);
+}
+const [host, port] = MUMBLE_TEST_HOST.split(':');
+const root = path.resolve(import.meta.dirname, '../..');
+const { ELECTRON_RUN_AS_NODE, WAYLAND_DISPLAY, ...env } = process.env;
+const dir = mkdtempSync(path.join(tmpdir(), 'mumh5-media-e2e-'));
+const tag = Date.now() % 1e6;
+const LISTEN = 19470 + Math.floor(Math.random() * 1000);
+const channelName = `Music ${tag}`;
+
+async function until<T>(fn: () => T | Promise<T>, what: string, ms = 15000): Promise<NonNullable<T>> {
+  for (const end = Date.now() + ms; ;) {
+    const v = await fn();
+    if (v) return v as NonNullable<T>;
+    if (Date.now() > end) assert.fail(`Timed out waiting for ${what}`);
+    await delay(100);
+  }
+}
+
+async function headless(username: string, password = ''): Promise<MumbleClient> {
+  const id = generateIdentity(username);
+  const client = new MumbleClient(createCodec());
+  const t: Transport = { onData: null, onClose: null, send: b => conn.send(b), close: () => conn.close() };
+  const conn = openTls(host, Number(port), id.certPem, id.keyPem, { onSecure: () => {}, onData: c => t.onData?.(c), onClose: r => t.onClose?.(r) });
+  client.connect(t, { username, password, os: 'test' });
+  await until(() => client.synced, `${username} to log in`);
+  return client;
+}
+
+// The film the players show, from a web server of our own
+execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=25:duration=90', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=90:sample_rate=48000',
+  '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-movflags', '+faststart', '-metadata', 'title=Test film', path.join(dir, 'film.mp4')]);
+execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'sine=frequency=660:duration=30:sample_rate=48000', '-metadata', 'title=Short song', '-metadata', 'artist=The Testers', path.join(dir, 'song.mp3')]);
+const files = http.createServer((req, res) => {
+  const file = path.join(dir, path.basename(req.url ?? ''));
+  const size = (() => { try { return statSync(file).size; } catch { return 0; } })();
+  if (!size) { res.writeHead(404).end(); return; }
+  const range = /^bytes=(\d+)-(\d*)$/.exec(req.headers.range ?? '');
+  const start = range ? Number(range[1]) : 0, end = range?.[2] ? Number(range[2]) : size - 1;
+  res.writeHead(range ? 206 : 200, { 'Content-Length': end - start + 1, 'Accept-Ranges': 'bytes', ...(range ? { 'Content-Range': `bytes ${start}-${end}/${size}` } : {}) });
+  createReadStream(file, { start, end }).on('error', () => res.destroy()).pipe(res);
+}).listen(0, '127.0.0.1');
+await until(() => files.listening, 'the web server');
+const film = `http://127.0.0.1:${(files.address() as AddressInfo).port}/film.mp4`;
+
+let service: ChildProcess | null = null;
+async function startService() {
+  service = spawn(process.execPath, ['src/main.ts'], {
+    cwd: path.resolve(MEDIA_SERVER_DIR!), stdio: ['ignore', process.env.VERBOSE ? 'inherit' : 'ignore', 'inherit'],
+    env: {
+      PATH: process.env.PATH, MEDIA_LOG: process.env.VERBOSE ? 'debug' : 'error', MEDIA_LISTEN: `127.0.0.1:${LISTEN}`, MEDIA_PUBLIC_URL: `http://127.0.0.1:${LISTEN}`,
+      MEDIA_DATA_DIR: path.join(dir, 'data'), MEDIA_ALLOW_HOSTS: '127.0.0.1', MEDIA_DIRECT: 'on', MUMBLE_ICE, MUMBLE_ICE_SECRET, ...(MUMPEER_API ? { MUMPEER_API, MUMPEER_API_SECRET } : {})
+    }
+  });
+  await until(() => fetch(`http://127.0.0.1:${LISTEN}/health`).then(r => r.ok, () => false), 'the media server');
+}
+async function stopService() {
+  const s = service;
+  service = null;
+  if (!s) return;
+  const gone = new Promise(r => s.once('exit', r));
+  s.kill('SIGTERM');
+  await gone;
+}
+
+const gatewayPort = 20500 + Math.floor(Math.random() * 1000);
+const gateway: Gateway | null = process.env.E2E_WEB ? await startGateway({
+  ...env, MUMH5_PORT: String(gatewayPort), MUMH5_SERVERS: `${MUMBLE_TEST_HOST}=Test Server`, MUMH5_DEFAULT_SERVER: MUMBLE_TEST_HOST, MUMH5_STUN_PORT: String(gatewayPort + 1000),
+  MUMH5_STUN_BIND: '127.0.0.1', MUMH5_TURN_IP: '127.0.0.1', MUMH5_ALLOW_PRIVATE: '1', MUMH5_MUMPEER_PORTS: process.env.MUMPEER_TLS_PORT ?? '7443'
+}) : null;
+
+const apps: Awaited<ReturnType<typeof electron.launch>>[] = [];
+async function launch(name: string, password = '', web: Gateway | null = null): Promise<Page> {
+  const app = await electron.launch({
+    executablePath: electronPath as unknown as string,
+    args: [web ? path.join(root, 'test/e2e/web-shell.cjs') : root, `--user-data-dir=${path.join(dir, name)}`, '--ozone-platform=x11', '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--disable-audio-output'],
+    env: { ...env, XDG_SESSION_TYPE: 'x11', ...(web ? { MUMH5_WEB_URL: web.url, MUMH5_DOWNLOADS: dir } : {}) } as Record<string, string>
+  });
+  apps.push(app);
+  const page = await app.firstWindow();
+  page.setDefaultTimeout(15000);
+  await page.route('https://api.github.com/**', r => r.abort());
+  page.on('pageerror', e => console.error(`${name}:`, e.message));
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.evaluate(() => {
+    localStorage.setItem('mumh5.settingsInline', '1');
+    // What arrives, for the checks: the sound is not in the page
+    const pcs: RTCPeerConnection[] = [];
+    Object.assign(window, { testPeers: pcs });
+    window.RTCPeerConnection = new Proxy(window.RTCPeerConnection, { construct(target, args) { const pc = new target(...(args as [RTCConfiguration])); pcs.push(pc); return pc; } });
+  });
+  await page.getByRole('dialog', { name: 'Set up your identity' }).waitFor();
+  await page.getByRole('button', { name: /Create a new identity/ }).click();
+  await page.getByLabel('Name', { exact: true }).fill(name);
+  await page.getByRole('button', { name: 'Create', exact: true }).click();
+  await page.getByRole('button', { name: 'Skip for now' }).click();
+  await page.getByRole('button', { name: 'Done' }).click();
+  await page.getByRole('button', { name: 'Show servers' }).click();
+  if (web) {
+    await page.locator('li.server', { hasText: 'Test Server' }).getByRole('button', { name: 'Connect', exact: true }).click();
+    await page.getByLabel('Username').fill(name);
+  } else {
+    await page.getByTitle('Add a server').click();
+    await page.getByLabel('Address').fill(host);
+    await page.getByLabel('Port').fill(port);
+  }
+  if (password) await page.getByLabel(/^Password/).fill(password);
+  await page.getByRole('button', { name: 'Save and connect' }).click();
+  await page.getByText(/Connected/).first().waitFor();
+  return page;
+}
+
+/** Bytes of sound and picture received so far, over all connections still open. */
+const received = (page: Page) => page.evaluate(async () => {
+  const sum = { audio: 0, video: 0, relayed: false };
+  for (const pc of (window as unknown as { testPeers: RTCPeerConnection[] }).testPeers) {
+    if (pc.connectionState !== 'connected') continue;
+    if (pc.getConfiguration().iceTransportPolicy === 'relay') sum.relayed = true;
+    for (const s of (await pc.getStats()).values()) if (s.type === 'inbound-rtp') sum[s.kind as 'audio' | 'video'] += s.bytesReceived;
+  }
+  return sum;
+});
+async function flows(page: Page, kind: 'audio' | 'video') {
+  const before = (await received(page))[kind];
+  await until(async () => (await received(page))[kind] > before + 2000, `${kind} to arrive`);
+}
+const player = (page: Page) => page.getByRole('region', { name: 'Media player', exact: true });
+const row = (page: Page) => page.locator('.sidebar').getByText(channelName, { exact: true }).first();
+async function settings(page: Page) {
+  await row(page).click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Media player...' }).click();
+}
+const at = Date.now();
+const ok = (what: string) => console.log(`ok: ${what} (${Math.round((Date.now() - at) / 1000)} s)`);
+
+let carol: MumbleClient | null = null;
+let made = false;
+const first = await headless('SuperUser', MUMBLE_SUPERUSER_PASSWORD);
+try {
+  first.createChannel(0, channelName);
+  await until(() => [...first.channels.values()].some(c => c.name === channelName), 'the channel');
+  made = true;
+  first.disconnect();
+  carol = await headless(`carol${tag}`);
+  const heard: string[] = [];
+  carol.on('text', m => heard.push(m.html));
+
+  const [boss, bob] = await Promise.all([launch('SuperUser', MUMBLE_SUPERUSER_PASSWORD), launch(`bob${tag}`, '', gateway)]);
+  for (const page of [boss, bob]) await row(page).dblclick();
+
+  // Without a media server there is no trace of it
+  await row(boss).click({ button: 'right' });
+  await boss.getByRole('menuitem', { name: 'Edit channel...' }).waitFor();
+  assert.equal(await boss.getByRole('menuitem', { name: 'Media player...' }).count(), 0);
+  await boss.keyboard.press('Escape');
+  assert.equal(await player(boss).count(), 0);
+  ok('without a media server nothing shows');
+
+  await startService();
+  // A new number makes it answer; the app sends one when the setting goes on
+  await settings(boss);
+  const dialog = boss.getByRole('dialog');
+  await dialog.getByLabel('Media player in this channel').check();
+  assert.equal(await player(bob).count(), 0, 'no player before it is on');
+  await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+  await player(boss).waitFor();
+  await player(bob).waitFor();
+  assert.equal(await player(bob).getByRole('button', { name: 'Play', exact: true }).count(), 0, 'no shared controls without the right');
+  await row(bob).click({ button: 'right' });
+  assert.equal(await bob.getByRole('menuitem', { name: 'Media player...' }).count(), 0);
+  await bob.keyboard.press('Escape');
+  ok('found through Mumble, switched on in the channel settings');
+
+  await player(boss).getByRole('button', { name: 'Queue', exact: true }).click();
+  await dialog.getByLabel('Address of a file').or(dialog.getByLabel('Address', { exact: true })).fill(film);
+  await dialog.getByRole('button', { name: 'Play now' }).click();
+  await dialog.getByText('Test film').first().waitFor();
+  await dialog.getByRole('button', { name: 'Close' }).last().click();
+  await bob.locator('[data-media-status=playing]').waitFor();
+  assert.deepEqual([(await received(boss)).audio, (await received(bob)).audio], [0, 0], 'nothing plays before a click');
+  ok('a film plays, and nobody hears it without a click');
+
+  for (const page of [boss, bob]) await player(page).getByRole('button', { name: 'Watch', exact: true }).click();
+  for (const page of [boss, bob]) await Promise.all([flows(page, 'audio'), flows(page, 'video')]);
+  if (MUMPEER_API) {
+    assert.ok((await received(bob)).relayed, 'over mumpeer');
+    await player(bob).getByText('Via Mumpeer').waitFor();
+  }
+  await until(() => bob.locator('.media-stage video').evaluate((v: HTMLVideoElement) => v.videoWidth > 0 && v.currentTime > 0), 'a picture');
+  await player(boss).getByTitle('2 people listen').waitFor();
+  if (process.env.SHOTS_DIR) await boss.screenshot({ path: path.join(process.env.SHOTS_DIR, 'media.png') });
+  ok('both see and hear it');
+
+  // The picture: a window of its own, then hidden, which also stops it on the wire
+  const [popup] = await Promise.all([bob.waitForEvent('popup'), bob.locator('.media-stage').getByRole('button', { name: 'Open in a separate window' }).or(bob.locator('.media-stage button[title*="window"]')).first().click()]);
+  await until(() => popup.locator('video').first().evaluate((v: HTMLVideoElement) => v.videoWidth > 0), 'the picture in its window');
+  await bob.locator('.media-stage').getByRole('button', { name: 'Bring back' }).click();
+  await bob.locator('.media-stage').getByRole('button', { name: 'Hide the picture' }).click();
+  await delay(700);
+  const still = (await received(bob)).video;
+  await flows(bob, 'audio');
+  assert.ok((await received(bob)).video - still < 2000, 'no picture sent to someone who hides it');
+  ok('separate window, and the picture can be left out');
+
+  // Personal volume stays personal; the shared one reaches everyone
+  await player(bob).getByLabel('Your volume').fill('0.2');
+  await player(boss).getByLabel('For everyone').fill('40');
+  assert.equal(await player(boss).getByLabel('Your volume').inputValue(), '0.7');
+  await player(bob).getByRole('button', { name: 'Mute the media player for yourself' }).click();
+  await player(boss).getByRole('button', { name: 'Mute the media player for yourself' }).waitFor();
+  ok('volumes: personal and shared');
+
+  await player(boss).getByLabel('Position').fill('50');
+  await until(async () => Number(await player(bob).getByLabel('Position').inputValue()) >= 50, 'the jump at bob');
+  await player(boss).getByRole('button', { name: 'Pause', exact: true }).click();
+  await bob.locator('[data-media-status=paused]').waitFor();
+  const paused = await player(bob).getByLabel('Position').inputValue();
+  await delay(1200);
+  assert.equal(await player(bob).getByLabel('Position').inputValue(), paused);
+  await player(boss).getByRole('button', { name: 'Play', exact: true }).click();
+  await bob.locator('[data-media-status=playing]').waitFor();
+  ok('seek, pause and play for everyone');
+
+  await player(boss).getByRole('button', { name: 'Queue', exact: true }).click();
+  await dialog.getByRole('tab', { name: 'Library' }).click();
+  await dialog.locator('input[type=file]').setInputFiles(path.join(dir, 'song.mp3'));
+  await dialog.getByText('Short song').waitFor();
+  await dialog.getByRole('button', { name: 'Favorite: Short song' }).click();
+  await dialog.locator('[aria-pressed=true]').waitFor();
+  await dialog.getByRole('button', { name: 'Add Short song to the queue' }).click();
+  await dialog.getByRole('tab', { name: 'Queue' }).click();
+  await dialog.getByText('Short song').waitFor();
+  await dialog.getByRole('button', { name: 'Save as playlist' }).click();
+  await boss.getByRole('dialog').last().getByLabel('Name').fill('Evening');
+  await boss.getByRole('dialog').last().getByRole('button', { name: 'Save', exact: true }).click();
+  await dialog.first().getByRole('tab', { name: 'Playlists' }).click();
+  await dialog.first().getByRole('button', { name: /Evening.*Titles: 2/ }).waitFor();
+  if (process.env.SHOTS_DIR) await boss.screenshot({ path: path.join(process.env.SHOTS_DIR, 'media-lists.png') });
+  await dialog.first().getByRole('button', { name: 'Close' }).last().click();
+  await player(boss).getByRole('button', { name: 'Next', exact: true }).click();
+  await player(bob).getByText('Short song').waitFor();
+  await flows(bob, 'audio');
+  ok('upload, library, playlist, next');
+
+  // Leaving the channel ends it for the one who leaves only
+  await boss.locator('.sidebar .channel, .sidebar').getByText('Root', { exact: true }).first().dblclick();
+  await until(async () => (await received(boss)).audio === 0, 'the sound to end at boss');
+  await flows(bob, 'audio');
+  await row(boss).dblclick();
+  ok('goes on after the initiator left the channel');
+
+  // The media server goes away: only the player does
+  await stopService();
+  await player(bob).waitFor({ state: 'detached' });
+  await player(boss).waitFor({ state: 'detached' });
+  await bob.getByText(/Connected/).first().waitFor();
+  assert.equal(await bob.getByRole('alert').count(), 0, 'no error where nothing is wrong with Mumble');
+  await startService();
+  await player(bob).waitFor({ timeout: 30000 });
+  // Bob was listening; the player comes back paused and he is connected again without a click
+  await bob.locator('[data-media-status=paused]').waitFor();
+  await player(bob).getByRole('button', { name: 'Leave', exact: true }).waitFor();
+  // Joined without the picture, then shown
+  await player(boss).getByRole('button', { name: 'Previous', exact: true }).click();
+  await player(boss).getByText('Test film').waitFor();
+  if (await player(boss).getByRole('button', { name: 'Play', exact: true }).count()) await player(boss).getByRole('button', { name: 'Play', exact: true }).click();
+  await flows(bob, 'audio');
+  assert.equal((await received(bob)).video, 0, 'still without the picture');
+  await player(bob).getByRole('button', { name: 'Show the picture' }).click();
+  await flows(bob, 'video');
+  ok('the media server may go and come back');
+
+  await settings(boss);
+  await dialog.getByLabel('Media player in this channel').uncheck();
+  await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+  await player(bob).waitFor({ state: 'detached' });
+  ok('switched off, and gone for everyone');
+
+  assert.deepEqual(heard, [], 'other clients got no messages');
+  assert.deepEqual([...carol.users.values()].map(u => u.name).filter(n => /media|bot/i.test(n)), [], 'the media server is no user');
+  for (const page of [boss, bob]) assert.equal(await page.getByText('mumh5-media-ticket').count(), 0, 'the ticket is not in the chat');
+  ok('classic clients notice nothing');
+  console.log('E2E PASSED');
+} catch (e) {
+  if (process.env.SHOTS_DIR) for (const [i, app] of apps.entries()) await app.windows()[0]?.screenshot({ path: path.join(process.env.SHOTS_DIR, `media-failure-${i}.png`) }).catch(() => {});
+  throw e;
+} finally {
+  for (const app of apps) await app.close().catch(() => {});
+  await stopService();
+  carol?.disconnect();
+  if (made) {
+    const last = await headless('SuperUser', MUMBLE_SUPERUSER_PASSWORD);
+    const c = [...last.channels.values()].find(x => x.name === channelName);
+    if (c) last.removeChannel(c.id);
+    await delay(300);
+    last.disconnect();
+  }
+  files.close();
+  gateway?.process.kill();
+  rmSync(dir, { recursive: true, force: true });
+}

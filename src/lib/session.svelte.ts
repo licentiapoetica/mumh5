@@ -4,6 +4,8 @@ import { shownRoleName } from './role-labels.ts';
 import { MumbleClient, PERM, type Channel, type ChannelAcl, type User, type TextMessage } from '../core/client.ts';
 import { native, desktop, openTransport, relayTransport } from './native.ts';
 import { MumpeerSession } from './mumpeer.svelte.ts';
+import { MediaSession } from './media-server.svelte.ts';
+import { isMediaTicket } from '../core/media-signal.ts';
 import { share, type ShareKind } from './share.svelte.ts';
 import { textChannels } from './text-channels.ts';
 import { chatHistory, type SavedMessage } from './chat-history.ts';
@@ -98,6 +100,7 @@ let nextId = 1;
 
 export class Session {
   readonly mumpeer = new MumpeerSession(this);
+  readonly media = new MediaSession(this);
   status = $state<'idle' | 'connecting' | 'connected'>('idle');
   error = $state('');
   server = $state<SavedServer | null>(null);
@@ -569,6 +572,7 @@ export class Session {
     client.forceTcp = voice.settings.forceTcp;
     this.client = client;
     this.mumpeer.attach(relayTransport(transport));
+    this.media.attach(relayTransport(transport));
     this.wire(client);
     // TLS is up but the server may still never finish the login
     setTimeout(() => { if (this.client === client && !client.synced) client.disconnect('Login timed out'); }, 20000);
@@ -614,6 +618,7 @@ export class Session {
     chatHistory.closed(this);
     share.closed(this);
     this.mumpeer.close();
+    this.media.close();
     textChannels.closed(this);
     files.closed(this);
     reactions.closed(this);
@@ -715,6 +720,7 @@ export class Session {
         if (live() && ownAvatar.bytes === bytes) this.sendPicture(bytes);
       });
       this.mumpeer.hello();
+      this.media.start();
       share.entered(this);
       textChannels.entered(this);
       bump();
@@ -901,6 +907,11 @@ export class Session {
 
     client.on('text', msg => {
       if (!live()) return;
+      // From the server itself: where its media server is. Never shown
+      if (msg.actor == null && isMediaTicket(msg.html)) {
+        this.media.ticket(msg.html);
+        return;
+      }
       // Pieces of a file we asked for: never shown
       if (isPiece(msg.html)) {
         if (msg.actor != null) files.piece(this, msg.actor, msg.html);
@@ -994,6 +1005,7 @@ export class Session {
       chatHistory.closed(this);
       share.closed(this);
       this.mumpeer.close();
+      this.media.close();
       this.sharing = {};
       textChannels.closed(this);
       files.closed(this);

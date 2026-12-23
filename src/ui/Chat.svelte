@@ -7,6 +7,7 @@
   import ChatTabs from './ChatTabs.svelte';
   import Composer from './Composer.svelte';
   import VoiceStage from './VoiceStage.svelte';
+  import MediaStage from './MediaStage.svelte';
   import ResizeHandle from './ResizeHandle.svelte';
   import { share } from '../lib/share.svelte.ts';
   import { session } from '../lib/session.svelte.ts';
@@ -91,6 +92,7 @@
   </header>
   {/if}
 
+  {#if session.media.picture}<MediaStage />{/if}
   {#if session.status === 'connected'}<VoiceStage always={showStage} {videoOnly} />{/if}
 
 

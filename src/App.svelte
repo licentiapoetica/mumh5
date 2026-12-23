@@ -20,6 +20,7 @@
   import ToolbarEditor from './ui/ToolbarEditor.svelte';
   import UserInfoDialog from './ui/UserInfoDialog.svelte';
   import ChannelDialog from './ui/ChannelDialog.svelte';
+  import MediaDialog from './ui/MediaDialog.svelte';
   import PublicServers from './ui/PublicServers.svelte';
   import ServerInfoDialog from './ui/ServerInfoDialog.svelte';
   import RolesDialog from './ui/RolesDialog.svelte';
@@ -357,6 +358,9 @@
 {:else if ui.wizard}<IdentityWizard mode={ui.wizard} onclose={() => (ui.wizard = null)} />{/if}
 {#if ui.channelDialog && session.status === 'connected'}
   {#key ui.channelDialog}<ChannelDialog {...ui.channelDialog} onclose={() => (ui.channelDialog = null)} />{/key}
+{/if}
+{#if ui.mediaDialog != null && session.media.channels[ui.mediaDialog]}
+  {#key ui.mediaDialog}<MediaDialog id={ui.mediaDialog} onclose={() => (ui.mediaDialog = null)} />{/key}
 {/if}
 {#if ui.rolesDialog && session.status === 'connected'}
   {#key ui.rolesDialog}<RolesDialog {...ui.rolesDialog} onclose={() => (ui.rolesDialog = null)} />{/key}

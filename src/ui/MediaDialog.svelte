@@ -1,0 +1,227 @@
+<script lang="ts">
+  import Icon from './Icon.svelte';
+  import Modal from './Modal.svelte';
+  import { clockTime, type MediaItem, type MediaLibrary } from '../core/media-signal.ts';
+  import { t } from '../lib/i18n.svelte.ts';
+  import { mediaErrorText } from '../lib/media-server.svelte.ts';
+  import { session } from '../lib/session.svelte.ts';
+  import { ui } from '../lib/ui.svelte.ts';
+
+  // Queue, library and playlists of a channel's media player. The media server keeps them; the
+  // lists are fetched again whenever its numbers say that they changed.
+  let { id, onclose }: { id: number; onclose: () => void } = $props();
+
+  const media = $derived(session.media);
+  const player = $derived(media.channels[id]);
+  const may = $derived(player?.rights);
+  let tab = $state<'queue' | 'library' | 'playlists'>('queue');
+  let queue = $state<{ rev: number; items: MediaItem[] }>({ rev: -1, items: [] });
+  let library = $state<MediaLibrary>({ rev: -1, items: [], playlists: [] });
+  let error = $state('');
+  let busy = $state(false);
+  let url = $state('');
+  let find = $state('');
+  let favorites = $state(false);
+  let open = $state('');
+  let upload = $state<{ name: string; part: number; cancel: () => void } | null>(null);
+  let picker = $state<HTMLInputElement>();
+
+  $effect(() => { if (player && player.queueRev !== queue.rev) void load(() => media.queue(id).then(q => (queue = q))); });
+  $effect(() => { if (player && player.libraryRev !== library.rev) void load(() => media.library(id).then(l => (library = l))); });
+  async function load(get: () => Promise<unknown>) { try { await get(); } catch (e) { error = mediaErrorText(e); } }
+
+  async function run(type: string, fields: object = {}): Promise<boolean> {
+    error = '';
+    busy = true;
+    try { await media.request(id, type, fields); return true; }
+    catch (e) { error = mediaErrorText(e); return false; }
+    finally { busy = false; }
+  }
+  const control = (type: string, fields: object = {}) => run(type, { rev: player?.playRev, ...fields });
+
+  async function addUrl(where: 'play' | 'queue' | 'library') {
+    const address = url.trim();
+    if (!address) return;
+    const ok = where === 'library' ? await run('library.add', { url: address }) : await run('queue.add', { url: address, play: where === 'play' });
+    if (ok) url = '';
+  }
+
+  async function send(files: FileList | null) {
+    for (const file of files ?? []) {
+      error = '';
+      const job = media.upload(id, file, part => { if (upload) upload.part = part; });
+      upload = { name: file.name, part: 0, cancel: job.cancel };
+      try { await job.done; } catch (e) { error = `${file.name}: ${mediaErrorText(e)}`; break; } finally { upload = null; }
+    }
+    if (picker) picker.value = '';
+  }
+
+  const shown = $derived(library.items.filter(i => (!favorites || i.favorite) && `${i.title} ${i.artist}`.toLowerCase().includes(find.trim().toLowerCase())));
+
+  function rename(i: MediaItem) {
+    ui.prompt = { title: t('cm.rename'), label: t('common.name'), confirm: t('common.save'), initial: i.title, maxlength: 200, onsubmit: title => { if (title.trim()) void run('library.edit', { item: i.id, title: title.trim() }); } };
+  }
+  function changeUrl(i: MediaItem) {
+    ui.prompt = { title: t('cm.changeAddress'), label: t('common.address'), confirm: t('common.save'), initial: i.url ?? '', maxlength: 2048, onsubmit: v => { if (v.trim()) void run('library.edit', { item: i.id, url: v.trim() }); } };
+  }
+  function remove(i: MediaItem) {
+    if (!i.file) { void run('library.remove', { item: i.id }); return; }
+    ui.prompt = { title: t('common.deleteQuestion', { name: i.title }), label: '', confirm: t('common.delete'), danger: true, input: 'none', text: t('cm.deleteFile'), onsubmit: () => { void run('library.remove', { item: i.id }); } };
+  }
+  function newPlaylist(fromQueue: boolean) {
+    ui.prompt = { title: t('cm.newPlaylist'), label: t('common.name'), confirm: t('common.save'), maxlength: 80, onsubmit: name => { if (name.trim()) void run('playlist.create', { name: name.trim(), fromQueue }); } };
+  }
+  function renamePlaylist(playlist: string, name: string) {
+    ui.prompt = { title: t('cm.rename'), label: t('common.name'), confirm: t('common.save'), initial: name, maxlength: 80, onsubmit: v => { if (v.trim()) void run('playlist.rename', { playlist, name: v.trim() }); } };
+  }
+</script>
+
+{#snippet names(i: MediaItem)}
+  <span class="names">
+    <span class="t"><Icon name={i.kind === 'video' ? 'screen' : i.live ? 'globe' : 'note'} size={13} />{i.title}</span>
+    <small>{[i.artist, i.live ? t('cm.live') : i.duration != null ? clockTime(i.duration) : '', i.by ? t('cm.addedBy', { name: i.by }) : ''].filter(Boolean).join(' · ')}</small>
+  </span>
+{/snippet}
+{#snippet tool(icon: string, label: string, action: () => void, off = false)}
+  <button class="icon-btn" title={label} aria-label={label} disabled={off || busy} onclick={action}><Icon name={icon} size={15} /></button>
+{/snippet}
+
+<Modal title={t('cm.dialog', { name: session.channel(id)?.name || t('userBar.root') })} {onclose} width={680} height={600}>
+  <div class="tabs" role="tablist">
+    <button role="tab" aria-selected={tab === 'queue'} class:active={tab === 'queue'} onclick={() => (tab = 'queue')}>{t('cm.queue')}</button>
+    <button role="tab" aria-selected={tab === 'library'} class:active={tab === 'library'} onclick={() => (tab = 'library')}>{t('cm.library')}</button>
+    <button role="tab" aria-selected={tab === 'playlists'} class:active={tab === 'playlists'} onclick={() => (tab = 'playlists')}>{t('cm.playlists')}</button>
+  </div>
+
+  {#if may?.source && tab !== 'playlists'}
+    {#if player?.allow.external}
+      <form class="add" onsubmit={e => { e.preventDefault(); void addUrl(tab === 'library' ? 'library' : 'queue'); }}>
+        <input bind:value={url} placeholder={t('cm.addressHint')} aria-label={t('cm.address')} autocomplete="off" inputmode="url" />
+        {#if tab === 'library'}
+          <button class="btn primary" disabled={busy || !url.trim()}>{t('common.add')}</button>
+        {:else}
+          <button class="btn" disabled={busy || !url.trim()}>{t('cm.toQueue')}</button>
+          {#if may.control}<button class="btn primary" type="button" disabled={busy || !url.trim()} onclick={() => addUrl('play')}>{t('cm.playNow')}</button>{/if}
+        {/if}
+      </form>
+    {/if}
+    {#if tab === 'library'}
+      <div class="add">
+        <input class="file" type="file" multiple accept="audio/*,video/*,.flac,.opus,.ogg,.m4a" bind:this={picker} aria-label={t('cm.upload')} onchange={e => send(e.currentTarget.files)} />
+        <button class="btn" disabled={!!upload} onclick={() => picker?.click()}>{t('cm.upload')}</button>
+        {#if upload}
+          <progress max="1" value={upload.part} aria-label={upload.name}></progress>
+          <button class="btn small" onclick={() => upload?.cancel()}>{t('common.cancel')}</button>
+        {:else}<span class="dim">{t('cm.uploadHint', { n: media.uploadMb })}</span>{/if}
+      </div>
+    {/if}
+  {/if}
+  {#if error}<p class="error" role="alert">{error}</p>{/if}
+  {#if busy}<p class="dim" role="status">{t('cm.working')}</p>{/if}
+
+  {#if tab === 'queue'}
+    <ul>
+      {#each queue.items as i, n (i.id)}
+        <li class:current={player?.item?.id === i.id}>
+          {@render names(i)}
+          {#if may?.control}{@render tool('play', t('cm.playNamed', { name: i.title }), () => control('jump', { item: i.id }))}{/if}
+          {#if may?.queue}
+            {@render tool('arrow-up', t('common.moveUp'), () => run('queue.move', { item: i.id, to: n - 1, rev: queue.rev }), n === 0)}
+            {@render tool('arrow-down', t('common.moveDown'), () => run('queue.move', { item: i.id, to: n + 1, rev: queue.rev }), n === queue.items.length - 1)}
+            {@render tool('x', t('cm.removeNamed', { name: i.title }), () => run('queue.remove', { item: i.id }))}
+          {/if}
+        </li>
+      {:else}<li class="dim">{t('cm.queueEmpty')}</li>{/each}
+    </ul>
+    {#if may?.queue && queue.items.length}
+      <div class="add">
+        <button class="btn small" onclick={() => newPlaylist(true)}>{t('cm.saveQueue')}</button>
+        <button class="btn small" onclick={() => run('queue.clear')}>{t('cm.clearQueue')}</button>
+      </div>
+    {/if}
+  {:else if tab === 'library'}
+    <div class="add">
+      <input type="search" bind:value={find} placeholder={t('cm.search')} aria-label={t('cm.search')} />
+      <label class="check"><input type="checkbox" bind:checked={favorites} /> {t('cm.favorites')}</label>
+    </div>
+    <ul>
+      {#each shown as i (i.id)}
+        <li>
+          {@render names(i)}
+          {#if may?.source}<button class="icon-btn" class:on={i.favorite} title={t('cm.favorite')} aria-label={t('cm.favoriteNamed', { name: i.title })} aria-pressed={!!i.favorite} disabled={busy}
+            onclick={() => run('library.edit', { item: i.id, favorite: !i.favorite })}><Icon name="star" size={15} /></button>{/if}
+          {#if may?.queue && may.control}{@render tool('play', t('cm.playNamed', { name: i.title }), () => run('queue.add', { media: i.id, play: true }))}{/if}
+          {#if may?.queue}
+            {@render tool('plus', t('cm.queueNamed', { name: i.title }), () => run('queue.add', { media: i.id }))}
+            {#if library.playlists.length}
+              <select class="to" aria-label={t('cm.toPlaylist')} title={t('cm.toPlaylist')} value="" disabled={busy}
+                onchange={e => { void run('playlist.add', { playlist: e.currentTarget.value, media: i.id }); e.currentTarget.value = ''; }}>
+                <option value="" disabled>{t('cm.toPlaylist')}</option>
+                {#each library.playlists as p (p.id)}<option value={p.id}>{p.name}</option>{/each}
+              </select>
+            {/if}
+          {/if}
+          {#if may?.source}
+            {@render tool('settings', t('cm.rename'), () => rename(i))}
+            {#if i.url}{@render tool('link', t('cm.changeAddress'), () => changeUrl(i))}{/if}
+            {@render tool('trash', t('cm.removeNamed', { name: i.title }), () => remove(i))}
+          {/if}
+        </li>
+      {:else}<li class="dim">{t('cm.libraryEmpty')}</li>{/each}
+    </ul>
+  {:else}
+    {#if may?.queue}<div class="add"><button class="btn small" onclick={() => newPlaylist(false)}>{t('cm.newPlaylist')}</button></div>{/if}
+    <ul>
+      {#each library.playlists as p (p.id)}
+        <li>
+          <button class="names" aria-expanded={open === p.id} onclick={() => (open = open === p.id ? '' : p.id)}><span class="t"><Icon name="list" size={13} />{p.name}</span><small>{t('cm.titles', { n: p.items.length })}</small></button>
+          {#if may?.queue}
+            {#if may.control}{@render tool('play', t('cm.playNamed', { name: p.name }), () => run('playlist.load', { playlist: p.id, replace: true, play: true }), !p.items.length)}{/if}
+            {@render tool('plus', t('cm.queueNamed', { name: p.name }), () => run('playlist.load', { playlist: p.id }), !p.items.length)}
+            {@render tool('settings', t('cm.rename'), () => renamePlaylist(p.id, p.name))}
+            {@render tool('trash', t('cm.removeNamed', { name: p.name }), () => run('playlist.remove', { playlist: p.id }))}
+          {/if}
+        </li>
+        {#if open === p.id}
+          {#each p.items as i, n (i.id)}
+            <li class="inner">
+              {@render names(i)}
+              {#if may?.queue}
+                {@render tool('arrow-up', t('common.moveUp'), () => run('playlist.move', { playlist: p.id, item: i.id, to: n - 1, rev: library.rev }), n === 0)}
+                {@render tool('arrow-down', t('common.moveDown'), () => run('playlist.move', { playlist: p.id, item: i.id, to: n + 1, rev: library.rev }), n === p.items.length - 1)}
+                {@render tool('x', t('cm.removeNamed', { name: i.title }), () => run('playlist.take', { playlist: p.id, item: i.id }))}
+              {/if}
+            </li>
+          {/each}
+        {/if}
+      {:else}<li class="dim">{t('cm.noPlaylists')}</li>{/each}
+    </ul>
+  {/if}
+
+  {#snippet footer()}<button class="btn primary" onclick={onclose}>{t('common.close')}</button>{/snippet}
+</Modal>
+
+<style>
+  .tabs { display: flex; gap: 2px; margin: 8px 0 8px; border-bottom: 1px solid var(--line); }
+  .tabs button { padding: 8px 14px; color: var(--text-dim); font-weight: 600; }
+  .tabs button.active { color: var(--text); box-shadow: inset 0 -2px 0 var(--accent); }
+  .add { display: flex; align-items: center; gap: 6px; margin: 8px 0; }
+  .add > input:not(.file) { flex: 1; min-width: 0; }
+  .file { display: none; }
+  progress { flex: 1; min-width: 40px; accent-color: var(--accent); }
+  .check { flex: none; display: flex; align-items: center; gap: 6px; margin: 0; font-weight: 400; }
+  ul { list-style: none; margin: 0; padding: 0; }
+  li { display: flex; align-items: center; gap: 2px; min-height: 40px; padding: 2px 4px 2px 8px; border-bottom: 1px solid var(--line); }
+  li.current { box-shadow: inset 3px 0 0 var(--accent); }
+  li.inner { padding-left: 26px; }
+  .names { flex: 1; min-width: 0; display: flex; flex-direction: column; text-align: left; }
+  .t { display: flex; align-items: center; gap: 6px; font-size: 14px; color: var(--text); overflow: hidden; white-space: nowrap; }
+  small { font-size: 12px; color: var(--text-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .to { flex: none; width: 92px; height: 28px; padding: 0 4px; font-size: 12px; }
+  .icon-btn { flex: none; }
+  .icon-btn:disabled { opacity: 0.4; }
+  .icon-btn.on { color: var(--accent-hover); }
+  .dim { font-size: 13px; color: var(--text-dim); }
+  p.dim { margin: 4px 0; }
+  .error { margin: 6px 0; font-size: 13px; color: var(--danger); }
+</style>

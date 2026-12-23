@@ -63,7 +63,9 @@ class Ui {
   // A saved server being edited, from its context menu
   editServer = $state<SavedServer | null>(null);
   // Channel dialog: create a subchannel of `parent`, or edit channel `id`
-  channelDialog = $state<{ mode: 'create'; parent: number } | { mode: 'edit'; id: number; tab?: 'general' | 'permissions' | 'groups' } | null>(null);
+  channelDialog = $state<{ mode: 'create'; parent: number } | { mode: 'edit'; id: number; tab?: 'general' | 'permissions' | 'groups' | 'media' } | null>(null);
+  // Queue, library and playlists of a channel's media player
+  mediaDialog = $state<number | null>(null);
   // Roles, members and access keys of the current server; userId: the person to open on
   rolesDialog = $state<{ tab?: 'roles' | 'members' | 'keys'; userId?: number | null } | null>(null);
   // Session whose connection information is shown

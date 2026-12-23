@@ -5,6 +5,7 @@
   import RoleBadges from './RoleBadges.svelte';
   import ChannelNode from './ChannelNode.svelte';
   import LinkCard from './LinkCard.svelte';
+  import ChannelMedia from './ChannelMedia.svelte';
   import { session } from '../lib/session.svelte.ts';
   import { menu } from '../lib/menu.svelte.ts';
   import { ui } from '../lib/ui.svelte.ts';
@@ -364,6 +365,11 @@
   {#if linkCard && linkEl}
     <LinkCard channelId={channel.id} title={linkTitle} anchor={linkEl} pinned={linkCard === 'pinned'} onclose={() => showLinkCard(null)}
       onenter={() => clearTimeout(linkTimer)} onleave={leaveLink} />
+  {/if}
+
+  <!-- The channel's media player, part of the channel; only with a media server that has one here -->
+  {#if session.media.channels[channel.id] && (expanded || here)}
+    <ChannelMedia id={channel.id} indent={24 + depth * 14} {here} />
   {/if}
 
   {#if users.length && expanded}

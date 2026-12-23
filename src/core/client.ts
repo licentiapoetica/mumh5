@@ -504,6 +504,11 @@ export class MumbleClient extends Emitter<ClientEvents> {
   }
 
   // Server-side (admin) state of another user
+  /** Seen only by the server and programs with access to its Ice interface, never by other users. */
+  setPluginIdentity(identity: string): void {
+    this.send('UserState', { session: this.session, plugin_identity: identity });
+  }
+
   setUserState(session: number, state: { mute?: boolean; deaf?: boolean; suppress?: boolean; priority_speaker?: boolean; channel_id?: number; comment?: string; texture?: Uint8Array }): void {
     this.send('UserState', { session, ...state });
   }
