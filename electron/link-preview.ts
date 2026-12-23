@@ -29,12 +29,37 @@ function isPrivateV4(ip: string): boolean {
     (a === 192 && b === 0) || (a === 198 && (b === 18 || b === 19));
 }
 
+// The eight 16-bit words of an IPv6 address, null if it is none
+function v6Words(ip: string): number[] | null {
+  let s = ip.toLowerCase().replace(/%.*$/, '');
+  if (!net.isIPv6(s)) return null;
+  const tail = /(\d+)\.(\d+)\.(\d+)\.(\d+)$/.exec(s);
+  if (tail) {
+    const [a, b, c, d] = tail.slice(1).map(Number);
+    s = s.slice(0, tail.index) + ((a << 8) | b).toString(16) + ':' + ((c << 8) | d).toString(16);
+  }
+  const halves = s.split('::');
+  const words = (part: string) => (part ? part.split(':').map(h => parseInt(h, 16)) : []);
+  const head = words(halves[0]);
+  const rest = halves.length > 1 ? words(halves[1]) : [];
+  return [...head, ...Array(8 - head.length - rest.length).fill(0), ...rest];
+}
+
+const v4Of = (hi: number, lo: number) => `${hi >> 8}.${hi & 255}.${lo >> 8}.${lo & 255}`;
+
+// The URL parser writes IPv6 literals in hex (::ffff:127.0.0.1 becomes ::ffff:7f00:1), so embedded
+// IPv4 addresses are read from the words, and anything outside global unicast (2000::/3) is refused.
 export function isPrivateAddress(ip: string): boolean {
   if (net.isIPv4(ip)) return isPrivateV4(ip);
-  const v6 = ip.toLowerCase();
-  const mapped = /^(?:::ffff:|64:ff9b::)(\d+\.\d+\.\d+\.\d+)$/.exec(v6);
-  if (mapped) return isPrivateV4(mapped[1]);
-  return v6 === '::' || v6 === '::1' || /^f[cd]/.test(v6) || /^fe[89ab]/.test(v6) || /^ff/.test(v6);
+  const w = v6Words(ip);
+  if (!w) return true;
+  const zero = (from: number, to: number) => w.slice(from, to).every(x => x === 0);
+  // ::ffff:0:0/96 mapped, ::ffff:0:0:0/96 translated, 64:ff9b::/96 NAT64
+  if ((zero(0, 5) && w[5] === 0xffff) || (zero(0, 4) && w[4] === 0xffff && w[5] === 0) ||
+    (w[0] === 0x64 && w[1] === 0xff9b && zero(2, 6))) return isPrivateV4(v4Of(w[6], w[7]));
+  if (w[0] === 0x2002) return isPrivateV4(v4Of(w[1], w[2])); // 6to4
+  if (w[0] === 0x2001 && (w[1] === 0 || w[1] === 0xdb8)) return true; // Teredo, documentation
+  return (w[0] & 0xe000) !== 0x2000;
 }
 
 const safeLookup: net.LookupFunction = (hostname, options, callback) => {
