@@ -2155,10 +2155,20 @@ try {
     const linkedRow = page.locator('.channel', { has: page.locator('.name', { hasText: 'Linked Room' }) });
     const linkMark = linkedRow.locator('.link.yours');
     await linkMark.waitFor();
-    assert.equal(await linkMark.getAttribute('title'), 'Linked to your channel: voice crosses between them');
-    // The pointer on the mark lights the channels of the group, yours among them
+    assert.equal(await linkMark.getAttribute('aria-label'), 'Linked to your channel: voice crosses between them');
+    // The pointer on the mark lights the channels of the group, yours among them, and opens the card
+    // that lists them; a click there brings the channel into view
     await linkMark.hover();
     await page.locator(`.channel.link-lit[data-channel="${aliceChannel()}"]`).waitFor();
+    const linkCard = page.getByRole('tooltip', { name: 'Linked to your channel: voice crosses between them' });
+    await linkCard.getByText('your channel', { exact: true }).waitFor();
+    await linkMark.click();
+    const pinnedCard = page.getByRole('dialog', { name: 'Linked to your channel: voice crosses between them' });
+    await pinnedCard.waitFor();
+    if (shots) await page.screenshot({ path: path.join(shots, 'channel-links.png') });
+    await pinnedCard.getByRole('button', { name: /your channel/ }).click();
+    await pinnedCard.waitFor({ state: 'detached' });
+    await page.waitForFunction(id => document.activeElement?.closest('.row.channel')?.getAttribute('data-channel') === String(id), aliceChannel());
     await linkedRow.locator('.name').click({ button: 'right' });
     await page.getByRole('menuitem', { name: 'Unlink from my channel' }).waitFor();
     await page.keyboard.press('Escape');

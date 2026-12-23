@@ -14,6 +14,7 @@ import { stripMark } from '../core/text-signal.ts';
 import { moderationAllowed, resetContentState } from '../core/moderation.ts';
 import { roleSubmenu } from './quick-roles.svelte.ts';
 import { makeAnimatedAvatar } from './images.ts';
+import { tick } from 'svelte';
 
 // Sets your picture from a file; returns what went wrong, if anything
 export async function setPictureFromFile(file: Blob): Promise<string | null> {
@@ -77,6 +78,18 @@ export function hasDescription(c: Channel): boolean {
 export function toggleDescription(id: number): void {
   ui.pinnedChannel = ui.pinnedChannel === id ? null : id;
   if (ui.pinnedChannel != null) session.loadDescription(id);
+}
+
+// Brings a channel's row into view: opens the channels around it, scrolls to it, selects and focuses it
+export async function revealChannel(id: number): Promise<void> {
+  for (let p = session.channel(id)?.parent; p != null; p = session.channel(p)?.parent) {
+    if (!session.isExpanded(p)) session.expanded[p] = true;
+  }
+  if (!session.isText(id)) session.selectedChannel = id;
+  await tick();
+  const row = document.querySelector<HTMLElement>(`.row.channel[data-channel="${id}"]`);
+  row?.scrollIntoView({ block: 'nearest' });
+  row?.querySelector<HTMLElement>('.name')?.focus({ preventScroll: true });
 }
 
 // Right-click menu for a channel in the tree

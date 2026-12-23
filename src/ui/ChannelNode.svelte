@@ -4,6 +4,7 @@
   import Avatar from './Avatar.svelte';
   import RoleBadges from './RoleBadges.svelte';
   import ChannelNode from './ChannelNode.svelte';
+  import LinkCard from './LinkCard.svelte';
   import { session } from '../lib/session.svelte.ts';
   import { menu } from '../lib/menu.svelte.ts';
   import { ui } from '../lib/ui.svelte.ts';
@@ -44,9 +45,32 @@
     const names = session.linkedGroup(channel.id).map(id => session.channel(id)?.name || t('userBar.root')).join(', ');
     return link.kind === 'here' ? t('links.here', { names }) : t('links.other', { names });
   });
-  // Lit while the pointer is on the link mark of a channel in the same group
+  // Lit while the pointer is on the link mark, or its card is open, of a channel in the same group
   const linkLit = $derived(ui.linkFocus != null && (ui.linkFocus === channel.id || session.linkedGroup(ui.linkFocus).includes(channel.id)));
-  $effect(() => () => { if (ui.linkFocus === channel.id) ui.linkFocus = null; });
+  // The card that lists the linked channels: opens when the pointer rests on the mark, stays open on a click
+  let linkCard = $state<'hover' | 'pinned' | null>(null);
+  let linkEl = $state<HTMLElement>();
+  let linkTimer: ReturnType<typeof setTimeout> | undefined;
+  function showLinkCard(how: 'hover' | 'pinned' | null) {
+    clearTimeout(linkTimer);
+    linkCard = how;
+    if (how) { clearTimeout(hoverTimer); preview = null; ui.linkFocus = channel.id; }
+    else if (ui.linkFocus === channel.id) ui.linkFocus = null;
+  }
+  function enterLink() {
+    ui.linkFocus = channel.id;
+    clearTimeout(linkTimer);
+    if (!linkCard) linkTimer = setTimeout(() => showLinkCard('hover'), 350);
+  }
+  // Short grace period, so the pointer can move from the mark into the card
+  function leaveLink() {
+    clearTimeout(linkTimer);
+    if (linkCard === 'pinned') return;
+    if (!linkCard) { if (ui.linkFocus === channel.id) ui.linkFocus = null; return; }
+    linkTimer = setTimeout(() => showLinkCard(null), 250);
+  }
+  $effect(() => { if (link.kind === 'none' && linkCard) showLinkCard(null); });
+  $effect(() => () => { clearTimeout(linkTimer); if (ui.linkFocus === channel.id) ui.linkFocus = null; });
 
   // Resting on a channel that has a description for 1 second opens a quick preview next to its row;
   // the marker, Space or the menu pin it there until a click elsewhere or Escape
@@ -66,7 +90,7 @@
     clearTimeout(hoverTimer);
     hoverTimer = setTimeout(() => {
       // Not while something is dragged, and not when the row moved away in the meantime
-      if (drag.item || !rowEl?.matches(':hover')) return;
+      if (drag.item || linkCard || !rowEl?.matches(':hover')) return;
       // Long descriptions are only announced by hash; the text is fetched now
       session.loadDescription(channel.id);
       // Just below and right of the pointer, kept inside the window
@@ -304,8 +328,13 @@
       {#if isText}<Icon name="hash" size={14} />{:else if !channel.canEnter}<Icon name="lock" size={14} />{/if}
       <span class="label">{channel.name || t('userBar.root')}</span>
       {#if link.kind !== 'none'}
-        <span class="link {link.kind}" class:muted={link.kind === 'yours' && link.heard === false} role="img" title={linkTitle} aria-label={linkTitle}
-          onmouseenter={() => (ui.linkFocus = channel.id)} onmouseleave={() => { if (ui.linkFocus === channel.id) ui.linkFocus = null; }}><Icon name="link" size={13} /></span>
+        <!-- A button cannot sit inside the row's button -->
+        <span class="link {link.kind}" class:muted={link.kind === 'yours' && link.heard === false} role="button" tabindex="0"
+          aria-label={linkTitle} aria-expanded={linkCard === 'pinned'} bind:this={linkEl}
+          onmouseenter={enterLink} onmouseleave={leaveLink}
+          onclick={e => { e.stopPropagation(); clearTimeout(timer); showLinkCard(linkCard === 'pinned' ? null : 'pinned'); }}
+          ondblclick={e => e.stopPropagation()}
+          onkeydown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); showLinkCard(linkCard === 'pinned' ? null : 'pinned'); } }}><Icon name="link" size={13} /></span>
       {/if}
       {#if !expanded && total > 0}<span class="count" title={tn('tree.inside', total)}>{total}</span>{/if}
       {#if unread}<span class="badge">{unread}</span>{/if}
@@ -330,6 +359,11 @@
       onmouseenter={() => clearTimeout(hoverTimer)} onmouseleave={leaveRow}>
       {@render descBody()}
     </div>
+  {/if}
+
+  {#if linkCard && linkEl}
+    <LinkCard channelId={channel.id} title={linkTitle} anchor={linkEl} pinned={linkCard === 'pinned'} onclose={() => showLinkCard(null)}
+      onenter={() => clearTimeout(linkTimer)} onleave={leaveLink} />
   {/if}
 
   {#if users.length && expanded}
@@ -436,7 +470,9 @@
   .channel.before, .channel.after, .channel.target { background: var(--bg-hover); color: var(--text); }
   /* The group of the link mark under the pointer */
   .channel.link-lit { background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--text); }
-  .link { flex: none; display: inline-flex; color: var(--text-faint); }
+  /* The padding is its hover area; the margin keeps the icon itself in place */
+  .link { flex: none; display: inline-flex; padding: 3px; margin: 0 -3px; color: var(--text-faint); transition: background 100ms var(--ease); }
+  .link:hover, .link[aria-expanded=true] { background: var(--bg-active); }
   .link.yours, .link.here { color: var(--accent-hover); }
   .link.muted { color: var(--warn); }
   .channel.viewing { box-shadow: inset 3px 0 0 var(--accent); }
