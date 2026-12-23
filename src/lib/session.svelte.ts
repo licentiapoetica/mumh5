@@ -15,6 +15,7 @@ import { parseAdmins, rootAdmins, withAdmins } from '../core/admins.ts';
 import { docFromRoles, isBuiltinRole, parseRoles, prepareRoles, refreshDoc, roleMembers, rolesFromAcl, rolesOf, roleTint, setMember, withRoles, type RoleDoc, type RoleInfo } from '../core/roles.ts';
 import { effectivePermissions } from '../core/access.ts';
 import { withPassword } from '../core/channel-password.ts';
+import { linkedGroup, linkState, mayLink, mayUnlink, type LinkState } from '../core/channel-links.ts';
 import { cleanDisplayName, withDisplayName } from '../core/display-name.ts';
 import { bannerMark, withBanner, type Banner } from '../core/banner.ts';
 import type { ServerCertInfo } from '../core/transport.ts';
@@ -382,6 +383,37 @@ export class Session {
   can(channelId: number, bit: number): boolean | null {
     void this.tick;
     return this.client?.can(channelId, bit) ?? null;
+  }
+
+  // Channel links (see core/channel-links.ts)
+  linkState(channelId: number): LinkState {
+    void this.tick;
+    const c = this.client;
+    if (!c) return { kind: 'none' };
+    return linkState(c.channels, (id, bit) => c.can(id, bit), channelId, c.self?.channelId ?? null);
+  }
+
+  // Every channel the speech of this one reaches through links, directly or not
+  linkedGroup(channelId: number): number[] {
+    void this.tick;
+    return this.client ? [...linkedGroup(this.client.channels, channelId)] : [];
+  }
+
+  channelIds(): number[] {
+    void this.tick;
+    return this.client ? [...this.client.channels.keys()] : [];
+  }
+
+  mayLink(from: number, to: number): boolean | null {
+    void this.tick;
+    const c = this.client;
+    return c ? mayLink((id, bit) => c.can(id, bit), from, to) : null;
+  }
+
+  mayUnlink(from: number): boolean | null {
+    void this.tick;
+    const c = this.client;
+    return c ? mayUnlink((id, bit) => c.can(id, bit), from) : null;
   }
 
   // Whether a channel lies somewhere below another (a channel cannot move into its own subtree)

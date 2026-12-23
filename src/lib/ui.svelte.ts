@@ -79,6 +79,8 @@ class Ui {
   panelOpen = $state(false);
   // The channel whose description popup is pinned open (by its marker, Space or the menu)
   pinnedChannel = $state<number | null>(null);
+  // The channel whose link mark the pointer is on; it and the channels it reaches are lit in the tree
+  linkFocus = $state<number | null>(null);
 }
 
 export const ui = new Ui();

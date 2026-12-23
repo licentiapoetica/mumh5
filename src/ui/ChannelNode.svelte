@@ -36,6 +36,17 @@
   const selected = $derived(!isText && session.selectedChannel === channel.id);
   const unread = $derived(session.unread[`ch:${channel.id}`] ?? 0);
   const total = $derived(session.subtreeUserCount(channel.id));
+  // Links: a mark on channels linked to yours (your voice reaches them) and, fainter, on other linked ones
+  const link = $derived(session.linkState(channel.id));
+  const linkTitle = $derived.by(() => {
+    if (link.kind === 'none') return '';
+    if (link.kind === 'yours') return link.heard === false ? t('links.yoursMuted') : t('links.yours');
+    const names = session.linkedGroup(channel.id).map(id => session.channel(id)?.name || t('userBar.root')).join(', ');
+    return link.kind === 'here' ? t('links.here', { names }) : t('links.other', { names });
+  });
+  // Lit while the pointer is on the link mark of a channel in the same group
+  const linkLit = $derived(ui.linkFocus != null && (ui.linkFocus === channel.id || session.linkedGroup(ui.linkFocus).includes(channel.id)));
+  $effect(() => () => { if (ui.linkFocus === channel.id) ui.linkFocus = null; });
 
   // Resting on a channel that has a description for 1 second opens a quick preview next to its row;
   // the marker, Space or the menu pin it there until a click elsewhere or Escape
@@ -265,7 +276,7 @@
 
 <!-- Behind an open channel is below its people and subchannels; the line is drawn there -->
 <li class:after-end={zone === 'after' && open} style:--indent="{8 + depth * 14}px" style:--d={depth}>
-  <div class="row channel" data-menu-row data-channel={channel.id} class:is-root={lines && channel.id === 0} class:here class:selected class:viewing class:dragging class:into={zone === 'into'} class:before={zone === 'before'} class:after={zone === 'after' && !open} class:target={zone === 'after' && open}
+  <div class="row channel" data-menu-row data-channel={channel.id} class:is-root={lines && channel.id === 0} class:here class:selected class:viewing class:dragging class:link-lit={linkLit} class:into={zone === 'into'} class:before={zone === 'before'} class:after={zone === 'after' && !open} class:target={zone === 'after' && open}
     style:padding-left="{8 + depth * 14}px"
     oncontextmenu={e => menu.show(e, channelMenu(channel))} role="presentation"
     ondragover={onDragOver}
@@ -292,6 +303,10 @@
       ondragend={() => { drag.item = null; setZone(null); }}>
       {#if isText}<Icon name="hash" size={14} />{:else if !channel.canEnter}<Icon name="lock" size={14} />{/if}
       <span class="label">{channel.name || t('userBar.root')}</span>
+      {#if link.kind !== 'none'}
+        <span class="link {link.kind}" class:muted={link.kind === 'yours' && link.heard === false} role="img" title={linkTitle} aria-label={linkTitle}
+          onmouseenter={() => (ui.linkFocus = channel.id)} onmouseleave={() => { if (ui.linkFocus === channel.id) ui.linkFocus = null; }}><Icon name="link" size={13} /></span>
+      {/if}
       {#if !expanded && total > 0}<span class="count" title={tn('tree.inside', total)}>{total}</span>{/if}
       {#if unread}<span class="badge">{unread}</span>{/if}
     </button>
@@ -419,6 +434,11 @@
   .channel.after::before, li.after-end::before { bottom: -2px; }
   .channel.after::after, li.after-end::after { bottom: -6px; }
   .channel.before, .channel.after, .channel.target { background: var(--bg-hover); color: var(--text); }
+  /* The group of the link mark under the pointer */
+  .channel.link-lit { background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--text); }
+  .link { flex: none; display: inline-flex; color: var(--text-faint); }
+  .link.yours, .link.here { color: var(--accent-hover); }
+  .link.muted { color: var(--warn); }
   .channel.viewing { box-shadow: inset 3px 0 0 var(--accent); }
   .channel.viewing .label { color: var(--text); font-weight: 600; }
   .channel.here .label { color: var(--text); font-weight: 600; }

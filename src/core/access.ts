@@ -32,7 +32,7 @@ export const PERMISSION_GROUPS: { name: string; items: PermissionInfo[] }[] = [
   { name: 'Channels', items: [
     { bit: PERM.MakeChannel, name: 'Create', help: 'Create permanent subchannels.' },
     { bit: PERM.MakeTempChannel, name: 'Create temporary', help: 'Create subchannels that disappear when empty.' },
-    { bit: PERM.LinkChannel, name: 'Link', help: 'Link this channel to others.' }
+    { bit: PERM.LinkChannel, name: 'Link', help: 'Link this channel with others, so voice crosses between them. Needed in both channels.' }
   ] },
   { name: 'Server', items: [
     { bit: PERM.Register, name: 'Register others', help: 'Register other people on the server. Only rules on the root channel count.', rootOnly: true },

@@ -93,12 +93,22 @@ export function channelMenu(c: Channel): MenuItem[] {
     { label: t('menu.permissions'), disabled: no(PERM.Write), action: () => (ui.channelDialog = { mode: 'edit', id: c.id, tab: 'permissions' }) },
     { label: t('menu.roles'), disabled: session.can(0, PERM.Write) !== true, action: () => (ui.rolesDialog = {}) }
   ];
-  if (!here) {
-    manage.push(linked
-      ? { label: t('menu.unlinkMine'), disabled: no(PERM.LinkChannel), action: () => session.client?.setLinks(c.id, [], [mine]) }
-      : { label: t('menu.linkMine'), disabled: no(PERM.LinkChannel), action: () => session.client?.setLinks(c.id, [mine], []) });
+  // Links carry voice, so text channels have none. Linking needs Link on both channels; a link can be
+  // removed from either side, so it goes through the one we may edit
+  const voiceLinks = !session.isText(c.id) && !session.isText(mine);
+  if (!here && voiceLinks) {
+    if (linked) {
+      const side = session.mayUnlink(c.id) !== false ? c.id : session.mayUnlink(mine) !== false ? mine : null;
+      manage.push({ label: t('menu.unlinkMine'), disabled: side == null, title: side == null ? t('links.needsOne') : undefined,
+        action: () => side != null && session.client?.setLinks(side, [], [side === c.id ? mine : c.id]) });
+    } else {
+      const may = session.mayLink(c.id, mine) !== false;
+      manage.push({ label: t('menu.linkMine'), disabled: !may, title: may ? t('links.linkHint') : t('links.needsBoth'),
+        action: () => session.client?.setLinks(c.id, [mine], []) });
+    }
   }
-  if (c.links.size) manage.push({ label: t('menu.unlinkAll'), disabled: no(PERM.LinkChannel), action: () => session.client?.setLinks(c.id, [], [...c.links]) });
+  if (c.links.size) manage.push({ label: t('menu.unlinkAll'), disabled: no(PERM.LinkChannel), title: no(PERM.LinkChannel) ? t('links.needsThis') : undefined,
+    action: () => session.client?.setLinks(c.id, [], [...c.links]) });
   if (c.id !== 0) {
     manage.push({
       label: t('menu.deleteChannel'), danger: true, disabled: no(PERM.Write),
