@@ -32,6 +32,9 @@ const AUTO = { autoAttach: true, waitForDebuggerOnStart: true, flatten: true, fi
 
 export class YouTubeFilter {
   private on = false;
+  private wanted = false;
+  private work: Promise<boolean> = Promise.resolve(false);
+  private readonly ended = (): void => { this.on = false; this.contents.debugger.off('message', this.listener); };
   private readonly listener = (_e: unknown, method: string, params: any): void => {
     if (method !== 'Target.attachedToTarget') return;
     const id: string = params.sessionId;
@@ -46,12 +49,18 @@ export class YouTubeFilter {
   constructor(contents: WebContents) { this.contents = contents; }
 
   /** Whether the filter is in place afterwards. Without it the player works too. */
-  async set(on: boolean): Promise<boolean> {
+  set(on: boolean): Promise<boolean> {
+    // One after another, and each brings about what was asked for last
+    this.wanted = on;
+    return this.work = this.work.then(() => this.apply(this.wanted));
+  }
+
+  private async apply(on: boolean): Promise<boolean> {
     if (on === this.on || this.contents.isDestroyed()) return this.on;
     const { debugger: dbg } = this.contents;
     if (!on) {
-      this.on = false;
-      dbg.off('message', this.listener);
+      this.ended();
+      dbg.off('detach', this.ended);
       try { dbg.detach(); } catch { /* already gone */ }
       return false;
     }
@@ -59,7 +68,7 @@ export class YouTubeFilter {
       dbg.attach('1.3');
       dbg.on('message', this.listener);
       await dbg.sendCommand('Target.setAutoAttach', AUTO);
-      dbg.once('detach', () => { this.on = false; dbg.off('message', this.listener); });
+      dbg.once('detach', this.ended);
       return this.on = true;
     } catch {
       dbg.off('message', this.listener);

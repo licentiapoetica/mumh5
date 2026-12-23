@@ -2304,6 +2304,7 @@ export const en = {
   'cm.error.empty': 'The queue is empty.',
   'cm.error.noMore': 'There is no other title in this direction.',
   'cm.error.badRule': 'One of the groups is not written correctly.',
+  'cm.error.window': 'The picture could not be opened in a separate window.',
   'cm.error.noRoute': 'No connection for the sound: the way set for screen sharing does not work here.',
   'cm.error.lost': 'The connection to the media server was lost.',
   'cm.error.source': 'The source stopped working.',

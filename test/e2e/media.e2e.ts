@@ -49,6 +49,8 @@ window.standIn = { get currentTime() { return now(); }, get paused() { return st
 onmessage = e => {
   const { event, func, args = [] } = JSON.parse(e.data);
   if (event === 'listening') tell();
+  if (func === 'loadVideoById') { window.loads = (window.loads || 0) + 1; load(args[0].startSeconds); }
+  if (func === 'refuse') parent.postMessage(JSON.stringify({ event: 'onError', info: 150 }), '*');
   if (func === 'playVideo' && state !== 1) load(now());
   if (func === 'pauseVideo') { clearTimeout(timer); go(2); }
   if (func === 'seekTo') state === 2 ? go(2, args[0]) : load(args[0]);
@@ -182,6 +184,14 @@ async function settings(page: Page) {
   await row(page).click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Media player...' }).click();
 }
+async function setting(page: Page, tab: string, change: (dialog: ReturnType<Page['locator']>) => Promise<unknown>) {
+  await page.getByTitle('Settings').first().click();
+  const dialog = page.getByRole('dialog', { name: 'Settings' });
+  await dialog.getByRole('tab', { name: tab }).click();
+  await change(dialog);
+  await dialog.getByRole('button', { name: 'Close' }).last().click();
+  await dialog.waitFor({ state: 'detached' });
+}
 const at = Date.now();
 const ok = (what: string) => console.log(`ok: ${what} (${Math.round((Date.now() - at) / 1000)} s)`);
 
@@ -214,6 +224,8 @@ try {
   const dialog = boss.getByRole('dialog');
   await dialog.getByLabel('Media player in this channel').check();
   assert.equal(await player(bob).count(), 0, 'no player before it is on');
+  // Another tab in between keeps the change, and Save there takes it along
+  await dialog.getByRole('tab', { name: 'General' }).click();
   await dialog.getByRole('button', { name: 'Save', exact: true }).click();
   await player(boss).waitFor();
   await player(bob).waitFor();
@@ -276,6 +288,66 @@ try {
   await boss.locator('.sidebar').getByTitle('Show the media player').click();
   await flows(boss, 'video');
   ok('separate window; the picture and the whole player can be hidden');
+
+  // A window that comes up broken gives the picture back
+  await bob.evaluate(() => {
+    const open = window.open;
+    window.open = () => { window.open = open; return { closed: false, close() {}, get document(): Document { throw new Error('test'); } } as unknown as Window; };
+  });
+  await player(bob).getByRole('button', { name: 'Show the picture' }).click();
+  await bob.locator('.media-stage video').waitFor();
+  await player(bob).locator('button[title*="window"]').first().click();
+  await player(bob).getByRole('alert').getByText('could not be opened').waitFor();
+  await bob.locator('.media-stage video').waitFor();
+  await player(bob).getByRole('button', { name: 'Dismiss' }).click();
+  ok('a broken window gives the picture back');
+
+  // Hidden while the connection is still being made
+  await player(bob).getByRole('button', { name: 'Leave', exact: true }).click();
+  await player(bob).getByRole('button', { name: 'Watch', exact: true }).click();
+  await player(bob).getByText('Connecting').waitFor();
+  await player(bob).getByRole('button', { name: 'Hide the picture' }).click();
+  await flows(bob, 'audio');
+  await delay(700);
+  const hiddenEarly = (await received(bob)).video;
+  await flows(bob, 'audio');
+  assert.ok((await received(bob)).video - hiddenEarly < 2000, 'no picture after hiding it while connecting');
+  ok('hiding the picture while connecting counts');
+
+  // The route setting applies to what is already running
+  const route = (value: string) => setting(boss, 'Screen sharing', d => d.locator('#s-share-route').selectOption(value));
+  await route('direct-only');
+  await flows(boss, 'audio');
+  assert.equal((await received(boss)).relayed, false, 'direct only');
+  await route('relay-only');
+  if (MUMPEER_API) {
+    await until(async () => (await received(boss)).relayed, 'the way over mumpeer');
+    await flows(boss, 'audio');
+  } else {
+    await player(boss).getByRole('alert').getByText('does not work here').waitFor();
+    assert.equal((await received(boss)).audio, 0, 'no direct connection is left');
+    await player(boss).getByRole('button', { name: 'Dismiss' }).click();
+  }
+  await route('automatic');
+  if (!MUMPEER_API) await player(boss).getByRole('button', { name: 'Watch', exact: true }).click();
+  await flows(boss, 'audio');
+  ok('a changed way applies at once');
+
+  // The sound follows the output device while no player is shown
+  await boss.evaluate(() => {
+    const set = HTMLMediaElement.prototype.setSinkId;
+    HTMLMediaElement.prototype.setSinkId = function (id) { if (!this.isConnected) (window as any).sink = id; return set.call(this, id); };
+  });
+  await player(boss).getByRole('button', { name: /^Hide the media player/ }).click();
+  await setting(boss, 'Voice', async d => {
+    const other = await d.locator('#v-out option').evaluateAll(list => (list as HTMLOptionElement[]).map(o => o.value).find(v => v !== 'default'));
+    assert.ok(other, 'a second output device');
+    await d.locator('#v-out').selectOption(other);
+    await until(() => boss.evaluate(v => (window as any).sink === v, other), 'the sound on the other device');
+    await d.locator('#v-out').selectOption('default');
+  });
+  await boss.locator('.sidebar').getByTitle('Show the media player').click();
+  ok('the output device applies to a hidden player');
 
   // Personal volume stays personal; the shared one reaches everyone
   await player(bob).getByLabel('Your volume').fill('0.2');
@@ -377,6 +449,21 @@ try {
     await player(bob).getByRole('button', { name: 'Show the picture' }).click();
     await bob.locator('.youtube:not(.docked)').waitFor();
     await player(bob).getByRole('button', { name: 'Hide the picture' }).click();
+    if (!real) {
+      // Refused, then the same video queued again: another try
+      const loads = (page: Page) => page.frames().find(f => f.url().includes('/embed/'))!.evaluate(() => (window as any).loads ?? 0) as Promise<number>;
+      const before = await loads(bob);
+      await bob.frames().find(f => f.url().includes('/embed/'))!.evaluate(() => window.postMessage(JSON.stringify({ func: 'refuse' }), '*'));
+      await player(bob).getByText('YouTube does not play this title for you').waitFor();
+      await player(boss).getByRole('button', { name: 'Queue', exact: true }).click();
+      await dialog.getByLabel('Address', { exact: true }).fill('https://www.youtube.com/watch?v=J7p4bzqLvCw');
+      await dialog.getByRole('button', { name: 'Play now' }).click();
+      await dialog.getByRole('button', { name: 'Close' }).last().click();
+      await until(async () => await loads(bob) > before, 'another try with the same video');
+      await together('the same video again');
+      await player(boss).getByRole('button', { name: 'Previous', exact: true }).click();
+      await together('the one before');
+    }
     // Mixed queue: back to a file from the media server
     await player(boss).getByRole('button', { name: 'Previous', exact: true }).click();
     await player(bob).getByText('Short song').waitFor();
@@ -384,6 +471,19 @@ try {
     await flows(bob, 'audio');
     ok('a title from YouTube Music, in step, between files');
   }
+
+  // Switched off and reset: both apply at once
+  await setting(bob, 'Chat and files', async d => {
+    await d.getByLabel('Use the media server of a Mumble server').uncheck();
+    await player(bob).waitFor({ state: 'detached' });
+    await d.getByRole('button', { name: /^Reset/ }).last().click();
+    await bob.getByRole('button', { name: 'Reset', exact: true }).click();
+    await player(bob).waitFor();
+  });
+  await player(bob).getByRole('button', { name: 'Listen', exact: true }).click();
+  assert.equal(await player(bob).getByLabel('Your volume').inputValue(), '0.7');
+  await flows(bob, 'audio');
+  ok('a reset of the settings applies at once');
 
   // Leaving the channel ends it for the one who leaves only
   await boss.locator('.sidebar .channel, .sidebar').getByText('Root', { exact: true }).first().dblclick();

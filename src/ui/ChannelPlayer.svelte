@@ -4,10 +4,10 @@
   import ResizeHandle from './ResizeHandle.svelte';
   import ZoomView from './ZoomView.svelte';
   import { clockTime } from '../core/media-signal.ts';
-  import { voice } from '../lib/audio/voice.svelte.ts';
   import { t, tn } from '../lib/i18n.svelte.ts';
   import { mediaErrorText } from '../lib/media-server.svelte.ts';
   import { popupContent, raiseWindow } from '../lib/popup-look.ts';
+  import { watchPopup } from '../lib/popup-watch.ts';
   import { session } from '../lib/session.svelte.ts';
   import { store } from '../lib/settings.svelte.ts';
   import { ui } from '../lib/ui.svelte.ts';
@@ -42,7 +42,6 @@
     return '';
   });
   const own = $derived(Math.min(1, Math.max(0, Number(store.settings.channelMediaVolume) || 0)));
-  $effect(() => { void voice.settings.outputDevice; if (listening) media.applyDevice(); });
 
   const press = (type: string, fields: object = {}) => { void media.command(id, type, fields); };
   const REPEAT = { off: 'all', all: 'one', one: 'off' } as const;
@@ -64,6 +63,7 @@
   let popped = $state(false);
   let view: ReturnType<typeof mount> | null = null;
   let dispose: (() => void) | null = null;
+  let watching: AbortController | null = null;
   const viewProps = $state<{ stream: MediaStream | null; ondblclick?: () => void }>({ stream: null });
   function popOut() {
     if (popup && !popup.closed) return raiseWindow(popup, 'mumh5-media');
@@ -72,15 +72,30 @@
     if (!w) return pip();
     popup = w;
     popped = true;
-    const { content, dispose: done } = popupContent(w, 'mumh5-media');
-    dispose = done;
-    content.style.cssText += 'position:relative;display:flex;overflow:hidden;background:#000;user-select:none';
-    viewProps.stream = media.picture;
-    viewProps.ondblclick = () => { if (w.document.fullscreenElement) void w.document.exitFullscreen(); else content.requestFullscreen().catch(() => {}); };
-    view = mount(ZoomView, { target: content, props: viewProps });
-    w.addEventListener('pagehide', () => { if (popup === w) closePopup(); });
+    // An empty or failed window gives the picture back
+    const failed = () => {
+      if (popup !== w) return;
+      popIn();
+      media.error = t('cm.error.window');
+    };
+    try {
+      const { content, dispose: done } = popupContent(w, 'mumh5-media');
+      dispose = done;
+      content.style.cssText += 'position:relative;display:flex;overflow:hidden;background:#000;user-select:none';
+      viewProps.stream = media.picture;
+      viewProps.ondblclick = () => { if (w.document.fullscreenElement) void w.document.exitFullscreen(); else content.requestFullscreen().catch(() => {}); };
+      view = mount(ZoomView, { target: content, props: viewProps });
+      const { signal } = watching = new AbortController();
+      w.addEventListener('pagehide', () => { if (popup === w) closePopup(); }, { signal });
+      watchPopup(w, content, failed, signal);
+    } catch (e) {
+      console.error('Media window failed', e);
+      failed();
+    }
   }
   function closePopup() {
+    watching?.abort();
+    watching = null;
     if (view) void unmount(view);
     view = null;
     dispose?.();

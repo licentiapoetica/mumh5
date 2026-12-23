@@ -37,6 +37,7 @@
   import { updates } from './lib/updates.svelte.ts';
   import { identities } from './lib/identities.svelte.ts';
   import { session, sessions } from './lib/session.svelte.ts';
+  import { voice } from './lib/audio/voice.svelte.ts';
   import { ui } from './lib/ui.svelte.ts';
   import { menu } from './lib/menu.svelte.ts';
   import { desktop, mumpeerSupported, windowState, type WindowFrameState } from './lib/native.ts';
@@ -70,6 +71,20 @@
       share.screenPolicyChanged();
       for (const server of sessions.list) server.mumpeer.policyChanged();
     });
+  });
+
+  // Media players follow the same choice, also where there is no mumpeer
+  let lastMediaRoute = store.settings.screenShareRoute;
+  $effect(() => {
+    const route = store.settings.screenShareRoute;
+    if (route === lastMediaRoute) return;
+    lastMediaRoute = route;
+    untrack(() => { for (const server of sessions.list) server.media.policyChanged(); });
+  });
+  // Here, since the sound goes on while no player is shown
+  $effect(() => {
+    void voice.settings.outputDevice;
+    untrack(() => { for (const server of sessions.list) server.media.applyDevice(); });
   });
 
   // Mumpeer discovery also serves files sent through the relay

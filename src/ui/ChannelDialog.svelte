@@ -334,12 +334,15 @@
   const mediaTab = $derived(mode === 'edit' && !textChannel && session.media.available
     && (session.can(channelId ?? 0, PERM.Write) !== false || !!session.media.channels[channelId ?? 0]?.rights.manage));
   let mediaPart = $state<{ save: () => Promise<boolean> }>();
+  // Stays once opened, so another tab does not lose what was changed there
+  let mediaOpened = $state(false);
+  $effect(() => { if (tab === 'media') mediaOpened = true; });
 
   // ─── Save ───────────────────────────────────────────────────────────────────
   async function save() {
     if (!client) return;
     error = '';
-    if (mediaPart && !(await mediaPart.save())) return;
+    if (mediaPart && !(await mediaPart.save())) { tab = 'media'; return; }
     const passwordChanged = password !== savedPassword;
     const problem = passwordChanged ? passwordProblem(password) : null;
     if (problem) { error = passwordProblemText(problem); return; }
@@ -389,6 +392,9 @@
     </div>
   {/if}
 
+  {#if mediaOpened && channelId != null}
+    <div hidden={tab !== 'media'}><MediaSettings bind:this={mediaPart} channel={channelId} groups={groupSuggestions} /></div>
+  {/if}
   {#if tab === 'general'}
     <label for="ch-name">{t('common.name')}</label>
     <input id="ch-name" bind:value={name} disabled={isRoot} placeholder={t('channel.name')} />
@@ -451,7 +457,6 @@
     <p class="dim small">{t('channel.positionHelp')}</p>
   {:else if tab === 'media'}
     <!-- Kept by the media server, not by Mumble; saved together with the rest -->
-    {#if mediaTab && channelId != null}<MediaSettings bind:this={mediaPart} channel={channelId} groups={groupSuggestions} />{/if}
   {:else if !acl}
     <p class="dim">{t('channel.loadingPermissions')}</p>
   {:else if tab === 'permissions'}

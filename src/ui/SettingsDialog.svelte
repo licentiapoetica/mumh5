@@ -132,7 +132,11 @@
       case 'accessibility': return { what: t('reset.what.accessibility'), changed: !store.isDefault('accessibility'), run: () => store.resetSettings('accessibility') };
       case 'files': return {
         what: t('reset.what.files'), changed: !store.isDefault('files'),
-        run: () => { store.resetSettings('files'); embedHosts = s.embedHosts.join('\n'); },
+        run: () => {
+          store.resetSettings('files');
+          embedHosts = s.embedHosts.join('\n');
+          for (const one of sessions.list) { one.media.settingChanged(); one.media.applyVolume(); }
+        },
         note: s.saveChatHistory
           ? t('reset.note.filesHistory')
           : t('reset.note.files')

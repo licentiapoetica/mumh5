@@ -23,7 +23,8 @@
   let playing = $state(false);
 
   // As told by the frame
-  let at = 0, atTime = 0, playState: number = YT.unstarted, shown = '', length = 0, live = false, failed = false, retried = false, stateSince = 0;
+  let at = 0, atTime = 0, playState: number = YT.unstarted, shown = '', length = 0, live = false, failed = false, retried = false, stateSince = 0, askedAt = 0;
+  const NO_ANSWER = 20000;
   const follower = new Follower();
   let loaded = '', item = '', reportedLength = 0, lastReady = 0, lastPush = 0;
   const send = (func: string, ...args: unknown[]) => frame?.contentWindow?.postMessage(command(func, ...args), YT_ORIGIN);
@@ -37,6 +38,7 @@
     (desktop && store.settings.youtubeFilter ? desktop.youtubeFilter(true) : Promise.resolve(false)).catch(() => false).then(() => {
       if (mine !== round || !current) return;
       forget(first);
+      item = current.item.id;
       src = embedUrl(first, media!.position(current.channel), location.origin);
     });
   });
@@ -45,7 +47,7 @@
   function forget(next: string) {
     loaded = next;
     retried = false;
-    shown = ''; at = 0; atTime = 0; length = 0; live = false; failed = false; playState = YT.unstarted; stateSince = performance.now(); reportedLength = 0;
+    shown = ''; at = 0; atTime = 0; length = 0; live = false; failed = false; playState = YT.unstarted; stateSince = askedAt = performance.now(); reportedLength = 0;
     if (media) media.youtubeError = false;
     follower.reset();
   }
@@ -57,11 +59,17 @@
     if (m.video) shown = m.video;
     // 5 is the player's own trouble, which a second try often solves; the others are final
     if (m.error === 5 && !retried) { retry(); return; }
-    if (m.error != null) { failed = true; if (media) media.youtubeError = true; report({ failed: true }); return; }
+    if (m.error != null) return fail();
     if (m.duration) length = m.duration;
     if (m.live != null) live = m.live;
     if (m.time != null) { at = m.time; atTime = performance.now(); }
-    if (m.state != null && m.state !== playState) { playState = m.state; stateSince = performance.now(); playing = m.state === YT.playing || m.state === YT.buffering; if (m.state === YT.playing && media) media.youtubeError = false; }
+    if (m.state != null && m.state !== playState) { playState = m.state; stateSince = performance.now(); playing = m.state === YT.playing || m.state === YT.buffering; if (m.state === YT.playing) { failed = false; if (media) media.youtubeError = false; } }
+  }
+  /** Shown here, and told to the media server, which skips a title that fails for most. */
+  function fail() {
+    failed = true;
+    if (media) media.youtubeError = true;
+    report({ failed: true });
   }
   function retry() {
     if (!current || !media) return;
@@ -88,16 +96,24 @@
     const now = performance.now();
     const { status } = current;
     const target = media.position(current.channel);
-    if (video !== loaded) {
-      // The next title in the same frame: no new load, and browsers let it play on
+    const fresh = current.item.id !== item;
+    if (video !== loaded || (fresh && failed)) {
+      // The next title in the same frame: no new load, and browsers let it play on. The same
+      // video queued again gets another try after it failed.
+      item = current.item.id;
       forget(video);
       send('loadVideoById', { videoId: video, startSeconds: target });
       return;
     }
-    if (current.item.id !== item) { item = current.item.id; reportedLength = 0; }
+    if (fresh) { item = current.item.id; reportedLength = 0; }
     if (failed || (shown && shown !== video)) return;
     // The first message can be lost when the frame was not ready for it
-    if (!shown) { if (now - lastPush > 1000) { lastPush = now; hello(); } return; }
+    if (!shown) {
+      // No answer at all: an add-on, a filter or the network keeps YouTube away
+      if (now - askedAt > NO_ANSWER) return fail();
+      if (now - lastPush > 1000) { lastPush = now; hello(); }
+      return;
+    }
 
     const actual = playState === YT.playing ? at + (now - atTime) / 1000 : at;
     if (length && !live && Math.abs(length - (current.item.duration ?? 0)) > 1 && reportedLength !== length) { reportedLength = length; report({ duration: length }); }
@@ -114,7 +130,7 @@
       if (playState === YT.buffering) {
         // Paused while it loaded, it stays silent about it; and sometimes no more data comes at all
         if (waited > 12000 && !retried) retry();
-        else if (waited > 25000) media.youtubeError = true;
+        else if (waited > 25000) return fail();
         else if (waited > 3000 && now - lastPush > 3000) { lastPush = now; send('playVideo'); }
       } else if (!over && waited > 700 && now - lastPush > 1500) { lastPush = now; send('playVideo'); }
       return;

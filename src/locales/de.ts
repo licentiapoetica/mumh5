@@ -2306,6 +2306,7 @@ export const de: Partial<Record<Key, string>> = {
   'cm.error.empty': 'Die Warteschlange ist leer.',
   'cm.error.noMore': 'In dieser Richtung kommt kein weiterer Titel.',
   'cm.error.badRule': 'Eine der Gruppen ist nicht richtig geschrieben.',
+  'cm.error.window': 'Das Bild konnte nicht in einem eigenen Fenster geöffnet werden.',
   'cm.error.noRoute': 'Keine Verbindung für den Ton: Der für Bildschirmübertragungen eingestellte Weg funktioniert hier nicht.',
   'cm.error.lost': 'Die Verbindung zum Medienserver ist abgebrochen.',
   'cm.error.source': 'Die Quelle funktioniert nicht mehr.',

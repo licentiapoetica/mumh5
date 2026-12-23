@@ -17,6 +17,7 @@ const RETRY_MIN = 3000, RETRY_MAX = 60000;
 const REJOIN = [1000, 3000, 8000];
 const ANSWER_TIME = 40000;
 const RESUME_WITHIN = 120000;
+const STEADY = 60000;
 
 export interface Listening {
   channel: number;
@@ -101,6 +102,14 @@ export class MediaSession {
   private audio: HTMLAudioElement | null = null;
   private pc: RTCPeerConnection | null = null;
   private rid = '';
+  /** What the current connection runs over, also while it is being set up */
+  private route: 'relay' | 'direct' | null = null;
+  /** The media server's name for our current connection */
+  private joined = '';
+  private failUp: ((e: MediaError) => void) | null = null;
+  private steady: ReturnType<typeof setTimeout> | undefined;
+  /** Whether the media server was last told to send the picture */
+  private toldPicture = false;
   private attempt = 0;
   private lost = 0;
   private waitingSince = 0;
@@ -113,7 +122,7 @@ export class MediaSession {
   attach(relay: RelayTransport | null): void {
     this.close();
     this.relay = relay;
-    this.offRelay = relay?.onRelayClose(rid => { if (rid === this.rid) this.dropped(); }) ?? null;
+    this.offRelay = relay?.onRelayClose(rid => { if (rid === this.rid) this.broke(); }) ?? null;
   }
 
   /** Logged in (or the setting changed): say that we understand media servers, and wait. */
@@ -131,13 +140,34 @@ export class MediaSession {
     this.disconnect();
   }
 
+  /** The way for connections was changed in Settings: nothing may go on that it no longer allows. */
+  policyChanged(): void {
+    const setting = store.settings.screenShareRoute, host = this.session.server?.host;
+    // Agreed to under another setting; "Mumpeer only" asks again
+    if (setting === 'relay-only') this.youtubeAgreed = false;
+    if (this.skipped && setting !== 'relay-only') { this.skipped = ''; this.start(); return; }
+    if (this.ws && host && !mayContact(setting, host, this.url)) {
+      this.disconnect();
+      this.skipped = new URL(this.url).host;
+      return;
+    }
+    const { listening, route } = this;
+    if (!listening || !route || this.allowedRoutes().includes(route)) return;
+    this.hangUp();
+    void this.join(listening.channel);
+  }
+
+  private allowedRoutes() {
+    return mediaRoutes(store.settings.screenShareRoute, !!this.relay && !!this.session.self?.hash).filter(r => this.routes.includes(r));
+  }
+
   ticket(html: string): void {
     const found = this.nonce && isMediaTicket(html) ? readTicket(html, this.nonce) : null;
     const host = this.session.server?.host;
     if (!found || !host || this.ws) return;
     const allowed = mayContact(store.settings.screenShareRoute, host, found.url);
     this.skipped = allowed ? '' : new URL(found.url).host;
-    if (!allowed) return;
+    if (!allowed) { this.end(); return; }
     void this.connect(found.url, found.ticket);
   }
 
@@ -149,6 +179,8 @@ export class MediaSession {
       if (c?.service !== 'mumble-media-application-gateway' || !Array.isArray(c.api) || !c.api.includes(MEDIA_API)) return;
       if (this.nonce !== nonce || this.ws) return;
     } catch { return this.later(); }
+    // The setting may have changed meanwhile
+    if (!mayContact(store.settings.screenShareRoute, this.session.server?.host ?? '', url)) { this.end(); this.skipped = new URL(url).host; return; }
     this.url = url;
     const ws = new WebSocket(`${url.replace(/^http/, 'ws')}/v1/ws`);
     this.ws = ws;
@@ -198,7 +230,7 @@ export class MediaSession {
           playing.delete(this);
           // After a long time sound would come as a surprise
           const recent = Date.now() - this.waitingSince < RESUME_WITHIN;
-          if (recent && this.channels[channel] && this.session.self?.channelId === channel) void this.listen(channel);
+          if (recent && this.channels[channel] && this.session.self?.channelId === channel) void this.begin(channel);
         }
         break;
       case 'bye': this.away(); break;
@@ -217,8 +249,9 @@ export class MediaSession {
         this.tick();
         break;
       case 'ended':
-        if (this.listening?.channel !== m.channel || !this.pc) break;
-        if (m.reason === 'connection-lost' || m.reason === 'relay-closed') this.dropped();
+        // Not about one we already gave up
+        if (!this.joined || m.id !== this.joined) break;
+        if (m.reason === 'connection-lost' || m.reason === 'relay-closed') this.broke();
         else this.end();
         break;
       case 're': {
@@ -344,7 +377,13 @@ export class MediaSession {
 
   // Listening: only after a click, and only in our own channel
 
-  async listen(channel: number): Promise<void> {
+  /** After a click, which also means YouTube asks again. */
+  listen(channel: number): Promise<void> {
+    this.youtubeAgreed = false;
+    return this.begin(channel);
+  }
+
+  private async begin(channel: number): Promise<void> {
     this.end();
     this.error = '';
     this.lost = 0;
@@ -358,13 +397,16 @@ export class MediaSession {
     const current = () => this.attempt === attempt;
     playing.add(this);
     this.listening = { channel, state: 'connecting', route: null };
-    const routes = mediaRoutes(store.settings.screenShareRoute, !!this.relay && !!this.session.self?.hash).filter(r => this.routes.includes(r));
+    const routes = this.allowedRoutes();
     let failure: unknown = new MediaError('no-route');
     for (const route of routes) {
       try {
         await this.open(channel, route, current);
         if (!current()) return;
         this.listening = { channel, state: 'live', route };
+        // Breaks count together only when they follow each other
+        this.steady = setTimeout(() => { this.lost = 0; }, STEADY);
+        this.tellView();
         return;
       } catch (e) {
         if (!current()) return;
@@ -381,8 +423,11 @@ export class MediaSession {
   }
 
   private async open(channel: number, route: 'relay' | 'direct', current: () => boolean): Promise<void> {
-    const offer = await this.ask<{ id: string; sdp: string; relay?: { host: string; tcp: number; fp: string; token: string } }>('join', { channel, routes: [route], video: this.wantsPicture });
+    this.route = route;
+    this.toldPicture = this.wantsPicture;
+    const offer = await this.ask<{ id: string; sdp: string; relay?: { host: string; tcp: number; fp: string; token: string } }>('join', { channel, routes: [route], video: this.toldPicture });
     if (!current()) return;
+    this.joined = offer.id;
     let config: RTCConfiguration;
     if (route === 'relay') {
       const relay = this.relay;
@@ -401,6 +446,7 @@ export class MediaSession {
     const pc = this.pc = new RTCPeerConnection(config);
     const up = new Promise<void>((resolve, reject) => {
       const timer = setTimeout(() => reject(new MediaError('connection-lost')), 20000);
+      this.failUp = e => { clearTimeout(timer); reject(e); };
       pc.onconnectionstatechange = () => {
         if (pc.connectionState === 'connected') { clearTimeout(timer); resolve(); }
         if (pc.connectionState === 'failed' || pc.connectionState === 'closed') {
@@ -456,9 +502,18 @@ export class MediaSession {
     this.tellView();
   }
   private get wantsPicture(): boolean { return !this.hidden && !store.settings.mediaPlayerHidden; }
-  private tellView(): void { if (this.pc) this.ask('view', { video: this.wantsPicture }).catch(() => {}); }
+  /** A change while connecting is told once the connection is there. */
+  private tellView(): void {
+    if (this.listening?.state !== 'live' || this.toldPicture === this.wantsPicture) return;
+    this.toldPicture = this.wantsPicture;
+    this.ask('view', { video: this.toldPicture }).catch(() => {});
+  }
 
   private hangUp(): void {
+    clearTimeout(this.steady);
+    this.failUp = null;
+    this.route = null;
+    this.joined = '';
     const pc = this.pc;
     this.pc = null;
     pc?.close();
@@ -467,6 +522,12 @@ export class MediaSession {
     if (this.audio) { this.audio.pause(); this.audio.srcObject = null; }
     this.audio = null;
     this.picture = null;
+  }
+
+  /** While connecting this only ends the current way, and join() tries the next. */
+  private broke(): void {
+    if (this.listening?.state === 'live') this.dropped();
+    else this.failUp?.(new MediaError('connection-lost'));
   }
 
   /** The connection broke: a few more tries, further and further apart. */

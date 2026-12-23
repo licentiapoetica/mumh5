@@ -18,7 +18,7 @@ Other channels that play something show a line with its title. Voice is separate
 
 1. After login mumh5 puts a random number into its plugin identity, a field that Murmur shows only to programs with access to its Ice interface. The media server answers with a message from the server, to you alone, with its address and a ticket for one use. The message is not shown.
 2. mumh5 opens an HTTPS and WebSocket connection to that address for state and commands. The media server then sees your IP address, as the Mumble server does. Settings > Chat and files > Media player turns this off.
-3. After a click on Listen, sound and picture come over WebRTC by the way chosen in Settings > Screen sharing: through [mumpeer](mumpeer-relay.md) when the media server offers it, otherwise directly, and with **Mumpeer only** never directly. In that mode mumh5 also leaves a media server alone that is on another host than the Mumble server; Server information says so.
+3. After a click on Listen, sound and picture come over WebRTC by the way chosen in Settings > Screen sharing: through [mumpeer](mumpeer-relay.md) when the media server offers it, otherwise directly, and with **Mumpeer only** never directly. In that mode mumh5 also leaves a media server alone that is on another host than the Mumble server; Server information says so. A change of that setting applies at once, also to a player that is running.
 
 The relay link is the one of screen sharing (`RelayTransport`), with the media server as the high side of the pair and a token from it instead of from mumbot. Neither mumpeer, mumbot nor the browser gateway needed a change. The gateway's rules for relays apply: the relay on the Mumble server's host, its port in `MUMH5_MUMPEER_PORTS`.
 
