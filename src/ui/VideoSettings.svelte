@@ -5,6 +5,7 @@
   import { sessions } from '../lib/session.svelte.ts';
   import { CAMERA_RATES, CAMERA_SIZES, cameraBitrate, cameraError, openCamera } from '../lib/camera.ts';
   import { t } from '../lib/i18n.svelte.ts';
+  import { uniqueBy } from '../core/unique.ts';
 
   const s = store.settings;
   const available = !!navigator.mediaDevices?.getUserMedia;
@@ -16,7 +17,7 @@
     if (!available) return;
     const all = (await navigator.mediaDevices.enumerateDevices().catch(() => [])).filter(d => d.kind === 'videoinput');
     found = all.length > 0;
-    devices = all.filter(d => d.deviceId);
+    devices = uniqueBy(all.filter(d => d.deviceId), d => d.deviceId);
   }
 
   // The camera only comes on when asked; while it is on for the channel, that stream is shown

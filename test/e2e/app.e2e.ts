@@ -255,6 +255,32 @@ try {
   await page.getByRole('dialog', { name: 'Settings' }).waitFor();
   await page.getByRole('tab', { name: 'Appearance' }).click();
   console.log('ok: settings in a new window apply to the app');
+  // A browser that lists a device twice (suspected in Firefox on Windows once the microphone is
+  // allowed) leaves Settings working, with each device once
+  await page.evaluate(() => {
+    const md = navigator.mediaDevices;
+    const real = md.enumerateDevices.bind(md);
+    (window as any).__realEnumerate = real;
+    md.enumerateDevices = async () => {
+      const all = await real();
+      return [...all, ...all.filter(d => d.kind === 'audioinput' || d.kind === 'audiooutput')];
+    };
+    md.dispatchEvent(new Event('devicechange'));
+  });
+  await page.getByRole('tab', { name: 'Voice' }).click();
+  const micOptions = page.getByLabel('Microphone', { exact: true }).locator('option');
+  await micOptions.first().waitFor({ state: 'attached' });
+  const micIds = await micOptions.evaluateAll(os => os.map(o => (o as HTMLOptionElement).value));
+  assert.equal(new Set(micIds).size, micIds.length, `each microphone once: ${micIds}`);
+  await page.getByRole('tab', { name: 'Appearance' }).click();
+  await page.getByRole('tab', { name: 'Voice' }).click();
+  await page.getByLabel('Microphone', { exact: true }).waitFor();
+  await page.evaluate(() => {
+    navigator.mediaDevices.enumerateDevices = (window as any).__realEnumerate;
+    navigator.mediaDevices.dispatchEvent(new Event('devicechange'));
+  });
+  await page.getByRole('tab', { name: 'Appearance' }).click();
+  console.log('ok: a device listed twice leaves settings working');
   await page.getByRole('radio', { name: 'Modern' }).click();
   await page.getByRole('tab', { name: 'Sounds' }).click();
   // Audio packs: a fresh profile is quiet, and an imported pack joins the library

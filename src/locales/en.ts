@@ -124,6 +124,7 @@ export const en = {
   'reset.note.files': 'Back to the defaults. Kept files stay.',
   'reset.what.updates': 'update check',
   'settings.title': 'Settings',
+  'settings.failed': 'This section could not be shown: {error}',
   'window.minimize': 'Minimize window',
   'window.maximize': 'Maximize window',
   'window.restore': 'Restore window size',

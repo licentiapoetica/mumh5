@@ -11,6 +11,7 @@ import type { MumbleClient } from '../../core/client.ts';
 import { atDefaults, changedFrom, load, save } from '../storage.ts';
 import { desktop } from '../native.ts';
 import { connLog } from '../conn-log.svelte.ts';
+import { uniqueBy } from '../../core/unique.ts';
 import { t } from '../i18n.svelte.ts';
 
 export type TransmitMode = 'vad' | 'ptt' | 'continuous';
@@ -199,7 +200,7 @@ class VoiceEngine {
     if (!navigator.mediaDevices?.enumerateDevices) return;
     const all = await navigator.mediaDevices.enumerateDevices();
     const map = (kind: MediaDeviceKind) => {
-      const list = all.filter(d => d.kind === kind && d.deviceId !== 'communications')
+      const list = uniqueBy(all.filter(d => d.kind === kind && d.deviceId !== 'communications'), d => d.deviceId)
         .map(d => ({ id: d.deviceId, label: d.label || (d.deviceId === 'default' ? t('common.systemDefault') : t('voice.unnamedDevice')) }));
       // Firefox lists no default entry, which would leave no way back to following the system
       return list.some(d => d.id === 'default') ? list : [{ id: 'default', label: t('common.systemDefault') }, ...list];
