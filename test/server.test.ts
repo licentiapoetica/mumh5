@@ -1,6 +1,7 @@
 // Integration test against a real Mumble server. Skipped unless MUMBLE_TEST_HOST is set, e.g.
 // docker run -d -p 64739:64738 mumblevoip/mumble-server && MUMBLE_TEST_HOST=localhost:64739 npm test
 import { test } from 'node:test';
+import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { createCodec } from '../src/core/proto.ts';
 import { MumbleClient, PERM, type ChannelAcl } from '../src/core/client.ts';
@@ -238,6 +239,15 @@ test('profile pictures: sent as a texture, fetched by hash, an empty one removes
     const fetched = until<Uint8Array>(res => bob.on('user', (u, changed) => { if (u.session === aliceId && changed.includes('texture') && u.texture) res(u.texture); }));
     bob.requestBlob({ textures: [aliceId] });
     assert.deepEqual([...await fetched], [...picture]);
+    // The hash is the SHA-1 of the bytes, so a client can tell the server already has its picture
+    assert.equal(Buffer.from(bob.users.get(aliceId)!.textureHash!).toString('hex'), createHash('sha1').update(picture).digest('hex'));
+
+    // Murmur announces the same picture again when it is sent again (mumh5 did on every connect).
+    // A hash equal to the one held keeps the picture: nothing would fetch it again.
+    const again = until<void>(res => bob.on('message', (name, msg) => { if (name === 'UserState' && msg.session === aliceId && msg.texture_hash) res(); }));
+    alice.setTexture(picture);
+    await again;
+    assert.deepEqual([...bob.users.get(aliceId)!.texture ?? []], [...picture], 'the same hash keeps the picture');
 
     // Someone joining later gets the hash too
     carol = await connect('picc' + Date.now() % 1000);
@@ -816,6 +826,13 @@ test('a display name reaches everyone in the comment, the account name stays', {
     await poll('announced by hash', () => !!seen().commentHash && !seen().comment);
     b.requestBlob({ comments: [a.session!] });
     await poll('name read from the fetched text', () => seen().chosenName === 'Long Name');
+
+    // The same comment again comes as the same hash: the text stays, nothing to fetch
+    const text = seen().comment;
+    const again = until<void>(res => b.on('message', (name, msg) => { if (name === 'UserState' && msg.session === a.session && msg.comment_hash) res(); }));
+    a.setComment(text);
+    await again;
+    assert.equal(seen().comment, text, 'the same hash keeps the text');
 
     a.setComment('');
     await poll('removed', () => seen().chosenName === '' && seen().displayName === '');

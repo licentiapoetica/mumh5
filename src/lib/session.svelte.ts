@@ -40,12 +40,25 @@ import { t } from './i18n.svelte.ts';
 
 const codec = createCodec();
 const commentTag = (session: number, hash: Uint8Array) => `c:${session}:${[...hash].join(',')}`;
+const pictureTag = (session: number, hash: Uint8Array) => `t:${session}:${[...hash].join(',')}`;
 const COMMENT_BATCH = 20;
 const COMMENT_PAUSE_MS = 500;
 // How long a "connected" line may still change to the person's chosen name
 const JOIN_NAME_WAIT_MS = 5000;
 const NAMES_WAIT_MS = 2000;
 const descriptionTag = (id: number, hash: Uint8Array) => `d:${id}:${[...hash].join(',')}`;
+
+// Murmur names a picture by the SHA-1 of its bytes. false where it cannot be computed (no
+// crypto.subtle outside a secure context), so the picture is sent as before.
+async function isDigest(hash: Uint8Array | null | undefined, bytes: Uint8Array): Promise<boolean> {
+  if (!hash || !globalThis.crypto?.subtle) return false;
+  try {
+    const digest = new Uint8Array(await crypto.subtle.digest('SHA-1', bytes as BufferSource));
+    return digest.length === hash.length && digest.every((v, i) => v === hash[i]);
+  } catch {
+    return false;
+  }
+}
 
 // A chat view is a channel ("ch:<id>") or a direct conversation with a user ("dm:<session>").
 export type ViewKey = `ch:${number}` | `dm:${number}`;
@@ -693,8 +706,14 @@ export class Session {
         this.pendingJoin = rejoin;
         client.joinChannel(rejoin);
       }
-      // Your picture, kept on this device (servers drop it when you leave unless you are registered)
-      ownAvatar.loaded.then(() => { if (live() && ownAvatar.bytes) this.sendPicture(ownAvatar.bytes); });
+      // Your picture, kept on this device (servers drop it when you leave unless you are registered).
+      // One the server kept is not sent again: Murmur would announce it to everyone once more.
+      void ownAvatar.loaded.then(async () => {
+        const bytes = ownAvatar.bytes;
+        if (!live() || !bytes) return;
+        if (await isDigest(client.self?.textureHash, bytes)) return;
+        if (live() && ownAvatar.bytes === bytes) this.sendPicture(bytes);
+      });
       this.mumpeer.hello();
       share.entered(this);
       textChannels.entered(this);
@@ -774,6 +793,8 @@ export class Session {
       chatHistory.userChanged(this, user);
       const self = client.self;
       if (changed.includes('comment') && user.commentHash) this.requested.delete(commentTag(user.session, user.commentHash));
+      // Arrived: a picture removed and set again later has the same hash and must be fetched again
+      if (changed.includes('texture') && user.textureHash) this.requested.delete(pictureTag(user.session, user.textureHash));
       if (user.session === client.session) {
         if (changed.includes('comment') || changed.includes('commentHash')) this.nameWrite = this.bannerWrite = null;
         // Murmur stores only what is written after registering, not the comment a guest already had
@@ -1074,7 +1095,7 @@ export class Session {
   }
 
   private wantPicture(session: number, hash: Uint8Array): void {
-    const tag = `t:${session}:${[...hash].join(',')}`;
+    const tag = pictureTag(session, hash);
     if (this.requested.has(tag)) return;
     this.requested.add(tag);
     this.wantedPictures.add(session);

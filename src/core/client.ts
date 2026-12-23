@@ -936,13 +936,18 @@ export class MumbleClient extends Emitter<ClientEvents> {
       ['priority_speaker', 'prioritySpeaker'], ['recording', 'recording'], ['comment', 'comment'],
       ['comment_hash', 'commentHash'], ['texture', 'texture'], ['texture_hash', 'textureHash'], ['hash', 'hash']
     ];
+    // Murmur announces a comment or picture sent again unchanged with the same hash. That keeps
+    // what is held: the session fetches each hash once, so clearing it would lose it for good.
+    const skip = new Set<string>();
+    if (msg.comment_hash != null && msg.comment == null && user.comment && sameBytes(msg.comment_hash, user.commentHash)) skip.add('comment_hash');
+    if (msg.texture_hash != null && msg.texture == null && user.texture && sameBytes(msg.texture_hash, user.textureHash)) skip.add('texture_hash');
     // A new hash without text means the text changed and must be fetched (RequestBlob)
-    if (msg.comment_hash != null && msg.comment == null) user.comment = '';
-    if (msg.texture_hash != null && msg.texture == null) user.texture = null;
+    if (msg.comment_hash != null && msg.comment == null && !skip.has('comment_hash')) user.comment = '';
+    if (msg.texture_hash != null && msg.texture == null && !skip.has('texture_hash')) user.texture = null;
     const registeredAs = user.userId;
     const changed: string[] = [];
     for (const [src, dst] of fields) {
-      if (msg[src] != null) {
+      if (msg[src] != null && !skip.has(src)) {
         (user as any)[dst] = msg[src];
         changed.push(dst);
       }

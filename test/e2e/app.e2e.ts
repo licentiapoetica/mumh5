@@ -1567,7 +1567,8 @@ try {
 
   // Profile cards open beside what was clicked; pictures go both ways as Mumble textures
   const bobInTree = page.locator('.sidebar .user', { hasText: 'bob' });
-  bob.setTexture(testPng(64, 64));
+  const bobPng = testPng(64, 64);
+  bob.setTexture(bobPng);
   // Spheres are the default in lists; the picture shows there once chosen
   await bobInTree.locator('.orb').waitFor();
   const showPeopleAs = async (value: string) => {
@@ -1577,6 +1578,16 @@ try {
     await page.getByRole('button', { name: 'Done', exact: true }).click();
   };
   await showPeopleAs('pictures');
+  await bobInTree.locator('.avatar img').waitFor();
+  // Sent again unchanged, Murmur announces the same hash: the picture stays
+  bob.setTexture(bobPng);
+  await bob.flushed();
+  await page.waitForTimeout(300);
+  await bobInTree.locator('.avatar img').waitFor({ timeout: 1000 });
+  // Removed and set again: the same hash is fetched again
+  bob.setTexture(new Uint8Array(0));
+  await bobInTree.locator('.avatar img').waitFor({ state: 'detached' });
+  bob.setTexture(bobPng);
   await bobInTree.locator('.avatar img').waitFor();
   await showPeopleAs('spheres');
   await bobInTree.locator('.orb').waitFor();
@@ -3236,8 +3247,20 @@ try {
     console.log('ok: microphone given back while muted and taken again on unmute');
   }
 
-  // Kicked: the reason is shown with a Reconnect button
+  // Kicked: the reason is shown with a Reconnect button. A picture set while registered is kept
+  // by the server, so the app does not send it again after reconnecting.
   if (admin) {
+    const stored = new Promise<void>(res => bob.on('user', (u, changed) => { if (u.name === newName && changed.includes('textureHash')) res(); }));
+    await page.locator('.me').getByRole('button', { name: 'Edit your profile' }).click();
+    const editor = page.getByRole('dialog', { name: 'Edit profile' });
+    await editor.getByLabel('Picture file', { exact: true }).setInputFiles(pic);
+    await within(stored, 'picture announced while registered');
+    await page.keyboard.press('Escape');
+    await editor.waitFor({ state: 'detached' });
+    const announced: number[] = [];
+    const offAnnounced = bob.on('message', (name, msg) => {
+      if (name === 'UserState' && msg.texture_hash && bob.users.get(msg.session)?.name === newName) announced.push(msg.session);
+    });
     const me = [...admin.users.values()].find(u => u.name === newName)!;
     admin.kick(me.session, 'testing kicks');
     const card = page.locator('.ended');
@@ -3253,6 +3276,14 @@ try {
     await card.getByRole('button', { name: 'Reconnect' }).click();
     await page.locator('.sidebar .status', { hasText: 'Connected' }).waitFor();
     assert.equal(await card.count(), 0);
+    await page.waitForTimeout(2000);
+    offAnnounced();
+    assert.equal(announced.length, 1, `picture announced once, on joining (${announced.length})`);
+    await page.locator('.me').getByRole('button', { name: 'Edit your profile' }).click();
+    await editor.getByRole('button', { name: 'Remove picture' }).click();
+    await editor.locator('.avatar img').waitFor({ state: 'detached' });
+    await page.keyboard.press('Escape');
+    await editor.waitFor({ state: 'detached' });
     console.log('ok: kick shows the reason, does not retry by itself and reconnects on request');
   }
 
