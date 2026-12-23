@@ -29,6 +29,7 @@ npm run dev:web        # browser build with hot reload: cargo run of the gateway
 npm run test:e2e:web   # drives the browser build through the gateway (needs npm run build:web first; builds the gateway)
 npm run test:e2e:share # screen sharing between two instances of the built app
 npm run themes         # regenerate src/themes-generated.css and src/lib/themes-generated.ts (scripts/gen-themes.mjs)
+npm run notices        # regenerate the npm license texts in THIRD_PARTY_NOTICES.md (scripts/gen-notices.mjs); npm test fails when they are stale
 npm run proto          # regenerate src/core/mumble-pb.js and mumble-udp-pb.js from proto/
 ```
 
