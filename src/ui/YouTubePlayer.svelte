@@ -10,7 +10,8 @@
   // The channel's current title in YouTube's own player, kept at the media server's position. It
   // lives beside the app's views and only lies over the place the stage keeps free for it: moved
   // in the page a frame starts anew, so switching the server or opening Home would stop the
-  // sound. Without such a place it sits small in the corner. YouTube wants it visible.
+  // sound; there it sits small in the corner. With the picture or the player hidden it is not
+  // seen but keeps its size, since a frame that is not rendered may stop.
   const media = $derived(sessions.list.find(s => s.media.youtube)?.media ?? null);
   const current = $derived(media?.youtube ?? null);
   const video = $derived(current?.item.youtube ?? '');
@@ -137,19 +138,23 @@
 
   // Over the stage's free place, or in the corner
   let docked = $state(true);
+  let unseen = $state(false);
   $effect(() => {
     if (!src || !box) return;
     const node = box;
     let last = '', id = 0;
     const place = () => {
       id = requestAnimationFrame(place);
-      const slot = !ui.youtubeSmall && !sessions.homeShown && media === sessions.active?.media ? ui.youtubeSlot : null;
+      const inApp = !sessions.homeShown && media === sessions.active?.media;
+      const slot = inApp ? ui.youtubeSlot : null;
       const r = slot?.isConnected ? slot.getBoundingClientRect() : null;
       const free = r && r.width >= 200 && r.height > 0 ? r : null;
-      const key = free ? [free.left, free.top, free.width, free.height].join() : 'dock';
+      const hide = !!media?.hidden || (inApp && !free);
+      const key = free ? [free.left, free.top, free.width, free.height].join() : hide ? 'hidden' : 'dock';
       if (key === last) return;
       last = key;
       docked = !free;
+      unseen = !free && hide;
       node.style.cssText = free ? `left:${free.left}px;top:${free.top}px;width:${free.width}px;height:${free.height}px` : '';
     };
     place();
@@ -161,11 +166,10 @@
 <svelte:window onmessage={message} />
 
 {#if src}
-  <section class="youtube" class:docked bind:this={box} aria-label={t('cm.youtubePlayer')}>
+  <section class="youtube" class:docked class:unseen inert={unseen} bind:this={box} aria-label={t('cm.youtubePlayer')}>
     {#if docked}
       <div class="bar">
         <span>{current?.item.title}</span>
-        {#if ui.youtubeSmall}<button class="icon-btn" title={t('cm.large')} aria-label={t('cm.large')} onclick={() => (ui.youtubeSmall = false)}><Icon name="expand" size={14} /></button>{/if}
         <button class="icon-btn" title={t('cm.leave')} aria-label={t('cm.leave')} onclick={() => media?.leave()}><Icon name="x" size={14} /></button>
       </div>
     {/if}
@@ -179,6 +183,7 @@
   /* Under drawers, menus and dialogs, which start at 15 */
   .youtube { position: fixed; z-index: 13; display: flex; flex-direction: column; background: #000; }
   .docked { z-index: 14; right: 16px; bottom: 96px; width: 356px; height: 232px; max-width: calc(100vw - 32px); border: 1px solid var(--line-strong); box-shadow: 0 4px 16px rgb(0 0 0 / 0.4); }
+  .unseen { opacity: 0; pointer-events: none; z-index: -1; }
   .bar { flex: none; display: flex; align-items: center; height: 30px; padding: 0 2px 0 8px; font-size: 12px; color: var(--text-dim); background: var(--bg-1); }
   .bar span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .bar .icon-btn { width: 26px; height: 26px; }

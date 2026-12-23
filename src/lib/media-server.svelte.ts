@@ -381,7 +381,7 @@ export class MediaSession {
   }
 
   private async open(channel: number, route: 'relay' | 'direct', current: () => boolean): Promise<void> {
-    const offer = await this.ask<{ id: string; sdp: string; relay?: { host: string; tcp: number; fp: string; token: string } }>('join', { channel, routes: [route], video: !this.hidden });
+    const offer = await this.ask<{ id: string; sdp: string; relay?: { host: string; tcp: number; fp: string; token: string } }>('join', { channel, routes: [route], video: this.wantsPicture });
     if (!current()) return;
     let config: RTCConfiguration;
     if (route === 'relay') {
@@ -448,10 +448,15 @@ export class MediaSession {
   toggleMute(): void { this.muted = !this.muted; this.applyVolume(); }
 
   /** Without the picture the media server does not send it either. */
-  showPicture(on: boolean): void {
-    this.hidden = !on;
-    if (this.pc) this.ask('view', { video: on }).catch(() => {});
+  showPicture(on: boolean): void { this.hidden = !on; this.tellView(); }
+  /** The player above the chat, picture and controls. The sound goes on without it. */
+  showPlayer(on: boolean): void {
+    store.settings.mediaPlayerHidden = !on;
+    store.saveSettings();
+    this.tellView();
   }
+  private get wantsPicture(): boolean { return !this.hidden && !store.settings.mediaPlayerHidden; }
+  private tellView(): void { if (this.pc) this.ask('view', { video: this.wantsPicture }).catch(() => {}); }
 
   private hangUp(): void {
     const pc = this.pc;

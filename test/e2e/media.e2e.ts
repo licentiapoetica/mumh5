@@ -176,6 +176,7 @@ async function flows(page: Page, kind: 'audio' | 'video') {
   await until(async () => (await received(page))[kind] > before + 2000, `${kind} to arrive`);
 }
 const player = (page: Page) => page.getByRole('region', { name: 'Media player', exact: true });
+const box = async (l: ReturnType<Page['locator']>) => (await l.boundingBox())!;
 const row = (page: Page) => page.locator('.sidebar').getByText(channelName, { exact: true }).first();
 async function settings(page: Page) {
   await row(page).click({ button: 'right' });
@@ -240,18 +241,41 @@ try {
   await until(() => bob.locator('.media-stage video').evaluate((v: HTMLVideoElement) => v.videoWidth > 0 && v.currentTime > 0), 'a picture');
   await player(boss).getByTitle('2 people listen').waitFor();
   if (process.env.SHOTS_DIR) await boss.screenshot({ path: path.join(process.env.SHOTS_DIR, 'media.png') });
+  if (process.env.SHOTS_DIR) {
+    for (const [w, h] of [[390, 760], [900, 600]]) {
+      await boss.setViewportSize({ width: w!, height: h! });
+      await delay(400);
+      await boss.screenshot({ path: path.join(process.env.SHOTS_DIR, `media-${w}.png`) });
+    }
+    await boss.setViewportSize({ width: 1280, height: 900 });
+  }
   ok('both see and hear it');
 
   // The picture: a window of its own, then hidden, which also stops it on the wire
-  const [popup] = await Promise.all([bob.waitForEvent('popup'), bob.locator('.media-stage').getByRole('button', { name: 'Open in a separate window' }).or(bob.locator('.media-stage button[title*="window"]')).first().click()]);
+  const [popup] = await Promise.all([bob.waitForEvent('popup'), player(bob).locator('button[title*="window"]').first().click()]);
   await until(() => popup.locator('video').first().evaluate((v: HTMLVideoElement) => v.videoWidth > 0), 'the picture in its window');
-  await bob.locator('.media-stage').getByRole('button', { name: 'Bring back' }).click();
-  await bob.locator('.media-stage').getByRole('button', { name: 'Hide the picture' }).click();
+  await player(bob).getByRole('button', { name: 'Bring back' }).click();
+  // One area: the picture right above the controls, over the chat, and nothing of it in the channel list
+  const [pic, controls, log] = await Promise.all([box(bob.locator('.media-stage')), box(player(bob).locator('.bar')), box(bob.locator('.logbox'))]);
+  assert.ok(Math.abs(pic.y + pic.height - controls.y) < 2 && controls.y + controls.height <= log.y + 1, 'picture, controls, chat');
+  assert.equal(await bob.locator('.sidebar input[type=range]').count(), 0);
+  await player(bob).getByRole('button', { name: 'Hide the picture' }).click();
+  await bob.locator('.media-stage').waitFor({ state: 'detached' });
+  await player(bob).getByLabel('Position').waitFor();
   await delay(700);
   const still = (await received(bob)).video;
   await flows(bob, 'audio');
   assert.ok((await received(bob)).video - still < 2000, 'no picture sent to someone who hides it');
-  ok('separate window, and the picture can be left out');
+  // The whole player can go too; the line in the channel list brings it back
+  await player(boss).getByRole('button', { name: /^Hide the media player/ }).click();
+  await player(boss).waitFor({ state: 'detached' });
+  await delay(700);
+  const bossStill = (await received(boss)).video;
+  await flows(boss, 'audio');
+  assert.ok((await received(boss)).video - bossStill < 2000, 'no picture sent to a hidden player');
+  await boss.locator('.sidebar').getByTitle('Show the media player').click();
+  await flows(boss, 'video');
+  ok('separate window; the picture and the whole player can be hidden');
 
   // Personal volume stays personal; the shared one reaches everyone
   await player(bob).getByLabel('Your volume').fill('0.2');
@@ -289,6 +313,9 @@ try {
   if (process.env.SHOTS_DIR) await boss.screenshot({ path: path.join(process.env.SHOTS_DIR, 'media-lists.png') });
   await dialog.first().getByRole('button', { name: 'Close' }).last().click();
   await player(boss).getByRole('button', { name: 'Next', exact: true }).click();
+  await player(boss).getByText('Short song').waitFor();
+  await boss.locator('.media-stage').waitFor({ state: 'detached' });
+  if (process.env.SHOTS_DIR) await boss.screenshot({ path: path.join(process.env.SHOTS_DIR, 'media-audio.png') });
   await player(bob).getByText('Short song').waitFor();
   await flows(bob, 'audio');
   ok('upload, library, playlist, next');
@@ -338,11 +365,18 @@ try {
     await player(bob).getByLabel('Your volume').fill('0.5');
     await until(async () => { const c = await clip(bob); return c && !c.muted && Math.abs((await clip(boss))!.volume - c.volume) > 0.01; }, 'a volume of their own');
     // The sound goes on when something else is shown, in the same frame
-    await bob.getByRole('button', { name: 'Small, in the corner' }).click();
-    await bob.locator('.youtube.docked').waitFor();
-    if (process.env.SHOTS_DIR) await bob.screenshot({ path: path.join(process.env.SHOTS_DIR, 'media-youtube-small.png') });
-    await together('made small');
-    await bob.locator('.youtube.docked').getByRole('button', { name: 'Back above the chat' }).click();
+    if (await player(bob).getByRole('button', { name: 'Show the picture' }).count()) await player(bob).getByRole('button', { name: 'Show the picture' }).click();
+    await bob.locator('.youtube:not(.docked)').waitFor();
+    await player(bob).getByRole('button', { name: 'Hide the picture' }).click();
+    await bob.locator('.youtube.unseen').waitFor({ state: 'attached' });
+    await together('hiding the picture');
+    await player(bob).getByRole('button', { name: /^Hide the media player/ }).click();
+    await player(bob).waitFor({ state: 'detached' });
+    await together('hiding the player');
+    await bob.locator('.sidebar').getByTitle('Show the media player').click();
+    await player(bob).getByRole('button', { name: 'Show the picture' }).click();
+    await bob.locator('.youtube:not(.docked)').waitFor();
+    await player(bob).getByRole('button', { name: 'Hide the picture' }).click();
     // Mixed queue: back to a file from the media server
     await player(boss).getByRole('button', { name: 'Previous', exact: true }).click();
     await player(bob).getByText('Short song').waitFor();

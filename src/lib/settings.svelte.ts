@@ -66,6 +66,7 @@ export interface Settings {
   shareVolume: number;    // volume of streams we watch, 0 to 1
   mediaVolume: number;    // volume of videos and sounds in the chat, 0 to 1
   mediaServer: boolean;   // use the media server a Mumble server names (shared music and video in channels)
+  mediaPlayerHidden: boolean; // the channel's media player above the chat is hidden
   channelYoutube: 'ask' | 'always'; // YouTube titles in a channel's media player: ask after each Listen, or play
   youtubeFilter: boolean; // desktop: keep ads out of that player
   channelMediaVolume: number; // our own volume of a channel's media player, 0 to 1
@@ -153,6 +154,7 @@ const defaults: Settings = {
   shareVolume: 1,
   mediaVolume: 1,
   mediaServer: true,
+  mediaPlayerHidden: false,
   channelMediaVolume: 0.7,
   channelYoutube: 'ask',
   youtubeFilter: true,
@@ -194,6 +196,7 @@ const PARTS: Record<keyof Settings, SettingsPart> = {
   shareQuality: 'sharing', shareResolution: 'sharing', shareContent: 'sharing', shareVolume: 'sharing', screenShareRoute: 'sharing', relayServer: 'sharing', stunServer: 'sharing',
   shareNoticeSeen: 'kept',
   mediaVolume: 'files',
+  mediaPlayerHidden: 'kept',
   mediaServer: 'files', channelMediaVolume: 'files', channelYoutube: 'files', youtubeFilter: 'files',
   hints: 'accessibility',
   language: 'accessibility',
