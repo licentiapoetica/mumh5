@@ -2,6 +2,7 @@ import { mount, unmount } from 'svelte';
 import SettingsWindow from '../ui/SettingsWindow.svelte';
 import { startHints } from './hints.ts';
 import { popupContent, raiseWindow } from './popup-look.ts';
+import { watchPopup } from './popup-watch.ts';
 import { fixSelects } from './popup-select.ts';
 import { desktop } from './native.ts';
 import { ui } from './ui.svelte.ts';
@@ -22,6 +23,8 @@ class SettingsWindowStore {
   private unfollow: (() => void) | null = null;
   private listeners: AbortController | null = null;
   private props: { jump: { tab: Tab } | null } | null = null;
+  // Set once a window came up empty or failed: the dialog in the page from then on
+  private inPage = false;
 
   /**
    * Where every Settings button goes: the window, opened or brought forward. False leaves it to
@@ -36,7 +39,7 @@ class SettingsWindowStore {
     }
     let inline = false;
     try { inline = localStorage.getItem('mumh5.settingsInline') === '1'; } catch { /* storage blocked */ }
-    if (inline || (!desktop && window.innerWidth < 760)) return false;
+    if (inline || this.inPage || (!desktop && window.innerWidth < 760)) return false;
     return this.open(tab);
   }
 
@@ -48,6 +51,19 @@ class SettingsWindowStore {
     }
     const w = window.open('', 'mumh5-settings', 'popup,width=920,height=820');
     if (!w) return false;
+    this.win = w;
+    try {
+      this.build(w, tab);
+    } catch (err) {
+      console.error('Settings window failed', err);
+      this.toPage(tab);
+      return false;
+    }
+    w.focus();
+    return true;
+  }
+
+  private build(w: Window, tab: Tab) {
     const doc = w.document;
     doc.head.replaceChildren();
     doc.title = t('settings.title');
@@ -55,7 +71,6 @@ class SettingsWindowStore {
     this.unfollow = dispose;
     startHints(doc);
 
-    this.win = w;
     this.usedLast = true;
     const listeners = this.listeners = new AbortController();
     const { signal } = listeners;
@@ -72,8 +87,15 @@ class SettingsWindowStore {
     this.props = props;
     this.view = mount(SettingsWindow, { target: content, props });
     this.isOpen = true;
-    w.focus();
-    return true;
+    watchPopup(w, content, () => { if (this.win === w) this.toPage(props.jump?.tab ?? tab); }, signal);
+  }
+
+  /** Closes a window that failed and shows the dialog in the page instead, now and from then on. */
+  private toPage(tab: Tab) {
+    this.close();
+    this.inPage = true;
+    ui.settingsTab = tab;
+    ui.settingsOpen = true;
   }
 
   /** Brings the window forward, on a section if one is named. Does nothing while it is closed. */

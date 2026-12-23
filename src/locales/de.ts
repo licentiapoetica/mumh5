@@ -126,6 +126,7 @@ export const de: Partial<Record<Key, string>> = {
   'reset.note.files': 'Zurück zu den Standardwerten. Behaltene Dateien bleiben.',
   'reset.what.updates': 'Update-Prüfung',
   'settings.title': 'Einstellungen',
+  'settings.failed': 'Dieser Bereich konnte nicht angezeigt werden: {error}',
   'window.minimize': 'Fenster minimieren',
   'window.maximize': 'Fenster maximieren',
   'window.restore': 'Fenstergröße wiederherstellen',

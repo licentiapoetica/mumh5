@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
   import Modal from './Modal.svelte';
+  import { uniqueBy } from '../core/unique.ts';
   import { share, QUALITY, RESOLUTIONS, CAPTURE_FPS, type ShareKind } from '../lib/share.svelte.ts';
   import { desktop, type ScreenSource } from '../lib/native.ts';
   import { store } from '../lib/settings.svelte.ts';
@@ -91,7 +92,7 @@
         throw e;
       });
       // Names are only given out once a camera was allowed
-      cameras = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput');
+      cameras = uniqueBy((await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput'), d => d.deviceId);
       camera = preview.getVideoTracks()[0]?.getSettings().deviceId ?? deviceId;
     } catch (e) {
       error = cameraError(e);
