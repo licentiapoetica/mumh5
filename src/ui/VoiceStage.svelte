@@ -14,6 +14,7 @@
   import ShareStats from './ShareStats.svelte';
   import ZoomView from './ZoomView.svelte';
   import { popupContent, raiseWindow } from '../lib/popup-look.ts';
+  import { watchPopup } from '../lib/popup-watch.ts';
   import { mount, unmount } from 'svelte';
   import { t } from '../lib/i18n.svelte.ts';
 
@@ -208,6 +209,7 @@
   let popup: Window | null = null;
   let popView: ReturnType<typeof mount> | null = null;
   let disposePopup: (() => void) | null = null;
+  let popWatch: AbortController | null = null;
   // Props of the picture in the window; it follows them like any component
   const popProps = $state<{ stream: MediaStream | null; mirror: boolean; ondblclick?: () => void }>({ stream: null, mirror: false });
   let spotVideo = $state<HTMLVideoElement>();
@@ -227,16 +229,31 @@
     }
     popup = w;
     share.poppedOut = true;
-    const doc = w.document;
-    const { content, dispose } = popupContent(w, 'mumh5-stream');
-    disposePopup = dispose;
-    content.style.cssText += 'position:relative;display:flex;overflow:hidden;background:#000;user-select:none';
-    popProps.stream = focused;
-    popProps.ondblclick = () => { if (doc.fullscreenElement) doc.exitFullscreen(); else content.requestFullscreen().catch(() => {}); };
-    popView = mount(ZoomView, { target: content, props: popProps });
-    w.addEventListener('pagehide', () => { if (popup === w) closePopup(); });
+    // An empty or failed window goes back to the stage
+    const failed = () => {
+      if (popup !== w) return;
+      popIn();
+      share.error = t('stage.popFailed');
+    };
+    try {
+      const doc = w.document;
+      const { content, dispose } = popupContent(w, 'mumh5-stream');
+      disposePopup = dispose;
+      content.style.cssText += 'position:relative;display:flex;overflow:hidden;background:#000;user-select:none';
+      popProps.stream = focused;
+      popProps.ondblclick = () => { if (doc.fullscreenElement) doc.exitFullscreen(); else content.requestFullscreen().catch(() => {}); };
+      popView = mount(ZoomView, { target: content, props: popProps });
+      const watching = popWatch = new AbortController();
+      w.addEventListener('pagehide', () => { if (popup === w) closePopup(); }, { signal: watching.signal });
+      watchPopup(w, content, failed, watching.signal);
+    } catch (err) {
+      console.error('Stream window failed', err);
+      failed();
+    }
   }
   function closePopup() {
+    popWatch?.abort();
+    popWatch = null;
     if (popView) unmount(popView);
     popView = null;
     disposePopup?.();

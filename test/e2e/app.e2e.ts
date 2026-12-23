@@ -241,6 +241,15 @@ try {
   await page.waitForTimeout(100);
   assert.equal(await page.getByRole('dialog', { name: 'Settings' }).count(), 0, 'no second settings');
   await Promise.all([settingsPopup.waitForEvent('close'), settingsPopup.getByRole('button', { name: 'Done', exact: true }).click()]);
+  // A window whose page gets replaced (reported from Firefox on Windows) closes, and the dialog
+  // opens in the page instead
+  await page.mouse.move(1, 1);
+  const [emptyPopup] = await Promise.all([app.waitForEvent('window'), page.getByTitle('Settings').click()]);
+  await emptyPopup.getByRole('dialog', { name: 'Settings' }).waitFor();
+  await Promise.all([emptyPopup.waitForEvent('close'), emptyPopup.evaluate(() => { document.open(); document.close(); })]);
+  await page.getByRole('dialog', { name: 'Settings' }).waitFor();
+  await page.getByRole('button', { name: 'Done', exact: true }).click();
+  console.log('ok: an empty settings window gives way to the dialog');
   await page.evaluate(() => localStorage.setItem('mumh5.settingsInline', '1'));
   await page.getByTitle('Settings').click();
   await page.getByRole('dialog', { name: 'Settings' }).waitFor();
