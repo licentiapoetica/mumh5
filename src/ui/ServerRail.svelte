@@ -210,7 +210,7 @@
   }
   .update.checking :global(svg) { animation: spin 900ms linear infinite; }
   .update-tip {
-    position: fixed; z-index: 1000; width: max-content; max-width: min(300px, calc(100vw - 16px)); padding: 8px 10px; pointer-events: none;
+    position: fixed; z-index: 1000; width: max-content; max-width: min(340px, calc(100vw - 16px)); padding: 8px 10px; pointer-events: none;
     font-size: 13px; line-height: 1.4; color: var(--text); background: var(--bg-1); border: 1px solid var(--line-strong);
   }
   .tip-head { font-size: 12px; color: var(--text-faint); margin-bottom: 3px; }
