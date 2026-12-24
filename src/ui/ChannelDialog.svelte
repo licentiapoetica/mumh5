@@ -388,7 +388,7 @@
       <button role="tab" aria-selected={tab === 'permissions'} class:active={tab === 'permissions'} onclick={() => (tab = 'permissions')}>{t('channel.access')}</button>
       <button role="tab" aria-selected={tab === 'check'} class:active={tab === 'check'} onclick={() => (tab = 'check')} title={t('channel.checkHint')}>{t('channel.check')}</button>
       <button role="tab" aria-selected={tab === 'groups'} class:active={tab === 'groups'} onclick={() => (tab = 'groups')}>{t('channel.groups')}</button>
-      {#if mediaTab}<button role="tab" aria-selected={tab === 'media'} class:active={tab === 'media'} onclick={() => (tab = 'media')}>{t('cm.title')}</button>{/if}
+      {#if mediaTab || mediaOpened}<button role="tab" aria-selected={tab === 'media'} class:active={tab === 'media'} onclick={() => (tab = 'media')}>{t('cm.title')}</button>{/if}
     </div>
   {/if}
 

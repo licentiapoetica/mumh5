@@ -508,8 +508,21 @@ try {
   await row(boss).dblclick();
   ok('goes on after the initiator left the channel');
 
-  // The media server goes away: only the player does
+  // The media server goes away: only the player does. A channel dialog open meanwhile holds on to
+  // changes for it, and without any it saves the rest.
+  await settings(boss);
+  const allowVideo = dialog.getByLabel('Allow video');
+  await allowVideo.click();
   await stopService();
+  await player(boss).waitFor({ state: 'detached' });
+  await dialog.getByRole('tab', { name: 'General' }).click();
+  await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+  await dialog.locator('.error').waitFor();
+  assert.equal(await dialog.getByRole('tab', { name: 'Media player' }).getAttribute('aria-selected'), 'true', 'back on the tab that was refused');
+  await allowVideo.click();
+  await dialog.getByRole('tab', { name: 'General' }).click();
+  await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+  await dialog.waitFor({ state: 'detached' });
   await player(bob).waitFor({ state: 'detached' });
   await player(boss).waitFor({ state: 'detached' });
   await bob.getByText(/Connected/).first().waitFor();

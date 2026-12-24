@@ -15,6 +15,7 @@
   session.media.settings(channel).then(got => {
     s = got;
     for (const r of MEDIA_RIGHTS) rules[r] = got.rules[r].join(', ');
+    saved = JSON.stringify(values());
   }, e => { error = mediaErrorText(e); });
 
   const NAMES: Record<MediaRight, string> = $derived({
@@ -27,13 +28,20 @@
     if (group && !split(rules[right]).includes(group)) rules[right] = [...split(rules[right]), group].join(', ');
   }
 
-  /** false: refused, and the reason shows here. */
+  let saved = '';
+  function values(): Partial<MediaSettings> {
+    const { mayDelegate, channel: _channel, ...rest } = $state.snapshot(s!);
+    return { ...rest, rules: Object.fromEntries(MEDIA_RIGHTS.filter(r => r !== 'manage' || mayDelegate).map(r => [r, split(rules[r])])) as Record<MediaRight, string[]> };
+  }
+
+  /** false: refused, and the reason shows here. Without a change the media server is not asked, so
+      one that is away does not keep the rest of the dialog from being saved. */
   export async function save(): Promise<boolean> {
     if (!s) return true;
     error = '';
-    const { mayDelegate, channel: _channel, ...values } = $state.snapshot(s);
-    const next = Object.fromEntries(MEDIA_RIGHTS.filter(r => r !== 'manage' || mayDelegate).map(r => [r, split(rules[r])])) as Record<MediaRight, string[]>;
-    try { await session.media.saveSettings(channel, { ...values, rules: next }); return true; }
+    const next = values(), text = JSON.stringify(next);
+    if (text === saved) return true;
+    try { await session.media.saveSettings(channel, next); saved = text; return true; }
     catch (e) { error = mediaErrorText(e); return false; }
   }
 </script>
