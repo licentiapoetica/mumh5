@@ -1,7 +1,5 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import vm from 'node:vm';
-import { FILTER_SCRIPT } from '../electron/youtube-filter.ts';
 import { embedUrl, Follower, readMessage } from '../src/core/youtube-embed.ts';
 
 test('the address of the player', () => {
@@ -59,24 +57,4 @@ test('while the clock waits only a far position is a reason to jump, exactly the
   const f = new Follower();
   assert.equal(f.step(100, 3, 0, false), 100);
   assert.equal(f.step(100, 101, 5000, false), null);
-});
-
-function inFrame(hostname: string) {
-  class Response { body: string; constructor(b: string) { this.body = b; } async json() { return JSON.parse(this.body); } }
-  const context = vm.createContext({ location: { hostname }, Response });
-  vm.runInContext('var window = globalThis', context);
-  vm.runInContext(FILTER_SCRIPT, context);
-  return (code: string) => vm.runInContext(code, context);
-}
-
-test('the filter takes ads out of the player data and nothing else', async () => {
-  const data = JSON.stringify({ adPlacements: [1], playerAds: [1], adSlots: [1], streamingData: { a: 1 }, playerResponse: { adPlacements: [2], videoDetails: {} } });
-  const run = inFrame('www.youtube-nocookie.com');
-  const left = '{"streamingData":{"a":1},"playerResponse":{"videoDetails":{}}}';
-  assert.equal(run(`JSON.stringify(JSON.parse(${JSON.stringify(data)}))`), left);
-  assert.equal(JSON.stringify(await run(`new Response(${JSON.stringify(data)}).json()`)), left);
-  assert.equal(run('JSON.stringify([JSON.parse("null"), JSON.parse("[1]"), JSON.parse("3")])'), '[null,[1],3]');
-  assert.throws(() => run('JSON.parse("{")'));
-  assert.equal(run('ytInitialPlayerResponse = { adSlots: [1], a: 1 }; JSON.stringify(ytInitialPlayerResponse)'), '{"a":1}');
-  assert.equal(inFrame('youtube.com.evil.example')(`JSON.stringify(JSON.parse(${JSON.stringify(data)}))`), data);
 });

@@ -40,8 +40,13 @@ contextBridge.exposeInMainWorld('mumh5Native', {
   updateTray: (state: unknown) => ipcRenderer.send('tray:update', state),
   attention: () => ipcRenderer.send('window:attention'),
   showWindow: () => ipcRenderer.send('window:show'),
-  // Resolves once the filter is (or is not) in place
-  youtubeFilter: (on: boolean): Promise<boolean> => ipcRenderer.invoke('youtube:filter', on),
+  playerPlugins: {
+    // Resolves once they are (or are not) in place for the next frame
+    use: (on: boolean): Promise<boolean> => ipcRenderer.invoke('player-plugins:use', on),
+    list: () => ipcRenderer.invoke('player-plugins:list'),
+    add: (source: string) => ipcRenderer.invoke('player-plugins:add', source),
+    remove: (id: string): Promise<void> => ipcRenderer.invoke('player-plugins:remove', id)
+  },
   raiseWindow: (name: string) => ipcRenderer.send('window:raise', name),
   windowFrame: {
     setMode: (mode: DesktopFrame) => ipcRenderer.send('window:setFrameMode', mode),

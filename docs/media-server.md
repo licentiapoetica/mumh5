@@ -43,7 +43,7 @@ With `MUMPEER_API` and `MUMPEER_API_SECRET` as well, the media goes through mump
 These titles sit in the same queue as files and stations, with the same buttons and rights, but they do not come from the media server. It keeps queue and position, and your mumh5 plays the title in YouTube's embedded player, in the place of the picture, or small in the corner while you look at another server or the start screen.
 
 - **Google sees your IP address.** So mumh5 asks after each click on Listen before it loads anything from there. Settings > Chat and files > Media player can say yes for good, except with **Mumpeer only**, where it always asks.
-- **Ads**: the desktop app takes the entries that schedule ads out of the player's data before the player reads it, the way uBlock Origin does. It is a switch in the same place. YouTube changes its player often, so ads can come back, or a title may not start; then turn the filter off. The browser version cannot do this; an ad blocker in your browser can.
+- **Plugins**: the desktop app can run scripts you add inside YouTube's player, see [Player plugins](player-plugins.md). mumh5 ships none and does not change the player itself.
 - **Hiding the picture** hides YouTube's player and lets it play on; it still loads the video. YouTube's terms want its player visible, so this is your decision.
 - **Not every title plays.** Some owners forbid embedding, and YouTube sometimes asks for a sign-in, mostly with a VPN. Both look the same to mumh5. The media server skips a title when most listeners cannot play it.
 - **In step**: usually within 0.2 seconds of each other, up to about a second in the first moments after a start, a pause or a jump.

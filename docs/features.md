@@ -75,6 +75,7 @@ With a [media server](media-server.md) beside the Mumble server: shared music, r
 - Three layouts: channels on top (the default), channels left of the chat (Modern), or channels right or left of it (Classic); Modern shows the member list beside the chat on wide windows, Classic as a drawer over the chat, and narrower windows show the voice tiles above it
 - 100 color schemes with a search box. Eleven are made by hand, the rest are generated from a hue and an accent
 - [Theme plugins](theme-plugins.md) add variants and CSS effects, and can draw their own window frame in the desktop app. Import and export plugins under Settings → Appearance
+- [Player plugins](player-plugins.md) run scripts you import inside YouTube's player in a channel, in the desktop app
 
 ## Sounds
 

@@ -21,7 +21,7 @@ import type { DesktopFrame } from '../src/lib/theme-plugin.ts';
 import type { WindowFrameState } from '../src/lib/native.ts';
 import { watchKWinSnap } from './kwin-snap.ts';
 import { watchX11Snap } from './x11-snap.ts';
-import { YouTubeFilter } from './youtube-filter.ts';
+import { PlayerPluginRunner, PlayerPluginStore } from './player-plugins.ts';
 
 const devUrl = process.env.VITE_DEV_SERVER_URL;
 
@@ -715,8 +715,14 @@ function switchPopups() {
   }
 }
 
-let youtubeFilter: YouTubeFilter | null = null;
-ipcMain.handle('youtube:filter', (e, on: unknown) => (e.sender === mainView?.webContents ? youtubeFilter?.set(on === true) ?? false : false));
+let playerPluginStore: PlayerPluginStore | undefined;
+const playerPlugins = () => (playerPluginStore ??= new PlayerPluginStore(app.getPath('userData')));
+let playerPluginRunner: PlayerPluginRunner | null = null;
+const fromApp = (e: Electron.IpcMainInvokeEvent) => e.sender === mainView?.webContents && e.senderFrame === e.sender.mainFrame;
+ipcMain.handle('player-plugins:use', (e, on: unknown) => (fromApp(e) ? playerPluginRunner?.set(on === true) ?? false : false));
+ipcMain.handle('player-plugins:list', e => (fromApp(e) ? playerPlugins().list() : []));
+ipcMain.handle('player-plugins:add', (e, source: unknown) => (fromApp(e) && typeof source === 'string' ? playerPlugins().add(source) : null));
+ipcMain.handle('player-plugins:remove', (e, id: unknown) => (fromApp(e) && typeof id === 'string' ? playerPlugins().remove(id) : undefined));
 
 function createWindow() {
   const view = new WebContentsView({
@@ -734,7 +740,7 @@ function createWindow() {
     }
   });
   const contents = view.webContents;
-  youtubeFilter = new YouTubeFilter(contents);
+  playerPluginRunner = new PlayerPluginRunner(contents, () => playerPlugins().scripts());
   mainView = view;
   requestedFrameMode = savedFrameMode();
   frameMode = requestedFrameMode;

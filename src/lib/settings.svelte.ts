@@ -68,7 +68,7 @@ export interface Settings {
   mediaServer: boolean;   // use the media server a Mumble server names (shared music and video in channels)
   mediaPlayerHidden: boolean; // the channel's media player above the chat is hidden
   channelYoutube: 'ask' | 'always'; // YouTube titles in a channel's media player: ask after each Listen, or play
-  youtubeFilter: boolean; // desktop: keep ads out of that player
+  playerPlugins: boolean; // desktop: use the player plugins the user added
   channelMediaVolume: number; // our own volume of a channel's media player, 0 to 1
   screenShareRoute: ScreenShareRoute;
   relayServer: string;    // a mumh5 web proxy whose STUN and relay to use for screen sharing
@@ -157,7 +157,7 @@ const defaults: Settings = {
   mediaPlayerHidden: false,
   channelMediaVolume: 0.7,
   channelYoutube: 'ask',
-  youtubeFilter: true,
+  playerPlugins: true,
   screenShareRoute: 'automatic',
   relayServer: '',
   stunServer: '',
@@ -197,7 +197,7 @@ const PARTS: Record<keyof Settings, SettingsPart> = {
   shareNoticeSeen: 'kept',
   mediaVolume: 'files',
   mediaPlayerHidden: 'kept',
-  mediaServer: 'files', channelMediaVolume: 'files', channelYoutube: 'files', youtubeFilter: 'files',
+  mediaServer: 'files', channelMediaVolume: 'files', channelYoutube: 'files', playerPlugins: 'files',
   hints: 'accessibility',
   language: 'accessibility',
   updateCheck: 'about',

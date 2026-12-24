@@ -9,7 +9,7 @@
 import './english.ts';
 import assert from 'node:assert/strict';
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
-import { createReadStream, mkdtempSync, rmSync, statSync } from 'node:fs';
+import { createReadStream, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -408,6 +408,17 @@ try {
       await delay(1500);
       console.log(`   ${what}: ${(await apart()).toFixed(2)} s apart`);
     };
+    // A plugin of our own, or the one in PLAYER_PLUGIN
+    const plugin = process.env.PLAYER_PLUGIN ?? path.join(dir, 'test.mumh5-player.js');
+    if (!process.env.PLAYER_PLUGIN) writeFileSync(plugin, '/* mumh5-player-plugin { "api": 1, "id": "test", "name": "Test plugin", "version": "1.0" } */\nwindow.pluginAt = document.readyState + (document.body ? " late" : "");');
+    writeFileSync(path.join(dir, 'broken.js'), 'nothing');
+    await setting(boss, 'Chat and files', async d => {
+      await d.getByLabel('Import player plugin file').setInputFiles(path.join(dir, 'broken.js'));
+      await d.getByText('not a working player plugin').waitFor();
+      await d.getByLabel('Import player plugin file').setInputFiles(plugin);
+      await d.getByText(/installed\.$/).waitFor();
+      assert.equal(await d.getByLabel('Use player plugins').isChecked(), true);
+    });
     await player(boss).getByRole('button', { name: 'Queue', exact: true }).click();
     await dialog.getByLabel('Address', { exact: true }).fill('https://music.youtube.com/watch?v=J7p4bzqLvCw&si=test');
     await dialog.getByRole('button', { name: 'Play now' }).click();
@@ -420,6 +431,11 @@ try {
     }
     await boss.getByRole('button', { name: 'Play from YouTube' }).click();
     await until(async () => (await clip(boss))?.paused === false, 'the title at boss', 25000);
+    if (!process.env.PLAYER_PLUGIN) {
+      const ran = (page: Page) => page.frames().find(f => f.url().includes('/embed/'))!.evaluate(() => (window as any).pluginAt);
+      assert.equal(await ran(boss), 'loading', 'the plugin ran before the page');
+      assert.equal(await boss.evaluate(() => (window as any).pluginAt), undefined, 'and not in the app');
+    }
     await bob.getByRole('button', { name: 'Play from YouTube' }).click();
     await together('joining later');
     await player(bob).getByText(/3:2[12]/).waitFor(); // the length, learned from the players

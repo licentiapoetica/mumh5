@@ -29,20 +29,20 @@
   let loaded = '', item = '', reportedLength = 0, lastReady = 0, lastPush = 0;
   const send = (func: string, ...args: unknown[]) => frame?.contentWindow?.postMessage(command(func, ...args), YT_ORIGIN);
 
-  // The filter has to be in place before the frame loads anything
+  // Plugins have to be in place before the frame loads anything
   let round = 0;
   $effect(() => {
-    if (!wanted) { round++; src = ''; loaded = ''; item = ''; playing = false; desktop?.youtubeFilter(false).catch(() => {}); return; }
+    if (!wanted) { round++; src = ''; loaded = ''; item = ''; playing = false; desktop?.playerPlugins.use(false).catch(() => {}); return; }
     if (src || !video) return;
     const mine = ++round, first = video;
-    (desktop && store.settings.youtubeFilter ? desktop.youtubeFilter(true) : Promise.resolve(false)).catch(() => false).then(() => {
+    (desktop && store.settings.playerPlugins ? desktop.playerPlugins.use(true) : Promise.resolve(false)).catch(() => false).then(() => {
       if (mine !== round || !current) return;
       forget(first);
       item = current.item.id;
       src = embedUrl(first, media!.position(current.channel), location.origin);
     });
   });
-  $effect(() => () => { desktop?.youtubeFilter(false).catch(() => {}); });
+  $effect(() => () => { desktop?.playerPlugins.use(false).catch(() => {}); });
 
   function forget(next: string) {
     loaded = next;
