@@ -6,6 +6,7 @@
   import { clockTime } from '../core/media-signal.ts';
   import { t, tn } from '../lib/i18n.svelte.ts';
   import { mediaErrorText } from '../lib/media-server.svelte.ts';
+  import { playerPlugins } from '../lib/player-plugins.svelte.ts';
   import { popupContent, raiseWindow } from '../lib/popup-look.ts';
   import { watchPopup } from '../lib/popup-watch.ts';
   import { session } from '../lib/session.svelte.ts';
@@ -111,7 +112,9 @@
   const ask = $derived(!!youtube && !media.youtubeAllowed);
   const visible = $derived(!youtube && !!listening && !!media.picture && !media.hidden && item?.kind === 'video' && player?.status !== 'stopped');
   const hasPicture = $derived(!!listening && item?.kind === 'video' && !ask);
-  const showsPicture = $derived((!!youtube && !ask && !media.hidden) || (visible && !popped));
+  // YouTube's player stays in sight unless a plugin takes that over
+  const mayHide = $derived(!youtube || playerPlugins.unseen);
+  const showsPicture = $derived((!!youtube && !ask && !(media.hidden && mayHide)) || (visible && !popped));
   // YouTube's player needs 200; other pictures leave more of a short window to the channel list
   const pictureMin = $derived(youtube ? 200 : 120);
   let barHeight = $state(0);
@@ -176,7 +179,7 @@
               {/if}
               {#if showsPicture}<button class="icon-btn" title={t('common.fullScreen')} aria-label={t('common.fullScreen')} onclick={fullscreen}><Icon name="expand" size={16} /></button>{/if}
             {/if}
-            <button class="icon-btn" title={media.hidden ? t('cm.showPicture') : t('cm.hidePicture')} aria-label={media.hidden ? t('cm.showPicture') : t('cm.hidePicture')} onclick={() => media.showPicture(media.hidden)}><Icon name={media.hidden ? 'eye-off' : 'eye'} size={16} /></button>
+            {#if mayHide}<button class="icon-btn" title={media.hidden ? t('cm.showPicture') : t('cm.hidePicture')} aria-label={media.hidden ? t('cm.showPicture') : t('cm.hidePicture')} onclick={() => media.showPicture(media.hidden)}><Icon name={media.hidden ? 'eye-off' : 'eye'} size={16} /></button>{/if}
           {/if}
           <button class="icon-btn" title={t('cm.hidePlayer')} aria-label={t('cm.hidePlayer')} onclick={() => media.showPlayer(false)}><Icon name="x" size={16} /></button>
         </div>

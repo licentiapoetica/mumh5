@@ -410,7 +410,7 @@ try {
     };
     // A plugin of our own, or the one in PLAYER_PLUGIN
     const plugin = process.env.PLAYER_PLUGIN ?? path.join(dir, 'test.mumh5-player.js');
-    if (!process.env.PLAYER_PLUGIN) writeFileSync(plugin, '/* mumh5-player-plugin { "api": 1, "id": "test", "name": "Test plugin", "version": "1.0" } */\nwindow.pluginAt = document.readyState + (document.body ? " late" : "");');
+    if (!process.env.PLAYER_PLUGIN) writeFileSync(plugin, '/* mumh5-player-plugin { "api": 1, "id": "test", "name": "Test plugin", "version": "1.0", "unseen": true } */\nwindow.pluginAt = document.readyState + (document.body ? " late" : "");');
     writeFileSync(path.join(dir, 'broken.js'), 'nothing');
     await setting(boss, 'Chat and files', async d => {
       await d.getByLabel('Import player plugin file').setInputFiles(path.join(dir, 'broken.js'));
@@ -453,18 +453,25 @@ try {
     await player(bob).getByLabel('Your volume').fill('0.5');
     await until(async () => { const c = await clip(bob); return c && !c.muted && Math.abs((await clip(boss))!.volume - c.volume) > 0.01; }, 'a volume of their own');
     // The sound goes on when something else is shown, in the same frame
-    if (await player(bob).getByRole('button', { name: 'Show the picture' }).count()) await player(bob).getByRole('button', { name: 'Show the picture' }).click();
+    // Without a plugin YouTube's player stays in sight, here although Bob had hidden the picture before
     await bob.locator('.youtube:not(.docked)').waitFor();
-    await player(bob).getByRole('button', { name: 'Hide the picture' }).click();
-    await bob.locator('.youtube.unseen').waitFor({ state: 'attached' });
-    await together('hiding the picture');
+    assert.equal(await player(bob).getByRole('button', { name: /^(Hide|Show) the picture$/ }).count(), 0);
     await player(bob).getByRole('button', { name: /^Hide the media player/ }).click();
     await player(bob).waitFor({ state: 'detached' });
+    await bob.locator('.youtube.docked:not(.unseen)').waitFor();
     await together('hiding the player');
     await bob.locator('.sidebar').getByTitle('Show the media player').click();
-    await player(bob).getByRole('button', { name: 'Show the picture' }).click();
     await bob.locator('.youtube:not(.docked)').waitFor();
-    await player(bob).getByRole('button', { name: 'Hide the picture' }).click();
+    // The boss has one that allows it
+    await player(boss).getByRole('button', { name: 'Hide the picture' }).click();
+    await boss.locator('.youtube.unseen').waitFor({ state: 'attached' });
+    await together('hiding the picture with a plugin');
+    await player(boss).getByRole('button', { name: /^Hide the media player/ }).click();
+    await player(boss).waitFor({ state: 'detached' });
+    await boss.locator('.youtube.unseen').waitFor({ state: 'attached' });
+    await boss.locator('.sidebar').getByTitle('Show the media player').click();
+    await player(boss).getByRole('button', { name: 'Show the picture' }).click();
+    await boss.locator('.youtube:not(.docked)').waitFor();
     if (!real) {
       // Refused, then the same video queued again: another try
       const loads = (page: Page) => page.frames().find(f => f.url().includes('/embed/'))!.evaluate(() => (window as any).loads ?? 0) as Promise<number>;

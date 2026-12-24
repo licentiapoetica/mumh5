@@ -73,10 +73,11 @@ test('without plugins the debugger stays away', async () => {
 const plugin = (body: string, fields: object = {}) => `/* mumh5-player-plugin\n${JSON.stringify({ api: 1, id: 'test', name: 'Test', version: '1.0', ...fields })}\n*/\n${body}`;
 
 test('the manifest', () => {
-  assert.deepEqual(parsePlayerPlugin(plugin('x()')), { id: 'test', name: 'Test', version: '1.0', description: '' });
+  assert.deepEqual(parsePlayerPlugin(plugin('x()')), { id: 'test', name: 'Test', version: '1.0', description: '', unseen: false });
+  assert.equal(parsePlayerPlugin(plugin('', { unseen: true }))?.unseen, true);
   assert.equal(parsePlayerPlugin(plugin('', { description: 'Does it' }))?.description, 'Does it');
   for (const bad of ['', 'x()', '/* mumh5-player-plugin {} */', '/* mumh5-player-plugin null */', '/* mumh5-player-plugin { */', plugin('', { api: 2 }), plugin('', { id: '../x' }),
-    plugin('', { id: 'A' }), plugin('', { name: '' }), plugin('', { version: 1 }), `x();${plugin('')}`, plugin(' '.repeat(PLAYER_PLUGIN_LIMIT))]) assert.equal(parsePlayerPlugin(bad), null, bad.slice(0, 90));
+    plugin('', { id: 'A' }), plugin('', { name: '' }), plugin('', { version: 1 }), plugin('', { unseen: 'yes' }), `x();${plugin('')}`, plugin(' '.repeat(PLAYER_PLUGIN_LIMIT))]) assert.equal(parsePlayerPlugin(bad), null, bad.slice(0, 90));
 });
 
 test('a plugin runs on YouTube only, and cannot leave its function', () => {

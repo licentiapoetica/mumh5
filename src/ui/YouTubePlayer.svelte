@@ -3,6 +3,7 @@
   import { command, embedUrl, Follower, LISTENING, readMessage, YT, YT_ORIGIN } from '../core/youtube-embed.ts';
   import { t } from '../lib/i18n.svelte.ts';
   import { desktop } from '../lib/native.ts';
+  import { playerPlugins } from '../lib/player-plugins.svelte.ts';
   import { sessions } from '../lib/session.svelte.ts';
   import { store } from '../lib/settings.svelte.ts';
   import { ui } from '../lib/ui.svelte.ts';
@@ -10,8 +11,8 @@
   // The channel's current title in YouTube's own player, kept at the media server's position. It
   // lives beside the app's views and only lies over the place the stage keeps free for it: moved
   // in the page a frame starts anew, so switching the server or opening Home would stop the
-  // sound; there it sits small in the corner. With the picture or the player hidden it is not
-  // seen but keeps its size, since a frame that is not rendered may stop.
+  // sound; there it sits small in the corner. The same when the player is hidden, unless a plugin
+  // lets it go on unseen: then it keeps its size, since a frame that is not rendered may stop.
   const media = $derived(sessions.list.find(s => s.media.youtube)?.media ?? null);
   const current = $derived(media?.youtube ?? null);
   const video = $derived(current?.item.youtube ?? '');
@@ -165,7 +166,7 @@
       const slot = inApp ? ui.youtubeSlot : null;
       const r = slot?.isConnected ? slot.getBoundingClientRect() : null;
       const free = r && r.width >= 200 && r.height > 0 ? r : null;
-      const hide = !!media?.hidden || (inApp && !free);
+      const hide = playerPlugins.unseen && (!!media?.hidden || (inApp && !free));
       const key = free ? [free.left, free.top, free.width, free.height].join() : hide ? 'hidden' : 'dock';
       if (key === last) return;
       last = key;

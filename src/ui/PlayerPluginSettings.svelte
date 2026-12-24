@@ -2,31 +2,27 @@
   import Icon from './Icon.svelte';
   import { PLAYER_PLUGIN_LIMIT, PLAYER_PLUGIN_SUFFIX, type PlayerPlugin } from '../core/player-plugin.ts';
   import { t } from '../lib/i18n.svelte.ts';
-  import { desktop } from '../lib/native.ts';
+  import { playerPlugins } from '../lib/player-plugins.svelte.ts';
   import { store } from '../lib/settings.svelte.ts';
   import { ui } from '../lib/ui.svelte.ts';
 
-  // Desktop only: main keeps the files and puts them into YouTube's frame (electron/player-plugins.ts)
   let picker = $state<HTMLInputElement>();
-  let list = $state<PlayerPlugin[]>([]);
+  const list = $derived(playerPlugins.list);
   let busy = $state(false);
   let status = $state('');
-
-  const refresh = async () => { list = await desktop!.playerPlugins.list(); };
-  refresh().catch(() => {});
 
   async function change(work: () => Promise<string>) {
     if (busy) return;
     busy = true;
     status = '';
-    try { status = await work(); await refresh(); }
+    try { status = await work(); }
     catch { status = t('playerPlugins.storage'); }
     finally { busy = false; }
   }
   function importPlugin(file: File | undefined) {
     if (picker) picker.value = '';
     if (file) void change(async () => {
-      const added = file.size > PLAYER_PLUGIN_LIMIT ? null : await desktop!.playerPlugins.add(await file.text());
+      const added = file.size > PLAYER_PLUGIN_LIMIT ? null : await playerPlugins.add(await file.text());
       return added ? t('playerPlugins.installed', { name: added.name, version: added.version }) : t('playerPlugins.invalid');
     });
   }
@@ -34,7 +30,7 @@
     ui.prompt = {
       title: t('common.deleteQuestion', { name: plugin.name }), label: '', confirm: t('common.delete'), danger: true, input: 'none',
       text: t('playerPlugins.removeText'),
-      onsubmit: () => { void change(async () => { await desktop!.playerPlugins.remove(plugin.id); return ''; }); }
+      onsubmit: () => { void change(async () => { await playerPlugins.remove(plugin.id); return ''; }); }
     };
   }
 </script>

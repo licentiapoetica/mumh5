@@ -23,7 +23,7 @@ A UTF-8 JavaScript file of up to 256 KiB that starts with a manifest comment:
 console.log('hello from', location.hostname);
 ```
 
-`id` starts with a lowercase ASCII letter and has up to 40 lowercase letters, digits or hyphens. `description` is optional.
+`id` starts with a lowercase ASCII letter and has up to 40 lowercase letters, digits or hyphens. `description` is optional. With `"unseen": true` (optional), YouTube's player can be hidden with the picture or the whole media player, and plays on. mumh5 by itself keeps it in sight. YouTube's terms want its player visible, so that is the decision of whoever installs such a plugin.
 
 The script runs as the body of a function, before the page's own scripts, each time the frame loads a document. The next title in the queue usually plays in the same document. `import` and `export` do not work. A file that does not compile is refused.
 

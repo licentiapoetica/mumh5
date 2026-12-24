@@ -44,7 +44,7 @@ These titles sit in the same queue as files and stations, with the same buttons 
 
 - **Google sees your IP address.** So mumh5 asks after each click on Listen before it loads anything from there. Settings > Chat and files > Media player can say yes for good, except with **Mumpeer only**, where it always asks.
 - **Plugins**: the desktop app can run scripts you add inside YouTube's player, see [Player plugins](player-plugins.md). mumh5 ships none and does not change the player itself.
-- **Hiding the picture** hides YouTube's player and lets it play on; it still loads the video. YouTube's terms want its player visible, so this is your decision.
+- **YouTube's player stays in sight** while it plays, as YouTube's terms want: its picture has no eye to hide it, and with the media player hidden it sits small in the corner. A player plugin can change that in the desktop app.
 - **Not every title plays.** Some owners forbid embedding, and YouTube sometimes asks for a sign-in, mostly with a VPN. Both look the same to mumh5. The media server skips a title when most listeners cannot play it.
 - **In step**: usually within 0.2 seconds of each other, up to about a second in the first moments after a start, a pause or a jump.
 - Long playlists need an API key on the media server, otherwise it gets the first 15 titles. Mixes and your liked titles cannot be added.
