@@ -51,8 +51,8 @@ window.standIn = { get currentTime() { return now(); }, get paused() { return st
 onmessage = e => {
   const { event, func, args = [] } = JSON.parse(e.data);
   if (event === 'listening') tell();
-  // An ad: whatever is asked waits, and loading the title starts it anew
-  if (ad) { if (func === 'loadVideoById') { window.loads = (window.loads || 0) + 1; ad.end += ad.ms; } if (func === 'seekTo') window.seeks = (window.seeks || 0) + 1; return; }
+  // An ad, taken at its worst: a jump, and playing on from a pause, cut it off; loading the title starts it anew
+  if (ad) { if (func === 'loadVideoById') { window.loads = (window.loads || 0) + 1; ad.end += ad.ms; } if (func === 'seekTo' || (func === 'playVideo' && ad.state === 2)) { window.cut = (window.cut || 0) + 1; ad.end = 0; } return; }
   if (func === 'ad') { ad = { ...args[0], end: Date.now() + args[0].ms }; tell(); const wait = setInterval(() => { if (Date.now() > ad.end) { clearInterval(wait); ad = null; load(now()); } }, 100); return; }
   if (func === 'live') live = args[0];
   if (live && func === 'seekTo') live.head = args[0] >= 1e9;
@@ -466,7 +466,8 @@ try {
       // A YouTube video from the chat is another frame
       await boss.evaluate(() => { const f = document.createElement('iframe'); f.id = 'chat-video'; f.src = 'https://www.youtube-nocookie.com/embed/chatvideo01'; document.body.append(f); });
       const chat = await until(() => boss.frames().find(f => f.url().includes('chatvideo01')), 'the video from the chat');
-      await chat.waitForFunction(() => !!(window as any).standIn);
+      if (real) await delay(2000);
+      else await chat.waitForFunction(() => !!(window as any).standIn);
       assert.equal(await chat.evaluate(() => (window as any).pluginAt), undefined, 'nor in a video from the chat');
       await boss.evaluate(() => document.getElementById('chat-video')!.remove());
     }
@@ -524,6 +525,7 @@ try {
       // YouTube's own controls are only Bob's, and do not take him away from the others for long
       const user = (what: object) => bob.frames().find(f => f.url().includes('/embed/'))!.evaluate(w => window.postMessage(JSON.stringify({ func: 'user', args: [w] }), '*'), what);
       const same = async (what: string) => { await delay(600); await together(what); assert.equal((await clip(boss))?.paused, false, 'the others go on'); };
+      await bob.locator('.youtube iframe').click();
       await user({ pause: true });
       await same('a pause of his own');
       await user({ to: 20 });
@@ -534,15 +536,22 @@ try {
       await user({ video: 'somethingelse' });
       await same('another video');
       const loads = (page: Page) => page.frames().find(f => f.url().includes('/embed/'))!.evaluate(() => (window as any).loads ?? 0) as Promise<number>;
-      // Ads: what the real player reports then is not known, so one shows as loading and one as another
-      // video that plays. The title is not loaded again, not given up, and in step afterwards.
+      // Ads: what the real player reports then is not known, so it is tried as loading and as another video
+      // that plays, then as a pause and as a time that stands still. No ad is cut off or started anew, the
+      // title is not given up, and both are in step afterwards.
+      const cut = (page: Page) => page.frames().find(f => f.url().includes('/embed/'))!.evaluate(() => (window as any).cut ?? 0) as Promise<number>;
       const inFrame = (page: Page, func: string, arg: object) => page.frames().find(f => f.url().includes('/embed/'))!.evaluate(m => window.postMessage(m, '*'), JSON.stringify({ func, args: [arg] }));
       const count = [await loads(boss), await loads(bob)];
-      await inFrame(boss, 'ad', { state: 3, ms: 14000 });
-      await inFrame(bob, 'ad', { state: 1, video: 'anadvertise', ms: 14000 });
-      await delay(14500);
+      for (const [a, b] of [[{ state: 3 }, { state: 1, video: 'anadvertise' }], [{ state: 2 }, { state: 1 }]]) {
+        await delay(6000); // nobody was in the frame lately
+        await inFrame(boss, 'ad', { ...a, ms: 9000 });
+        await inFrame(bob, 'ad', { ...b, ms: 9000 });
+        await delay(9500);
+        assert.deepEqual([await cut(boss), await cut(bob)], [0, 0], `no ad is cut off: ${JSON.stringify([a, b])}`);
+      }
       assert.deepEqual([await loads(boss), await loads(bob)], count, 'no new start during an ad');
       assert.equal(await player(bob).getByText('YouTube does not play this title for you').count(), 0);
+      assert.ok(await player(bob).getByText(/3:2[12]/).count(), 'the length is not the one of the ad');
       await until(async () => (await clip(boss))?.paused === false && (await clip(bob))?.paused === false, 'both to go on after the ad');
       await delay(8000);
       await together('an ad');
@@ -563,6 +572,7 @@ try {
       await inFrame(bob, 'live', { head: false });
       await until(head, 'the live position after a jump', 8000);
       await inFrame(bob, 'live', { head: false });
+      await bob.locator('.youtube iframe').click();
       await user({ pause: true });
       await until(async () => await head() && (await clip(bob))?.paused === false, 'the live position after a pause', 8000);
     }
