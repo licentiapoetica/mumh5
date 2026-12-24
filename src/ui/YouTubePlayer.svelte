@@ -1,6 +1,6 @@
 <script lang="ts">
   import Icon from './Icon.svelte';
-  import { command, embedUrl, Follower, LISTENING, readMessage, YT, YT_ORIGIN } from '../core/youtube-embed.ts';
+  import { command, embedUrl, Follower, LISTENING, PLAYER_FRAME, readMessage, YT, YT_ORIGIN } from '../core/youtube-embed.ts';
   import { t } from '../lib/i18n.svelte.ts';
   import { desktop } from '../lib/native.ts';
   import { playerPlugins } from '../lib/player-plugins.svelte.ts';
@@ -21,10 +21,9 @@
   let box = $state<HTMLElement>();
   let frame = $state<HTMLIFrameElement>();
   let src = $state('');
-  let playing = $state(false);
 
   // As told by the frame
-  let at = 0, atTime = 0, playState: number = YT.unstarted, shown = '', length = 0, live = false, failed = false, retried = false, stateSince = 0, askedAt = 0;
+  let at = 0, atTime = 0, playState: number = YT.unstarted, shown = '', length = 0, live = false, failed = false, retried = false, stateSince = 0, askedAt = 0, matched = false;
   const NO_ANSWER = 20000;
   const follower = new Follower();
   let loaded = '', item = '', reportedLength = 0, lastReady = 0, lastPush = 0;
@@ -33,7 +32,7 @@
   // Plugins have to be in place before the frame loads anything
   let round = 0;
   $effect(() => {
-    if (!wanted) { round++; src = ''; loaded = ''; item = ''; playing = false; desktop?.playerPlugins.use(false).catch(() => {}); return; }
+    if (!wanted) { round++; src = ''; loaded = ''; item = ''; desktop?.playerPlugins.use(false).catch(() => {}); return; }
     if (src || !video) return;
     const mine = ++round, first = video;
     (desktop && store.settings.playerPlugins ? desktop.playerPlugins.use(true) : Promise.resolve(false)).catch(() => false).then(() => {
@@ -48,7 +47,7 @@
   function forget(next: string) {
     loaded = next;
     retried = false;
-    shown = ''; at = 0; atTime = 0; length = 0; live = false; failed = false; playState = YT.unstarted; stateSince = askedAt = performance.now(); reportedLength = 0;
+    shown = ''; at = 0; atTime = 0; length = 0; live = false; failed = false; matched = false; playState = YT.unstarted; stateSince = askedAt = performance.now(); reportedLength = 0;
     if (media) media.youtubeError = false;
     follower.reset();
   }
@@ -57,14 +56,16 @@
     if (!frame || e.source !== frame.contentWindow || e.origin !== YT_ORIGIN) return;
     const m = readMessage(e.data);
     if (!m) return;
-    if (m.video) shown = m.video;
+    if (m.video) { shown = m.video; matched ||= shown === loaded; }
+    // Everyone hears the same speed
+    if (m.rate != null && m.rate !== 1) send('setPlaybackRate', 1);
     // 5 is the player's own trouble, which a second try often solves; the others are final
     if (m.error === 5 && !retried) { retry(); return; }
     if (m.error != null) return fail();
     if (m.duration) length = m.duration;
     if (m.live != null) live = m.live;
     if (m.time != null) { at = m.time; atTime = performance.now(); }
-    if (m.state != null && m.state !== playState) { playState = m.state; stateSince = performance.now(); playing = m.state === YT.playing || m.state === YT.buffering; if (m.state === YT.playing) { failed = false; if (media) media.youtubeError = false; } }
+    if (m.state != null && m.state !== playState) { playState = m.state; stateSince = performance.now(); if (m.state === YT.playing) { failed = false; if (media) media.youtubeError = false; } }
   }
   /** Shown here, and told to the media server, which skips a title that fails for most. */
   function fail() {
@@ -98,9 +99,10 @@
     const { status } = current;
     const target = media.position(current.channel);
     const fresh = current.item.id !== item;
-    if (video !== loaded || (fresh && failed)) {
+    if (video !== loaded || (fresh && failed) || (matched && shown !== video)) {
       // The next title in the same frame: no new load, and browsers let it play on. The same
-      // video queued again gets another try after it failed.
+      // video queued again gets another try after it failed, and a video someone picked inside
+      // YouTube's player gives way to the channel's.
       item = current.item.id;
       forget(video);
       send('loadVideoById', { videoId: video, startSeconds: target });
@@ -133,7 +135,12 @@
         if (waited > 12000 && !retried) retry();
         else if (waited > 25000) return fail();
         else if (waited > 3000 && now - lastPush > 3000) { lastPush = now; send('playVideo'); }
-      } else if (!over && waited > 700 && now - lastPush > 1500) { lastPush = now; send('playVideo'); }
+      } else if (!over && waited > 700 && now - lastPush > 1500) {
+        lastPush = now;
+        // Paused with YouTube's own controls, which are only this person's: back to where the others are
+        if (playState === YT.paused && !live && Math.abs(target - at) > 0.5) { follower.reset(); send('seekTo', target, true); }
+        send('playVideo');
+      }
       return;
     }
     if (live) { if (status === 'buffering') report({ ready: true }); return; }
@@ -177,6 +184,13 @@
     place();
     return () => cancelAnimationFrame(id);
   });
+  // A click in the frame takes the keyboard along; push to talk and shortcuts get it back once the pointer leaves
+  $effect(() => {
+    if (!src || !box) return;
+    const node = box, back = () => { if (document.activeElement === frame) frame?.blur(); };
+    node.addEventListener('mouseleave', back);
+    return () => node.removeEventListener('mouseleave', back);
+  });
   $effect(() => { ui.youtubeBox = src ? box ?? null : null; return () => { ui.youtubeBox = null; }; });
 </script>
 
@@ -190,8 +204,7 @@
         <button class="icon-btn" title={t('cm.leave')} aria-label={t('cm.leave')} onclick={() => media?.leave()}><Icon name="x" size={14} /></button>
       </div>
     {/if}
-    <!-- Clicks pass only while it does not play (a question from YouTube): one on the picture would pause it for you alone -->
-    <iframe bind:this={frame} {src} onload={hello} class:playing title={current?.item.title ?? 'YouTube'} allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
+    <iframe bind:this={frame} {src} name={PLAYER_FRAME} onload={hello} title={current?.item.title ?? 'YouTube'} allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
       referrerpolicy="strict-origin-when-cross-origin" sandbox="allow-scripts allow-same-origin allow-presentation allow-popups"></iframe>
   </section>
 {/if}
@@ -199,11 +212,10 @@
 <style>
   /* Under drawers, menus and dialogs, which start at 15 */
   .youtube { position: fixed; z-index: 13; display: flex; flex-direction: column; background: #000; }
-  .docked { z-index: 14; right: 16px; bottom: 96px; width: 356px; height: 232px; max-width: calc(100vw - 32px); border: 1px solid var(--line-strong); box-shadow: 0 4px 16px rgb(0 0 0 / 0.4); }
+  .docked { z-index: 14; right: 16px; bottom: 96px; width: 356px; height: 232px; max-width: calc(100vw - 32px); border: 1px solid var(--line-strong); }
   .unseen { opacity: 0; pointer-events: none; z-index: -1; }
   .bar { flex: none; display: flex; align-items: center; height: 30px; padding: 0 2px 0 8px; font-size: 12px; color: var(--text-dim); background: var(--bg-1); }
   .bar span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .bar .icon-btn { width: 26px; height: 26px; }
   iframe { flex: 1; min-height: 0; width: 100%; border: 0; }
-  iframe.playing { pointer-events: none; }
 </style>

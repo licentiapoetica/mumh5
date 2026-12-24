@@ -2,7 +2,7 @@
 
 Scripts that run inside YouTube's player in a channel's [media player](media-server.md), in the desktop app. mumh5 ships none. Import a `.mumh5-player.js` file under **Settings → Chat and files → Media player → Player plugins**. It works from the next time you click Listen. Importing a newer file with the same ID replaces the plugin.
 
-A plugin is a program. It runs only in YouTube's frame, never in mumh5's own page, so it cannot reach your chats or identities. It can do whatever YouTube's page can, so only add plugins you trust. If a title does not start, turn **Use player plugins** off and listen again.
+A plugin is a program. It runs only in the frame of the channel's player, not in YouTube videos opened from the chat and never in mumh5's own page, so it cannot reach your chats or identities. It can do whatever YouTube's page can, so only add plugins you trust. If a title does not start, turn **Use player plugins** off and listen again.
 
 The browser version has no player plugins, since a page cannot put a script into another site's frame.
 

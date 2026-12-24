@@ -7,6 +7,7 @@ import path from 'node:path';
 import vm from 'node:vm';
 import type { WebContents } from 'electron';
 import { frameScript, PlayerPluginRunner, PlayerPluginStore } from '../electron/player-plugins.ts';
+import { PLAYER_FRAME } from '../src/core/youtube-embed.ts';
 import { parsePlayerPlugin, PLAYER_PLUGIN_LIMIT } from '../src/core/player-plugin.ts';
 
 /** Behaves like Electron's debugger: attaching twice throws, commands take a moment. */
@@ -80,9 +81,10 @@ test('the manifest', () => {
     plugin('', { id: 'A' }), plugin('', { name: '' }), plugin('', { version: 1 }), plugin('', { unseen: 'yes' }), `x();${plugin('')}`, plugin(' '.repeat(PLAYER_PLUGIN_LIMIT))]) assert.equal(parsePlayerPlugin(bad), null, bad.slice(0, 90));
 });
 
-test('a plugin runs on YouTube only, and cannot leave its function', () => {
-  const ran = (hostname: string) => { const c = vm.createContext({ location: { hostname } }); vm.runInContext(frameScript('globalThis.ran = true; // end')!, c); return c.ran === true; };
+test('a plugin runs in the frame of the channel player only, and cannot leave its function', () => {
+  const ran = (hostname: string, name = PLAYER_FRAME) => { const c = vm.createContext({ location: { hostname } }); vm.runInContext(`var window = globalThis; window.name = ${JSON.stringify(name)}`, c); vm.runInContext(frameScript('globalThis.ran = true; // end')!, c); return c.ran === true; };
   assert.equal(ran('www.youtube-nocookie.com'), true);
+  assert.equal(ran('www.youtube-nocookie.com', ''), false, 'a video in the chat');
   for (const host of ['example.org', 'youtube.com.example.org', 'notyoutube.com', '']) assert.equal(ran(host), false, host);
   for (const bad of ['})(); })(); outside(); (() => { (function () {', 'let x = ;', '`', '/*', 'import "x"']) assert.equal(frameScript(bad), null, bad);
 });

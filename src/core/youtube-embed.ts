@@ -4,9 +4,12 @@
 export const YT_ORIGIN = 'https://www.youtube-nocookie.com';
 export const YT = { unstarted: -1, ended: 0, playing: 1, paused: 2, buffering: 3, cued: 5 } as const;
 
+/** The name of the channel player's frame, by which player plugins know it from other YouTube frames. */
+export const PLAYER_FRAME = 'mumh5-channel-player';
+
 export function embedUrl(video: string, start: number, origin: string): string {
   const q = new URLSearchParams({
-    enablejsapi: '1', autoplay: '1', controls: '0', disablekb: '1', fs: '0', rel: '0', playsinline: '1', iv_load_policy: '3', start: String(Math.max(0, Math.floor(start)))
+    enablejsapi: '1', autoplay: '1', rel: '0', playsinline: '1', start: String(Math.max(0, Math.floor(start)))
   });
   // The desktop app's page is a file and has no origin to name
   if (/^https?:/.test(origin)) q.set('origin', origin);
@@ -16,7 +19,7 @@ export function embedUrl(video: string, start: number, origin: string): string {
 export const command = (func: string, ...args: unknown[]): string => JSON.stringify({ event: 'command', func, args, id: 1, channel: 'widget' });
 export const LISTENING = JSON.stringify({ event: 'listening', id: 1, channel: 'widget' });
 
-export interface PlayerInfo { state?: number; time?: number; duration?: number; video?: string; live?: boolean; error?: number }
+export interface PlayerInfo { state?: number; time?: number; duration?: number; video?: string; live?: boolean; error?: number; rate?: number }
 
 /** What a message from the frame says, or null when it is something else. */
 export function readMessage(data: unknown): PlayerInfo | null {
@@ -30,7 +33,7 @@ export function readMessage(data: unknown): PlayerInfo | null {
   const i = m.info;
   const about = i.videoData && typeof i.videoData === 'object' ? i.videoData : null;
   return {
-    state: num(i.playerState), time: num(i.currentTime), duration: num(i.duration) || undefined,
+    state: num(i.playerState), time: num(i.currentTime), rate: num(i.playbackRate), duration: num(i.duration) || undefined,
     video: typeof about?.video_id === 'string' && about.video_id ? about.video_id : undefined, live: about ? about.isLive === true : undefined
   };
 }

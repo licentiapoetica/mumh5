@@ -34,27 +34,32 @@ const root = path.resolve(import.meta.dirname, '../..');
 const { ELECTRON_RUN_AS_NODE, WAYLAND_DISPLAY, ...env } = process.env;
 const dir = mkdtempSync(path.join(tmpdir(), 'mumh5-media-e2e-'));
 const tag = Date.now() % 1e6;
+// Another host than Mumble's, for "Mumpeer only": MEDIA_HOST=127.0.0.2
+const MEDIA_HOST = process.env.MEDIA_HOST ?? '127.0.0.1';
 const LISTEN = 19470 + Math.floor(Math.random() * 1000);
 const channelName = `Music ${tag}`;
 
 // Answers like YouTube's embedded player, with the time a jump takes there
 const STAND_IN = `<!doctype html><script>
 const id = location.pathname.split('/').pop();
-let at = Number(new URLSearchParams(location.search).get('start')) || 0, since = Date.now(), state = 3, volume = 1, muted = false;
-const now = () => state === 1 ? at + (Date.now() - since) / 1000 : at;
-const tell = () => parent.postMessage(JSON.stringify({ event: 'infoDelivery', info: { playerState: state, currentTime: now(), duration: 201.6, videoData: { video_id: id, isLive: false } } }), '*');
+let at = Number(new URLSearchParams(location.search).get('start')) || 0, since = Date.now(), state = 3, rate = 1, video = id, volume = 1, muted = false;
+const now = () => state === 1 ? at + (Date.now() - since) / 1000 * rate : at;
+const tell = () => parent.postMessage(JSON.stringify({ event: 'infoDelivery', info: { playerState: state, currentTime: now(), duration: 201.6, playbackRate: rate, videoData: { video_id: video, isLive: false } } }), '*');
 const go = (s, to = now()) => { at = to; since = Date.now(); state = s; tell(); };
 let timer; const load = to => { go(3, to); clearTimeout(timer); timer = setTimeout(() => go(1), 400); };
 window.standIn = { get currentTime() { return now(); }, get paused() { return state !== 1; }, get volume() { return volume; }, get muted() { return muted; } };
 onmessage = e => {
   const { event, func, args = [] } = JSON.parse(e.data);
   if (event === 'listening') tell();
-  if (func === 'loadVideoById') { window.loads = (window.loads || 0) + 1; load(args[0].startSeconds); }
+  if (func === 'loadVideoById') { window.loads = (window.loads || 0) + 1; video = args[0].videoId; load(args[0].startSeconds); }
+  // What someone does with YouTube's own controls
+  if (func === 'user') { if ('rate' in args[0]) rate = args[0].rate; if (args[0].video) { video = args[0].video; load(0); } if ('to' in args[0]) load(args[0].to); if (args[0].pause) { clearTimeout(timer); go(2); } }
   if (func === 'refuse') parent.postMessage(JSON.stringify({ event: 'onError', info: 150 }), '*');
   if (func === 'playVideo' && state !== 1) load(now());
   if (func === 'pauseVideo') { clearTimeout(timer); go(2); }
   if (func === 'seekTo') state === 2 ? go(2, args[0]) : load(args[0]);
   if (func === 'setVolume') volume = args[0] / 100;
+  if (func === 'setPlaybackRate') rate = args[0];
   if (func === 'mute') muted = true;
   if (func === 'unMute') muted = false;
 };
@@ -101,11 +106,11 @@ async function startService() {
   service = spawn(process.execPath, ['src/main.ts'], {
     cwd: path.resolve(MEDIA_SERVER_DIR!), stdio: ['ignore', process.env.VERBOSE ? 'inherit' : 'ignore', 'inherit'],
     env: {
-      PATH: process.env.PATH, MEDIA_LOG: process.env.VERBOSE ? 'debug' : 'error', MEDIA_LISTEN: `127.0.0.1:${LISTEN}`, MEDIA_PUBLIC_URL: `http://127.0.0.1:${LISTEN}`,
+      PATH: process.env.PATH, MEDIA_LOG: process.env.VERBOSE ? 'debug' : 'error', MEDIA_LISTEN: `${MEDIA_HOST}:${LISTEN}`, MEDIA_PUBLIC_URL: `http://${MEDIA_HOST}:${LISTEN}`,
       MEDIA_DATA_DIR: path.join(dir, 'data'), MEDIA_ALLOW_HOSTS: '127.0.0.1', MEDIA_DIRECT: 'on', MUMBLE_ICE, MUMBLE_ICE_SECRET, ...(MUMPEER_API ? { MUMPEER_API, MUMPEER_API_SECRET } : {})
     }
   });
-  await until(() => fetch(`http://127.0.0.1:${LISTEN}/health`).then(r => r.ok, () => false), 'the media server');
+  await until(() => fetch(`http://${MEDIA_HOST}:${LISTEN}/health`).then(r => r.ok, () => false), 'the media server');
 }
 async function stopService() {
   const s = service;
@@ -319,8 +324,26 @@ try {
   await route('direct-only');
   await flows(boss, 'audio');
   assert.equal((await received(boss)).relayed, false, 'direct only');
+  const contacts: string[] = [];
+  boss.on('request', r => { if (r.url().includes(`:${LISTEN}`)) contacts.push(r.url()); });
+  boss.on('websocket', w => { if (w.url().includes(`:${LISTEN}`)) contacts.push(w.url()); });
   await route('relay-only');
-  if (MUMPEER_API) {
+  if (MEDIA_HOST !== host) {
+    // Left alone at once, and also when it is found anew
+    await player(boss).waitFor({ state: 'detached' });
+    assert.equal((await received(boss)).audio, 0, 'no connection is left');
+    await setting(boss, 'Chat and files', async d => {
+      const use = d.getByLabel('Use the media server of a Mumble server');
+      await use.uncheck();
+      await use.check();
+    });
+    await delay(5000);
+    assert.deepEqual(contacts, [], 'nothing went to the media server');
+    assert.equal(await player(boss).count(), 0);
+    await route('automatic');
+    await player(boss).waitFor();
+    assert.ok(contacts.length > 0, 'and this check would have seen it');
+  } else if (MUMPEER_API) {
     await until(async () => (await received(boss)).relayed, 'the way over mumpeer');
     await flows(boss, 'audio');
   } else {
@@ -329,7 +352,7 @@ try {
     await player(boss).getByRole('button', { name: 'Dismiss' }).click();
   }
   await route('automatic');
-  if (!MUMPEER_API) await player(boss).getByRole('button', { name: 'Watch', exact: true }).click();
+  if (!MUMPEER_API || MEDIA_HOST !== host) await player(boss).getByRole('button', { name: 'Watch', exact: true }).click();
   await flows(boss, 'audio');
   ok('a changed way applies at once');
 
@@ -435,6 +458,12 @@ try {
       const ran = (page: Page) => page.frames().find(f => f.url().includes('/embed/'))!.evaluate(() => (window as any).pluginAt);
       assert.equal(await ran(boss), 'loading', 'the plugin ran before the page');
       assert.equal(await boss.evaluate(() => (window as any).pluginAt), undefined, 'and not in the app');
+      // A YouTube video from the chat is another frame
+      await boss.evaluate(() => { const f = document.createElement('iframe'); f.id = 'chat-video'; f.src = 'https://www.youtube-nocookie.com/embed/chatvideo01'; document.body.append(f); });
+      const chat = await until(() => boss.frames().find(f => f.url().includes('chatvideo01')), 'the video from the chat');
+      await chat.waitForFunction(() => !!(window as any).standIn);
+      assert.equal(await chat.evaluate(() => (window as any).pluginAt), undefined, 'nor in a video from the chat');
+      await boss.evaluate(() => document.getElementById('chat-video')!.remove());
     }
     await bob.getByRole('button', { name: 'Play from YouTube' }).click();
     await together('joining later');
@@ -472,7 +501,32 @@ try {
     await boss.locator('.sidebar').getByTitle('Show the media player').click();
     await player(boss).getByRole('button', { name: 'Show the picture' }).click();
     await boss.locator('.youtube:not(.docked)').waitFor();
+    if (real) {
+      // The real player: a click on the picture pauses it, and Bob is brought back
+      for (const page of [boss, bob]) await page.locator('.youtube iframe').hover();
+      await delay(500);
+      if (process.env.SHOTS_DIR) for (const [i, page] of [boss, bob].entries()) await page.screenshot({ path: path.join(process.env.SHOTS_DIR, `media-youtube-${i ? 'bob' : 'boss'}.png`) });
+      await bob.locator('.youtube iframe').click();
+      await until(async () => (await clip(bob))?.paused, 'the pause at Bob', 5000);
+      await until(async () => (await clip(bob))?.paused === false, 'Bob to go on', 8000);
+      await together('a click on the picture');
+      if (process.env.PLAYER_PLUGIN) {
+        await boss.locator('.youtube iframe').click();
+        for (let i = 0; i < 10; i++) { await delay(100); assert.equal((await clip(boss))?.paused, false, 'the plugin keeps clicks away'); }
+      }
+    }
     if (!real) {
+      // YouTube's own controls are only Bob's, and do not take him away from the others for long
+      const user = (what: object) => bob.frames().find(f => f.url().includes('/embed/'))!.evaluate(w => window.postMessage(JSON.stringify({ func: 'user', args: [w] }), '*'), what);
+      const same = async (what: string) => { await delay(600); await together(what); assert.equal((await clip(boss))?.paused, false, 'the others go on'); };
+      await user({ pause: true });
+      await same('a pause of his own');
+      await user({ to: 20 });
+      await same('a jump of his own');
+      await user({ rate: 2 });
+      await same('another speed');
+      await user({ video: 'somethingelse' });
+      await same('another video');
       // Refused, then the same video queued again: another try
       const loads = (page: Page) => page.frames().find(f => f.url().includes('/embed/'))!.evaluate(() => (window as any).loads ?? 0) as Promise<number>;
       const before = await loads(bob);

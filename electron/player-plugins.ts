@@ -4,15 +4,16 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { WebContents } from 'electron';
+import { PLAYER_FRAME } from '../src/core/youtube-embed.ts';
 import { parsePlayerPlugin, type PlayerPlugin } from '../src/core/player-plugin.ts';
 
-/** The plugin for YouTube's own pages; null when it does not compile. */
+/** The plugin for the channel player's frame, not for YouTube videos in the chat; null when it does not compile. */
 export function frameScript(source: string): string | null {
   // Compiled, never run here. It has to be complete by itself, so it cannot close the function
-  // around it and reach a frame that is not YouTube's.
+  // around it and reach another frame.
   try { new Function(source); } catch { return null; }
   return `(() => {
-  if (!/(^|\\.)youtube(-nocookie)?\\.com$/.test(location.hostname)) return;
+  if (!/(^|\\.)youtube(-nocookie)?\\.com$/.test(location.hostname) || window.name !== ${JSON.stringify(PLAYER_FRAME)}) return;
   (function () {
 ${source}
   })();

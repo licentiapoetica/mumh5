@@ -5,15 +5,15 @@ import { embedUrl, Follower, readMessage } from '../src/core/youtube-embed.ts';
 test('the address of the player', () => {
   const u = new URL(embedUrl('J7p4bzqLvCw', 12.9, 'https://voice.example.com'));
   assert.equal(u.origin + u.pathname, 'https://www.youtube-nocookie.com/embed/J7p4bzqLvCw');
-  assert.deepEqual([u.searchParams.get('start'), u.searchParams.get('origin'), u.searchParams.get('controls')], ['12', 'https://voice.example.com', '0']);
+  assert.deepEqual([u.searchParams.get('start'), u.searchParams.get('origin'), u.searchParams.get('controls')], ['12', 'https://voice.example.com', null]);
   assert.equal(new URL(embedUrl('a/../b?x', 0, 'file://')).pathname, '/embed/a%2F..%2Fb%3Fx');
   assert.ok(!embedUrl('x', 0, 'null').includes('origin='));
 });
 
 test('messages of the player', () => {
   assert.deepEqual(readMessage(JSON.stringify({ event: 'onError', info: 150 })), { error: 150 });
-  const m = readMessage(JSON.stringify({ event: 'infoDelivery', info: { playerState: 1, currentTime: 3.5, duration: 200, videoData: { video_id: 'x', isLive: false } } }));
-  assert.deepEqual(m, { state: 1, time: 3.5, duration: 200, video: 'x', live: false });
+  const m = readMessage(JSON.stringify({ event: 'infoDelivery', info: { playerState: 1, currentTime: 3.5, playbackRate: 1.5, duration: 200, videoData: { video_id: 'x', isLive: false } } }));
+  assert.deepEqual(m, { state: 1, time: 3.5, rate: 1.5, duration: 200, video: 'x', live: false });
   assert.equal(readMessage(JSON.stringify({ event: 'infoDelivery', info: { duration: 0 } }))?.duration, undefined);
   for (const bad of ['', 'x', '{}', 'null', '{"event":"infoDelivery"}', {}, null, '[]']) assert.equal(readMessage(bad), null);
 });
