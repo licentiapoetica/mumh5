@@ -44,7 +44,9 @@ These titles sit in the same queue as files and stations, with the same buttons 
 
 - **Google sees your IP address.** So mumh5 asks after each click on Listen before it loads anything from there. Settings > Chat and files > Media player can say yes for good, except with **Mumpeer only**, where it always asks.
 - **Plugins**: the desktop app can run scripts you add inside YouTube's player, see [Player plugins](player-plugins.md). mumh5 ships none and does not change the player itself.
-- **YouTube's own controls** are there too and work for you alone. Pause, jumps, speed or another video picked there last only a moment: mumh5 brings you back to where the channel is. To change it for everyone, use the controls under the picture. Full screen, quality and subtitles stay as you set them.
+- **YouTube's own controls** are there too and work for you alone. Pause, jumps, speed or another video picked there last only a moment: mumh5 brings you back to where the channel is. To change it for everyone, use the controls under the picture. Full screen, quality and subtitles stay as you set them. In a live stream you come back to the live position.
+- **Push to talk and shortcuts** do nothing after a click in YouTube's player until the pointer leaves it, and in its own full screen until you end that, since the keys go to YouTube there. A held push-to-talk key is released.
+- **Ads** come from YouTube and are each person's own. When one ends, mumh5 brings you to where the channel is by then.
 - **YouTube's player stays in sight** while it plays, as YouTube's terms want: its picture has no eye to hide it, and with the media player hidden it sits small in the corner. A player plugin can change that in the desktop app.
 - **Not every title plays.** Some owners forbid embedding, and YouTube sometimes asks for a sign-in, mostly with a VPN. Both look the same to mumh5. The media server skips a title when most listeners cannot play it.
 - **In step**: usually within 0.2 seconds of each other, up to about a second in the first moments after a start, a pause or a jump.

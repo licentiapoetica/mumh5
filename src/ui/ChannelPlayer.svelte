@@ -1,14 +1,12 @@
 <script lang="ts">
-  import { mount, unmount } from 'svelte';
   import Icon from './Icon.svelte';
   import ResizeHandle from './ResizeHandle.svelte';
   import ZoomView from './ZoomView.svelte';
-  import { clockTime } from '../core/media-signal.ts';
+  import { clockTime } from '../core/clock-time.ts';
   import { t, tn } from '../lib/i18n.svelte.ts';
   import { mediaErrorText } from '../lib/media-server.svelte.ts';
   import { playerPlugins } from '../lib/player-plugins.svelte.ts';
-  import { popupContent, raiseWindow } from '../lib/popup-look.ts';
-  import { watchPopup } from '../lib/popup-watch.ts';
+  import { PictureWindow } from '../lib/picture-window.svelte.ts';
   import { session } from '../lib/session.svelte.ts';
   import { store } from '../lib/settings.svelte.ts';
   import { ui } from '../lib/ui.svelte.ts';
@@ -60,52 +58,10 @@
   }
   const pip = () => { video?.requestPictureInPicture().catch(() => {}); };
 
-  let popup: Window | null = null;
-  let popped = $state(false);
-  let view: ReturnType<typeof mount> | null = null;
-  let dispose: (() => void) | null = null;
-  let watching: AbortController | null = null;
-  const viewProps = $state<{ stream: MediaStream | null; ondblclick?: () => void }>({ stream: null });
-  function popOut() {
-    if (popup && !popup.closed) return raiseWindow(popup, 'mumh5-media');
-    const w = window.open('', 'mumh5-media', 'popup,width=960,height=600');
-    // Refused by a pop-up blocker: the floating window needs no permission
-    if (!w) return pip();
-    popup = w;
-    popped = true;
-    // An empty or failed window gives the picture back
-    const failed = () => {
-      if (popup !== w) return;
-      popIn();
-      media.error = t('cm.error.window');
-    };
-    try {
-      const { content, dispose: done } = popupContent(w, 'mumh5-media');
-      dispose = done;
-      content.style.cssText += 'position:relative;display:flex;overflow:hidden;background:#000;user-select:none';
-      viewProps.stream = media.picture;
-      viewProps.ondblclick = () => { if (w.document.fullscreenElement) void w.document.exitFullscreen(); else content.requestFullscreen().catch(() => {}); };
-      view = mount(ZoomView, { target: content, props: viewProps });
-      const { signal } = watching = new AbortController();
-      w.addEventListener('pagehide', () => { if (popup === w) closePopup(); }, { signal });
-      watchPopup(w, content, failed, signal);
-    } catch (e) {
-      console.error('Media window failed', e);
-      failed();
-    }
-  }
-  function closePopup() {
-    watching?.abort();
-    watching = null;
-    if (view) void unmount(view);
-    view = null;
-    dispose?.();
-    dispose = null;
-    popup = null;
-    popped = false;
-  }
-  function popIn() { const w = popup; closePopup(); w?.close(); }
-  $effect(() => () => popIn());
+  // Refused by a pop-up blocker: the floating window needs no permission
+  const popup = new PictureWindow({ name: 'mumh5-media', blocked: pip, failed: () => { media.error = t('cm.error.window'); } });
+  const popped = $derived(popup.open);
+  $effect(() => () => popup.close());
 
   // The picture: YouTube's own player lies over the place kept free for it, everything else is a stream
   const youtube = $derived(media.youtube?.channel === id ? media.youtube : null);
@@ -124,9 +80,9 @@
   $effect(() => {
     const stream = media.picture, title = player?.item?.title;
     if (!popped) return;
-    if (!visible) return popIn();
-    viewProps.stream = stream;
-    if (popup) popup.document.title = `${title} - mumh5`;
+    if (!visible) return popup.close();
+    popup.props.stream = stream;
+    popup.title(title ?? '');
   });
 
   function slot(node: HTMLElement) {
@@ -171,11 +127,11 @@
         <div class="view">
           {#if hasPicture}
             {#if popped}
-              <button class="btn small" onclick={popIn}>{t('stage.bringBack')}</button>
+              <button class="btn small" onclick={() => popup.close()}>{t('stage.bringBack')}</button>
             {:else}
               {#if visible}
                 {#if document.pictureInPictureEnabled}<button class="icon-btn" title={t('media.pip')} aria-label={t('media.pip')} onclick={pip}><Icon name="copy" size={16} /></button>{/if}
-                <button class="icon-btn" title={t('stage.popOut')} aria-label={t('stage.popOut')} onclick={popOut}><Icon name="popout" size={16} /></button>
+                <button class="icon-btn" title={t('stage.popOut')} aria-label={t('stage.popOut')} onclick={() => popup.show(media.picture)}><Icon name="popout" size={16} /></button>
               {/if}
               {#if showsPicture}<button class="icon-btn" title={t('common.fullScreen')} aria-label={t('common.fullScreen')} onclick={fullscreen}><Icon name="expand" size={16} /></button>{/if}
             {/if}

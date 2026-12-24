@@ -42,15 +42,20 @@ const channelName = `Music ${tag}`;
 // Answers like YouTube's embedded player, with the time a jump takes there
 const STAND_IN = `<!doctype html><script>
 const id = location.pathname.split('/').pop();
-let at = Number(new URLSearchParams(location.search).get('start')) || 0, since = Date.now(), state = 3, rate = 1, video = id, volume = 1, muted = false;
+let at = Number(new URLSearchParams(location.search).get('start')) || 0, since = Date.now(), state = 3, rate = 1, video = id, volume = 1, muted = false, ad = null, live = null;
 const now = () => state === 1 ? at + (Date.now() - since) / 1000 * rate : at;
-const tell = () => parent.postMessage(JSON.stringify({ event: 'infoDelivery', info: { playerState: state, currentTime: now(), duration: 201.6, playbackRate: rate, videoData: { video_id: video, isLive: false } } }), '*');
+const tell = () => ad ? parent.postMessage(JSON.stringify({ event: 'infoDelivery', info: { playerState: ad.state, currentTime: 0, duration: 15, videoData: { video_id: ad.video || video, isLive: false } } }), '*') : parent.postMessage(JSON.stringify({ event: 'infoDelivery', info: { playerState: state, currentTime: now(), duration: 201.6, playbackRate: rate, videoData: { video_id: video, isLive: !!live }, ...(live && { progressState: { isAtLiveHead: live.head } }) } }), '*');
 const go = (s, to = now()) => { at = to; since = Date.now(); state = s; tell(); };
 let timer; const load = to => { go(3, to); clearTimeout(timer); timer = setTimeout(() => go(1), 400); };
-window.standIn = { get currentTime() { return now(); }, get paused() { return state !== 1; }, get volume() { return volume; }, get muted() { return muted; } };
+window.standIn = { get currentTime() { return now(); }, get paused() { return state !== 1; }, get live() { return live; }, get volume() { return volume; }, get muted() { return muted; } };
 onmessage = e => {
   const { event, func, args = [] } = JSON.parse(e.data);
   if (event === 'listening') tell();
+  // An ad: whatever is asked waits, and loading the title starts it anew
+  if (ad) { if (func === 'loadVideoById') { window.loads = (window.loads || 0) + 1; ad.end += ad.ms; } if (func === 'seekTo') window.seeks = (window.seeks || 0) + 1; return; }
+  if (func === 'ad') { ad = { ...args[0], end: Date.now() + args[0].ms }; tell(); const wait = setInterval(() => { if (Date.now() > ad.end) { clearInterval(wait); ad = null; load(now()); } }, 100); return; }
+  if (func === 'live') live = args[0];
+  if (live && func === 'seekTo') live.head = args[0] >= 1e9;
   if (func === 'loadVideoById') { window.loads = (window.loads || 0) + 1; video = args[0].videoId; load(args[0].startSeconds); }
   // What someone does with YouTube's own controls
   if (func === 'user') { if ('rate' in args[0]) rate = args[0].rate; if (args[0].video) { video = args[0].video; load(0); } if ('to' in args[0]) load(args[0].to); if (args[0].pause) { clearTimeout(timer); go(2); } }
@@ -525,10 +530,23 @@ try {
       await same('a jump of his own');
       await user({ rate: 2 });
       await same('another speed');
+      await bob.locator('.youtube iframe').click();
       await user({ video: 'somethingelse' });
       await same('another video');
-      // Refused, then the same video queued again: another try
       const loads = (page: Page) => page.frames().find(f => f.url().includes('/embed/'))!.evaluate(() => (window as any).loads ?? 0) as Promise<number>;
+      // Ads: what the real player reports then is not known, so one shows as loading and one as another
+      // video that plays. The title is not loaded again, not given up, and in step afterwards.
+      const inFrame = (page: Page, func: string, arg: object) => page.frames().find(f => f.url().includes('/embed/'))!.evaluate(m => window.postMessage(m, '*'), JSON.stringify({ func, args: [arg] }));
+      const count = [await loads(boss), await loads(bob)];
+      await inFrame(boss, 'ad', { state: 3, ms: 14000 });
+      await inFrame(bob, 'ad', { state: 1, video: 'anadvertise', ms: 14000 });
+      await delay(14500);
+      assert.deepEqual([await loads(boss), await loads(bob)], count, 'no new start during an ad');
+      assert.equal(await player(bob).getByText('YouTube does not play this title for you').count(), 0);
+      await until(async () => (await clip(boss))?.paused === false && (await clip(bob))?.paused === false, 'both to go on after the ad');
+      await delay(8000);
+      await together('an ad');
+      // Refused, then the same video queued again: another try
       const before = await loads(bob);
       await bob.frames().find(f => f.url().includes('/embed/'))!.evaluate(() => window.postMessage(JSON.stringify({ func: 'refuse' }), '*'));
       await player(bob).getByText('YouTube does not play this title for you').waitFor();
@@ -540,6 +558,13 @@ try {
       await together('the same video again');
       await player(boss).getByRole('button', { name: 'Previous', exact: true }).click();
       await together('the one before');
+      // A live stream: back to its live position after a jump of his own and after a pause
+      const head = () => bob.frames().find(f => f.url().includes('/embed/'))!.evaluate(() => (window as any).standIn.live?.head as boolean | undefined);
+      await inFrame(bob, 'live', { head: false });
+      await until(head, 'the live position after a jump', 8000);
+      await inFrame(bob, 'live', { head: false });
+      await user({ pause: true });
+      await until(async () => await head() && (await clip(bob))?.paused === false, 'the live position after a pause', 8000);
     }
     // Mixed queue: back to a file from the media server
     await player(boss).getByRole('button', { name: 'Previous', exact: true }).click();

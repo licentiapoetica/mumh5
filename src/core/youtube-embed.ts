@@ -4,6 +4,9 @@
 export const YT_ORIGIN = 'https://www.youtube-nocookie.com';
 export const YT = { unstarted: -1, ended: 0, playing: 1, paused: 2, buffering: 3, cued: 5 } as const;
 
+/** Far past the end of any live stream: the player goes to its live position then. */
+export const LIVE_EDGE = 1e9;
+
 /** The name of the channel player's frame, by which player plugins know it from other YouTube frames. */
 export const PLAYER_FRAME = 'mumh5-channel-player';
 
@@ -19,7 +22,7 @@ export function embedUrl(video: string, start: number, origin: string): string {
 export const command = (func: string, ...args: unknown[]): string => JSON.stringify({ event: 'command', func, args, id: 1, channel: 'widget' });
 export const LISTENING = JSON.stringify({ event: 'listening', id: 1, channel: 'widget' });
 
-export interface PlayerInfo { state?: number; time?: number; duration?: number; video?: string; live?: boolean; error?: number; rate?: number }
+export interface PlayerInfo { state?: number; time?: number; duration?: number; video?: string; live?: boolean; error?: number; rate?: number; atLive?: boolean }
 
 /** What a message from the frame says, or null when it is something else. */
 export function readMessage(data: unknown): PlayerInfo | null {
@@ -32,9 +35,11 @@ export function readMessage(data: unknown): PlayerInfo | null {
   if ((m?.event !== 'infoDelivery' && m?.event !== 'initialDelivery') || !m.info || typeof m.info !== 'object') return null;
   const i = m.info;
   const about = i.videoData && typeof i.videoData === 'object' ? i.videoData : null;
+  const head = i.progressState && typeof i.progressState === 'object' ? i.progressState.isAtLiveHead : undefined;
   return {
     state: num(i.playerState), time: num(i.currentTime), rate: num(i.playbackRate), duration: num(i.duration) || undefined,
-    video: typeof about?.video_id === 'string' && about.video_id ? about.video_id : undefined, live: about ? about.isLive === true : undefined
+    video: typeof about?.video_id === 'string' && about.video_id ? about.video_id : undefined, live: about ? about.isLive === true : undefined,
+    atLive: typeof head === 'boolean' ? head : undefined
   };
 }
 
@@ -44,6 +49,7 @@ const NEAR = 0.35;        // later only more than this is corrected: every jump 
 const FAR = 3;
 const SETTLE = 2000;      // a jump needs this long before it can be judged
 const PATIENCE = 6000;
+const REST = 8000;        // the longest wait after jumps that lead nowhere, as during an ad
 
 /** When to jump, and how far ahead to aim so that the time a jump takes is made up for. */
 export class Follower {
@@ -51,10 +57,11 @@ export class Follower {
   private jumped = -Infinity;
   private judged = true;
   private tries = TRIES;
+  private wait = SETTLE;
   private lead = 0.15;
   private last: { target: number; now: number } | null = null;
 
-  reset(): void { this.off = 0; this.jumped = -Infinity; this.judged = true; this.tries = TRIES; this.last = null; }
+  reset(): void { this.off = 0; this.jumped = -Infinity; this.judged = true; this.tries = TRIES; this.wait = SETTLE; this.last = null; }
 
   /** Called twice a second while playing; where to jump to, or null to leave it. `running`: the
    *  channel's clock runs, it does not wait for the players. */
@@ -67,7 +74,9 @@ export class Follower {
     this.last = { target, now };
     const behind = target - actual;
     const since = now - this.jumped;
-    if (since < SETTLE) return null;
+    if (since < this.wait) return null;
+    // Still far after a jump: the player does not follow right now, so it is asked less and less often
+    this.wait = Math.abs(behind) < FAR ? SETTLE : Math.min(REST, this.jumped === -Infinity ? SETTLE : this.wait * 2);
     if (!running) return Math.abs(behind) < FAR ? null : this.jump(target, now, false);
     if (!this.judged) {
       this.judged = true;

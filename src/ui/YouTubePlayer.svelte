@@ -1,6 +1,6 @@
 <script lang="ts">
   import Icon from './Icon.svelte';
-  import { command, embedUrl, Follower, LISTENING, PLAYER_FRAME, readMessage, YT, YT_ORIGIN } from '../core/youtube-embed.ts';
+  import { command, embedUrl, Follower, LISTENING, LIVE_EDGE, PLAYER_FRAME, readMessage, YT, YT_ORIGIN } from '../core/youtube-embed.ts';
   import { t } from '../lib/i18n.svelte.ts';
   import { desktop } from '../lib/native.ts';
   import { playerPlugins } from '../lib/player-plugins.svelte.ts';
@@ -23,8 +23,11 @@
   let src = $state('');
 
   // As told by the frame
-  let at = 0, atTime = 0, playState: number = YT.unstarted, shown = '', length = 0, live = false, failed = false, retried = false, stateSince = 0, askedAt = 0, matched = false;
+  let at = 0, atTime = 0, playState: number = YT.unstarted, shown = '', length = 0, live = false, failed = false, retried = false, stateSince = 0, askedAt = 0, matched = false, atLive = true, touched = false, strangeSince = 0;
   const NO_ANSWER = 20000;
+  // An ad may show as endless loading or as another video. Loading the title again would only start
+  // the ad anew, and giving up could skip the title for everyone, so both wait longer than ads take.
+  const STUCK = 45000, GIVE_UP = 90000;
   const follower = new Follower();
   let loaded = '', item = '', reportedLength = 0, lastReady = 0, lastPush = 0;
   const send = (func: string, ...args: unknown[]) => frame?.contentWindow?.postMessage(command(func, ...args), YT_ORIGIN);
@@ -47,7 +50,7 @@
   function forget(next: string) {
     loaded = next;
     retried = false;
-    shown = ''; at = 0; atTime = 0; length = 0; live = false; failed = false; matched = false; playState = YT.unstarted; stateSince = askedAt = performance.now(); reportedLength = 0;
+    shown = ''; at = 0; atTime = 0; length = 0; live = false; failed = false; matched = false; atLive = true; touched = false; strangeSince = 0; playState = YT.unstarted; stateSince = askedAt = performance.now(); reportedLength = 0;
     if (media) media.youtubeError = false;
     follower.reset();
   }
@@ -56,7 +59,11 @@
     if (!frame || e.source !== frame.contentWindow || e.origin !== YT_ORIGIN) return;
     const m = readMessage(e.data);
     if (!m) return;
-    if (m.video) { shown = m.video; matched ||= shown === loaded; }
+    if (m.video) {
+      shown = m.video;
+      if (shown === loaded) { matched = true; strangeSince = 0; } else strangeSince ||= performance.now();
+    }
+    if (m.atLive != null) atLive = m.atLive;
     // Everyone hears the same speed
     if (m.rate != null && m.rate !== 1) send('setPlaybackRate', 1);
     // 5 is the player's own trouble, which a second try often solves; the others are final
@@ -99,10 +106,13 @@
     const { status } = current;
     const target = media.position(current.channel);
     const fresh = current.item.id !== item;
-    if (video !== loaded || (fresh && failed) || (matched && shown !== video)) {
+    if (document.activeElement === frame) touched = true;
+    const strange = matched && shown !== video && (touched || now - strangeSince > GIVE_UP);
+    if (video !== loaded || (fresh && failed) || strange) {
       // The next title in the same frame: no new load, and browsers let it play on. The same
       // video queued again gets another try after it failed, and a video someone picked inside
-      // YouTube's player gives way to the channel's.
+      // YouTube's player gives way to the channel's. Without a click it is an ad, which ends by itself.
+      if (strange) frame?.blur();
       item = current.item.id;
       forget(video);
       send('loadVideoById', { videoId: video, startSeconds: target });
@@ -119,7 +129,7 @@
     }
 
     const actual = playState === YT.playing ? at + (now - atTime) / 1000 : at;
-    if (length && !live && Math.abs(length - (current.item.duration ?? 0)) > 1 && reportedLength !== length) { reportedLength = length; report({ duration: length }); }
+    if (length && !live && playState === YT.playing && Math.abs(length - (current.item.duration ?? 0)) > 1 && reportedLength !== length) { reportedLength = length; report({ duration: length }); }
     if (live && !current.item.live && reportedLength !== -1) { reportedLength = -1; report({ live: true }); }
 
     if (status === 'paused') {
@@ -132,18 +142,23 @@
       const waited = now - stateSince;
       if (playState === YT.buffering) {
         // Paused while it loaded, it stays silent about it; and sometimes no more data comes at all
-        if (waited > 12000 && !retried) retry();
-        else if (waited > 25000) return fail();
+        if (waited > STUCK && !retried) retry();
+        else if (waited > GIVE_UP) return fail();
         else if (waited > 3000 && now - lastPush > 3000) { lastPush = now; send('playVideo'); }
       } else if (!over && waited > 700 && now - lastPush > 1500) {
         lastPush = now;
         // Paused with YouTube's own controls, which are only this person's: back to where the others are
-        if (playState === YT.paused && !live && Math.abs(target - at) > 0.5) { follower.reset(); send('seekTo', target, true); }
+        if (playState === YT.paused && live) send('seekTo', LIVE_EDGE, true);
+        else if (playState === YT.paused && Math.abs(target - at) > 0.5) { follower.reset(); send('seekTo', target, true); }
         send('playVideo');
       }
       return;
     }
-    if (live) { if (status === 'buffering') report({ ready: true }); return; }
+    if (live) {
+      if (status === 'buffering') report({ ready: true });
+      if (!atLive && now - lastPush > 5000) { lastPush = now; send('seekTo', LIVE_EDGE, true); }
+      return;
+    }
     if (status === 'buffering') {
       // The clock starts with the first player that is there
       const to = follower.step(target, actual, now, false);

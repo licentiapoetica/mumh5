@@ -111,20 +111,3 @@ export function positionAt(state: Pick<MediaState, 'status' | 'position' | 'item
   const end = state.item?.duration;
   return end != null ? Math.min(at, end) : at;
 }
-
-export function clockTime(seconds: number): string {
-  const n = Number.isFinite(seconds) ? Math.max(0, Math.floor(seconds)) : 0;
-  const h = Math.floor(n / 3600), m = Math.floor(n / 60) % 60, s = String(n % 60).padStart(2, '0');
-  return h ? `${h}:${String(m).padStart(2, '0')}:${s}` : `${m}:${s}`;
-}
-
-// Opus is negotiated as mono speech unless the receiver asks for more
-export function stereoAnswer(sdp: string): string {
-  const map = /^a=rtpmap:(\d+) opus\/48000\/2/im.exec(sdp);
-  if (!map) return sdp;
-  const wanted = 'stereo=1;sprop-stereo=1;maxaveragebitrate=320000';
-  const fmtp = new RegExp(`^a=fmtp:${map[1]} ([^\\r\\n]*)`, 'm');
-  if (!fmtp.test(sdp)) return sdp.replace(map[0], `${map[0]}\r\na=fmtp:${map[1]} ${wanted}`);
-  return sdp.replace(fmtp, (_line, given: string) =>
-    `a=fmtp:${map[1]} ${[...given.split(';').filter(p => p && !/^\s*(stereo|sprop-stereo|maxaveragebitrate)=/.test(p)), wanted].join(';')}`);
-}

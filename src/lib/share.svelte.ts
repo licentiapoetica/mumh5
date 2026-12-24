@@ -6,6 +6,7 @@ import {
   SHARE, SHARE_DATA_ID, encodeShare, ShareAssembler, decodeShareFlow, decodeWatchRequest,
   type ShareFlow, type ShareRoute, type ShareType, type ShareWatchRequest
 } from '../core/share-signal.ts';
+import { stereoOpus } from '../core/stereo-opus.ts';
 import { requestId } from '../core/mumpeer-signal.ts';
 import type { RelayLease } from './mumpeer.svelte.ts';
 import type { User } from '../core/client.ts';
@@ -39,9 +40,7 @@ function screenScale(track: MediaStreamTrack): number {
   return limit && height ? Math.max(1, height / limit) : 1;
 }
 
-// Opus is negotiated as mono speech by default; shared sound is stereo and often music
-const stereo = (sdp: string) => sdp.replace(/a=fmtp:(\d+) ([^\r\n]*useinbandfec=1[^\r\n]*)/g,
-  (line, pt, rest) => rest.includes('stereo=1') ? line : `a=fmtp:${pt} ${rest};stereo=1;sprop-stereo=1;maxaveragebitrate=192000`);
+const stereo = (sdp: string) => stereoOpus(sdp, 192_000);
 
 // What a stream shows. Sent along with the announcement, so others see the right icon.
 export type ShareKind = 'screen' | 'camera';

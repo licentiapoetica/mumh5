@@ -1,7 +1,8 @@
 <script lang="ts">
   import Icon from './Icon.svelte';
   import Modal from './Modal.svelte';
-  import { clockTime, type MediaItem, type MediaLibrary } from '../core/media-signal.ts';
+  import { clockTime } from '../core/clock-time.ts';
+  import type { MediaItem, MediaLibrary } from '../core/media-signal.ts';
   import { t } from '../lib/i18n.svelte.ts';
   import { mediaErrorText } from '../lib/media-server.svelte.ts';
   import { session } from '../lib/session.svelte.ts';

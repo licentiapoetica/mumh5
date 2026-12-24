@@ -13,7 +13,8 @@ test('the address of the player', () => {
 test('messages of the player', () => {
   assert.deepEqual(readMessage(JSON.stringify({ event: 'onError', info: 150 })), { error: 150 });
   const m = readMessage(JSON.stringify({ event: 'infoDelivery', info: { playerState: 1, currentTime: 3.5, playbackRate: 1.5, duration: 200, videoData: { video_id: 'x', isLive: false } } }));
-  assert.deepEqual(m, { state: 1, time: 3.5, rate: 1.5, duration: 200, video: 'x', live: false });
+  assert.deepEqual(m, { state: 1, time: 3.5, rate: 1.5, duration: 200, video: 'x', live: false, atLive: undefined });
+  assert.equal(readMessage(JSON.stringify({ event: 'infoDelivery', info: { progressState: { isAtLiveHead: false } } }))?.atLive, false);
   assert.equal(readMessage(JSON.stringify({ event: 'infoDelivery', info: { duration: 0 } }))?.duration, undefined);
   for (const bad of ['', 'x', '{}', 'null', '{"event":"infoDelivery"}', {}, null, '[]']) assert.equal(readMessage(bad), null);
 });
@@ -57,4 +58,14 @@ test('while the clock waits only a far position is a reason to jump, exactly the
   const f = new Follower();
   assert.equal(f.step(100, 3, 0, false), 100);
   assert.equal(f.step(100, 101, 5000, false), null);
+});
+
+test('a player that does not move, as during an ad, is asked less often and caught up with after', () => {
+  const f = new Follower();
+  let target = 30, actual = 0, jumps = 0;
+  for (let ms = 0; ms < 60000; ms += 500, target += 0.5) if (f.step(target, actual, ms) != null) jumps++;
+  assert.ok(jumps >= 5 && jumps <= 10, `${jumps} jumps`);
+  let took = 0;
+  for (let ms = 60000; Math.abs(target - actual) > 0.4 && took < 20; ms += 500, took += 0.5, target += 0.5) { const to = f.step(target, actual, ms); actual = (to ?? actual) + 0.5; }
+  assert.ok(took <= 9, `${took} s`);
 });

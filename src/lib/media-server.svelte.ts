@@ -2,9 +2,10 @@
 // shows their state, asks for changes and, after a click on Listen, receives the sound and the
 // picture. It is never the source. Without such a server nothing of this shows anywhere.
 import {
-  isMediaTicket, mayContact, mediaIdentity, mediaRoutes, MEDIA_API, newNonce, positionAt, readTicket, stereoAnswer,
+  isMediaTicket, mayContact, mediaIdentity, mediaRoutes, MEDIA_API, newNonce, positionAt, readTicket,
   type MediaItem, type MediaLibrary, type MediaSettings, type MediaState
 } from '../core/media-signal.ts';
+import { stereoOpus } from '../core/stereo-opus.ts';
 import { requestId } from '../core/mumpeer-signal.ts';
 import type { RelayTransport } from '../core/transport.ts';
 import { voice } from './audio/voice.svelte.ts';
@@ -459,7 +460,7 @@ export class MediaSession {
     up.catch(() => {});
     pc.ontrack = e => { if (this.pc === pc) this.track(e.track); };
     await pc.setRemoteDescription({ type: 'offer', sdp: offer.sdp });
-    await pc.setLocalDescription({ type: 'answer', sdp: stereoAnswer((await pc.createAnswer()).sdp ?? '') });
+    await pc.setLocalDescription({ type: 'answer', sdp: stereoOpus((await pc.createAnswer()).sdp ?? '', 320_000) });
     await gathered(pc);
     if (!current()) return;
     await this.ask('answer', { id: offer.id, sdp: pc.localDescription?.sdp });
