@@ -39,7 +39,10 @@ function headless(username: string): Promise<MumbleClient> {
 }
 
 function within<T>(p: Promise<T>, label: string, ms = 10000): Promise<T> {
-  return Promise.race([p, new Promise<T>((_, rej) => setTimeout(() => rej(new Error(`Timed out waiting for: ${label}`)), ms))]);
+  // Cleared afterwards: a timer left running keeps the process open once the test is over
+  let timer: ReturnType<typeof setTimeout>;
+  return Promise.race([p, new Promise<T>((_, rej) => { timer = setTimeout(() => rej(new Error(`Timed out waiting for: ${label}`)), ms); })])
+    .finally(() => clearTimeout(timer));
 }
 
 // The gateway, as it would be deployed: one allowed server, serving dist-web
@@ -242,7 +245,7 @@ try {
   const checkNow = async (status: string) => {
     await page.getByTitle('Settings').click();
     await page.getByRole('tab', { name: 'About' }).click();
-    assert.ok(await page.getByLabel('Check for updates').isChecked());
+    assert.ok(await page.getByRole('checkbox', { name: 'Check for updates' }).isChecked());
     await page.getByRole('button', { name: 'Check now' }).click();
     await page.getByRole('status').filter({ hasText: status }).waitFor();
     await page.getByRole('button', { name: 'Done', exact: true }).click();

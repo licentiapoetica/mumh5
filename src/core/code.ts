@@ -100,12 +100,25 @@ export function languageName(id: string): string {
   return LANGUAGES.find(l => l.id === id)?.name ?? id;
 }
 
+// What the code could be, where that is certain: scores alone take SQL for CSS and JSON for Kotlin
+function candidates(code: string): string[] {
+  if (/^\s*[{[]/.test(code)) {
+    try {
+      JSON.parse(code);
+      return ['json'];
+    } catch { /* not JSON */ }
+  }
+  const ids = LANGUAGES.map(l => l.id);
+  // Every CSS declaration has a colon
+  return code.includes(':') ? ids : ids.filter(id => id !== 'css' && id !== 'scss');
+}
+
 // The best guess with its highlighting, or null when nothing fits well enough. ASCII tables and
 // art score as code in some grammars (all those operators), so mostly letters are wanted.
 function guess(code: string): { html: string; lang: string } | null {
   const visible = code.replace(/\s+/g, '').length;
   if (!visible || (code.match(/\p{L}/gu)?.length ?? 0) < visible * 0.3) return null;
-  const r = hljs.highlightAuto(code);
+  const r = hljs.highlightAuto(code, candidates(code));
   return r.language && r.relevance >= MIN_RELEVANCE ? { html: r.value, lang: r.language } : null;
 }
 
