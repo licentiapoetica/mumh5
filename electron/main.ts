@@ -1,4 +1,4 @@
-import { app, BaseWindow, BrowserWindow, WebContentsView, desktopCapturer, dialog, ipcMain, net, screen, shell, session, systemPreferences, type BrowserWindowConstructorOptions, type Rectangle, type WebContents } from 'electron';
+import { app, BaseWindow, BrowserWindow, WebContentsView, desktopCapturer, dialog, ipcMain, net, protocol, screen, shell, session, systemPreferences, type BrowserWindowConstructorOptions, type Rectangle, type WebContents } from 'electron';
 import { promises as fs, readFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -21,7 +21,8 @@ import type { DesktopFrame } from '../src/lib/theme-plugin.ts';
 import type { WindowFrameState } from '../src/lib/native.ts';
 import { watchKWinSnap } from './kwin-snap.ts';
 import { watchX11Snap } from './x11-snap.ts';
-import { PlayerPluginRunner, PlayerPluginStore } from './player-plugins.ts';
+import { AddonStore } from './addons.ts';
+import { ADDON_SCHEME } from '../src/core/addon.ts';
 
 const devUrl = process.env.VITE_DEV_SERVER_URL;
 
@@ -715,14 +716,14 @@ function switchPopups() {
   }
 }
 
-let playerPluginStore: PlayerPluginStore | undefined;
-const playerPlugins = () => (playerPluginStore ??= new PlayerPluginStore(app.getPath('userData')));
-let playerPluginRunner: PlayerPluginRunner | null = null;
+// Player add-ons run under a scheme of their own, which has to be known before the app is ready
+protocol.registerSchemesAsPrivileged([{ scheme: ADDON_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } }]);
+let addonStore: AddonStore | undefined;
+const addons = () => (addonStore ??= new AddonStore(app.getPath('userData')));
 const fromApp = (e: Electron.IpcMainInvokeEvent) => e.sender === mainView?.webContents && e.senderFrame === e.sender.mainFrame;
-ipcMain.handle('player-plugins:use', (e, on: unknown) => (fromApp(e) ? playerPluginRunner?.set(on === true) ?? false : false));
-ipcMain.handle('player-plugins:list', e => (fromApp(e) ? playerPlugins().list() : []));
-ipcMain.handle('player-plugins:add', (e, source: unknown) => (fromApp(e) && typeof source === 'string' ? playerPlugins().add(source) : null));
-ipcMain.handle('player-plugins:remove', (e, id: unknown) => (fromApp(e) && typeof id === 'string' ? playerPlugins().remove(id) : undefined));
+ipcMain.handle('addons:list', e => (fromApp(e) ? addons().list() : []));
+ipcMain.handle('addons:add', (e, source: unknown) => (fromApp(e) && typeof source === 'string' ? addons().add(source) : null));
+ipcMain.handle('addons:remove', (e, id: unknown) => (fromApp(e) && typeof id === 'string' ? addons().remove(id) : undefined));
 
 function createWindow() {
   const view = new WebContentsView({
@@ -740,7 +741,6 @@ function createWindow() {
     }
   });
   const contents = view.webContents;
-  playerPluginRunner = new PlayerPluginRunner(contents, () => playerPlugins().scripts());
   mainView = view;
   requestedFrameMode = savedFrameMode();
   frameMode = requestedFrameMode;
@@ -791,6 +791,8 @@ app.whenReady().then(async () => {
     if (!details.requestHeaders.Referer) details.requestHeaders.Referer = 'https://mumh5.app/';
     cb({ requestHeaders: details.requestHeaders });
   });
+
+  protocol.handle(ADDON_SCHEME, request => addons().serve(request.url));
 
   session.defaultSession.setDisplayMediaRequestHandler((request, callback) => {
     const source = screenSources.find(s => s.id === pickedSource);

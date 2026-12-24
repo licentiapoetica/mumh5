@@ -2,14 +2,12 @@
 // mumble-media-application-gateway, which this script starts from a checkout next to this one.
 //   npm run build && MUMBLE_TEST_HOST=... MUMBLE_SUPERUSER_PASSWORD=... MUMBLE_ICE=... MUMBLE_ICE_SECRET=... \
 //   MEDIA_SERVER_DIR=../mumble-media-application-gateway [MUMPEER_API=... MUMPEER_API_SECRET=...] npm run test:e2e:media
-// E2E_INTERNET=1: also a title from YouTube Music. Its name comes from YouTube, the player is a stand-in below.
-// E2E_INTERNET=youtube: the real player (not behind a VPN). No jump then: YouTube sends a browser that a test
-// driver controls (navigator.webdriver) only the beginning of a title.
+// ADDON=path/to/file.mumh5-addon.js ADDON_LINK=https://...: also a title of a real add-on, which may need the internet.
 // E2E_WEB=1: the second person uses the browser build through the gateway (needs npm run build:web).
 import './english.ts';
 import assert from 'node:assert/strict';
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
-import { createReadStream, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { copyFileSync, createReadStream, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -38,42 +36,6 @@ const tag = Date.now() % 1e6;
 const MEDIA_HOST = process.env.MEDIA_HOST ?? '127.0.0.1';
 const LISTEN = 19470 + Math.floor(Math.random() * 1000);
 const channelName = `Music ${tag}`;
-
-// Answers like YouTube's embedded player, with the time a jump takes there
-const STAND_IN = `<!doctype html><script>
-const id = location.pathname.split('/').pop();
-let at = Number(new URLSearchParams(location.search).get('start')) || 0, since = Date.now(), state = 3, rate = 1, video = id, volume = 1, muted = false, ad = null, nextAd = null, live = null;
-const now = () => state === 1 ? at + (Date.now() - since) / 1000 * rate : at;
-const tell = () => ad ? parent.postMessage(JSON.stringify({ event: 'infoDelivery', info: { playerState: ad.state, currentTime: ad.runs ? (Date.now() - ad.start) / 1000 : 0, duration: ad.length || 15, videoData: { video_id: ad.video || video, isLive: false } } }), '*') : parent.postMessage(JSON.stringify({ event: 'infoDelivery', info: { playerState: state, currentTime: now(), duration: 201.6, playbackRate: rate, videoData: { video_id: video, isLive: !!live }, ...(live && { progressState: { isAtLiveHead: live.head } }) } }), '*');
-const go = (s, to = now()) => { at = to; since = Date.now(); state = s; tell(); };
-let timer; const load = to => { go(3, to); clearTimeout(timer); timer = setTimeout(() => go(1), 400); };
-window.standIn = { get currentTime() { return now(); }, get paused() { return state !== 1; }, get live() { return live; }, get volume() { return volume; }, get muted() { return muted; } };
-onmessage = e => {
-  const { event, func, args = [] } = JSON.parse(e.data);
-  if (event === 'listening') tell();
-  // An ad, taken at its worst: a jump, and playing on from a pause, cut it off; loading the title starts it anew
-  if (ad && func === 'pauseVideo') { ad.before = ad.state; ad.state = 2; return tell(); }
-  if (ad && func === 'playVideo' && ad.before) { ad.state = ad.before; ad.before = 0; return tell(); }
-  if (ad) { if (func === 'loadVideoById') { window.loads = (window.loads || 0) + 1; ad.end += ad.ms; } if (func === 'seekTo' || (func === 'playVideo' && ad.state === 2)) { window.cut = (window.cut || 0) + 1; ad.end = 0; } return; }
-  const show = what => { ad = { ...what, start: Date.now(), end: Date.now() + what.ms }; tell(); const wait = setInterval(() => { if (Date.now() > ad.end) { clearInterval(wait); ad = null; load(now()); } }, 100); };
-  if (func === 'ad') return show(args[0]);
-  if (func === 'nextAd') nextAd = args[0];
-  if (func === 'live') live = args[0];
-  if (live && func === 'seekTo') live.head = args[0] >= 1e9;
-  if (func === 'loadVideoById') { window.loads = (window.loads || 0) + 1; video = args[0].videoId; if (nextAd) { at = args[0].startSeconds; state = 3; show(nextAd); nextAd = null; } else load(args[0].startSeconds); }
-  // What someone does with YouTube's own controls
-  if (func === 'user') { if ('rate' in args[0]) rate = args[0].rate; if (args[0].video) { video = args[0].video; load(0); } if ('to' in args[0]) load(args[0].to); if (args[0].pause) { clearTimeout(timer); go(2); } }
-  if (func === 'refuse') parent.postMessage(JSON.stringify({ event: 'onError', info: 150 }), '*');
-  if (func === 'playVideo' && state !== 1) load(now());
-  if (func === 'pauseVideo') { clearTimeout(timer); go(2); }
-  if (func === 'seekTo') state === 2 ? go(2, args[0]) : load(args[0]);
-  if (func === 'setVolume') volume = args[0] / 100;
-  if (func === 'setPlaybackRate') rate = args[0];
-  if (func === 'mute') muted = true;
-  if (func === 'unMute') muted = false;
-};
-setInterval(tell, 250); load(at);
-</script>`;
 
 async function until<T>(fn: () => T | Promise<T>, what: string, ms = 15000): Promise<NonNullable<T>> {
   for (const end = Date.now() + ms; ;) {
@@ -131,9 +93,13 @@ async function stopService() {
 }
 
 const gatewayPort = 20500 + Math.floor(Math.random() * 1000);
+const offered = path.join(dir, 'offered');
+mkdirSync(offered);
+for (const file of [path.join(root, 'docs/example.mumh5-addon.js'), ...(process.env.ADDON ? [process.env.ADDON] : [])]) copyFileSync(file, path.join(offered, path.basename(file)));
 const gateway: Gateway | null = process.env.E2E_WEB ? await startGateway({
   ...env, MUMH5_PORT: String(gatewayPort), MUMH5_SERVERS: `${MUMBLE_TEST_HOST}=Test Server`, MUMH5_DEFAULT_SERVER: MUMBLE_TEST_HOST, MUMH5_STUN_PORT: String(gatewayPort + 1000),
-  MUMH5_STUN_BIND: '127.0.0.1', MUMH5_TURN_IP: '127.0.0.1', MUMH5_ALLOW_PRIVATE: '1', MUMH5_MUMPEER_PORTS: process.env.MUMPEER_TLS_PORT ?? '7443'
+  MUMH5_STUN_BIND: '127.0.0.1', MUMH5_TURN_IP: '127.0.0.1', MUMH5_ALLOW_PRIVATE: '1', MUMH5_MUMPEER_PORTS: process.env.MUMPEER_TLS_PORT ?? '7443',
+  MUMH5_ADDONS: offered, MUMH5_ADDONS_URL: `http://addons.localhost:${gatewayPort}`
 }) : null;
 
 const apps: Awaited<ReturnType<typeof electron.launch>>[] = [];
@@ -424,192 +390,122 @@ try {
   await flows(bob, 'audio');
   ok('upload, library, playlist, next');
 
-  if (process.env.E2E_INTERNET) {
-    const real = process.env.E2E_INTERNET === 'youtube';
-    if (!real) for (const page of [boss, bob]) await page.context().route('https://www.youtube-nocookie.com/**', r => r.fulfill({ contentType: 'text/html', body: STAND_IN }));
-    const clip = async (page: Page) => {
-      const frame = page.frames().find(f => f.url().startsWith('https://www.youtube-nocookie.com/embed/'));
-      return frame ? frame.evaluate(() => { const v = document.querySelector('video') ?? (window as any).standIn as HTMLVideoElement | undefined; return v && { at: v.currentTime, when: Date.now(), paused: v.paused, volume: v.volume, muted: v.muted }; }).catch(() => null) : null;
-    };
-    const apart = async () => {
-      const [a, b] = await Promise.all([clip(boss), clip(bob)]);
-      return a && b && !a.paused && !b.paused ? Math.abs((a.at - a.when / 1000) - (b.at - b.when / 1000)) : 99;
-    };
-    const together = async (what: string) => {
-      await until(async () => await apart() < 0.5, `the same position after ${what}`, 30000);
-      await delay(1500);
-      console.log(`   ${what}: ${(await apart()).toFixed(2)} s apart`);
-    };
-    // A plugin of our own, or the one in PLAYER_PLUGIN
-    const plugin = process.env.PLAYER_PLUGIN ?? path.join(dir, 'test.mumh5-player.js');
-    if (!process.env.PLAYER_PLUGIN) writeFileSync(plugin, '/* mumh5-player-plugin { "api": 1, "id": "test", "name": "Test plugin", "version": "1.0", "unseen": true } */\nwindow.pluginAt = document.readyState + (document.body ? " late" : "");');
+  // A title that an add-on plays: the media server keeps the time, the add-on in each client plays
+  {
+    const example = path.join(root, 'docs/example.mumh5-addon.js');
+    const frame = (page: Page) => page.frames().find(f => /^(mumh5-addon:|http:\/\/addons\.localhost)/.test(f.url()));
+    // The example shows its time
+    const clip = async (page: Page) => { const text = await frame(page)?.evaluate(() => document.body.innerText).catch(() => null); return text ? Number.parseInt(text) : null; };
+    const position = async (page: Page) => { const [m, sec] = (await player(page).locator('.time span').first().innerText()).split(':').map(Number); return m * 60 + sec; };
+    const together = (what: string) => until(async () => {
+      const [a, b, at] = await Promise.all([clip(boss), clip(bob), position(boss)]);
+      return a != null && b != null && Math.abs(a - b) <= 1 && Math.abs(a - at) <= 1;
+    }, `both to be where the channel is after ${what}`, 20000);
+    const install = (page: Page, file: string) => setting(page, 'Chat and files', async d => {
+      await d.getByLabel('Import add-on file').setInputFiles(file);
+      await d.getByText(/installed\.$/).waitFor();
+    });
     writeFileSync(path.join(dir, 'broken.js'), 'nothing');
     await setting(boss, 'Chat and files', async d => {
-      await d.getByLabel('Import player plugin file').setInputFiles(path.join(dir, 'broken.js'));
-      await d.getByText('not a working player plugin').waitFor();
-      await d.getByLabel('Import player plugin file').setInputFiles(plugin);
-      await d.getByText(/installed\.$/).waitFor();
-      assert.equal(await d.getByLabel('Use player plugins').isChecked(), true);
+      await d.getByLabel('Import add-on file').setInputFiles(path.join(dir, 'broken.js'));
+      await d.getByText('not a working add-on').waitFor();
+      await d.getByLabel('Import add-on file').setInputFiles(example);
+      await d.getByText('Connects to nothing').waitFor();
     });
     await player(boss).getByRole('button', { name: 'Queue', exact: true }).click();
-    await dialog.getByLabel('Address', { exact: true }).fill('https://music.youtube.com/watch?v=J7p4bzqLvCw&si=test');
+    await dialog.getByLabel('Address', { exact: true }).fill('https://tone.example/220?seconds=300&title=Low%20tone');
+    await dialog.getByText('The add-on Test tone looks up this link.').waitFor();
     await dialog.getByRole('button', { name: 'Play now' }).click();
-    await dialog.getByText('Blinding Lights').waitFor();
+    await dialog.getByText('Low tone').waitFor();
     await dialog.getByRole('button', { name: 'Close' }).last().click();
-    // YouTube is asked for nothing before each person agrees
-    for (const page of [boss, bob]) {
-      await page.getByRole('button', { name: 'Play from YouTube' }).waitFor();
-      assert.equal(page.frames().some(f => /youtube/.test(f.url())), false, 'no frame before consent');
+    // Nothing of an add-on runs before the person agrees, and without it only the title shows
+    await boss.getByRole('button', { name: 'Play with the add-on' }).waitFor();
+    assert.equal(frame(boss), undefined, 'no frame before consent');
+    if (!process.env.E2E_WEB) {
+      await player(bob).getByText('You do not have the add-on “Test tone”').waitFor();
+      await player(bob).getByText('Low tone', { exact: true }).waitFor();
+      assert.equal(await bob.locator('.addon').count(), 0);
+      await install(bob, example);
     }
-    await boss.getByRole('button', { name: 'Play from YouTube' }).click();
-    await until(async () => (await clip(boss))?.paused === false, 'the title at boss', 25000);
-    if (!process.env.PLAYER_PLUGIN) {
-      const ran = (page: Page) => page.frames().find(f => f.url().includes('/embed/'))!.evaluate(() => (window as any).pluginAt);
-      assert.equal(await ran(boss), 'loading', 'the plugin ran before the page');
-      assert.equal(await boss.evaluate(() => (window as any).pluginAt), undefined, 'and not in the app');
-      // A YouTube video from the chat is another frame
-      await boss.evaluate(() => { const f = document.createElement('iframe'); f.id = 'chat-video'; f.src = 'https://www.youtube-nocookie.com/embed/chatvideo01'; document.body.append(f); });
-      const chat = await until(() => boss.frames().find(f => f.url().includes('chatvideo01')), 'the video from the chat');
-      if (real) await delay(2000);
-      else await chat.waitForFunction(() => !!(window as any).standIn);
-      assert.equal(await chat.evaluate(() => (window as any).pluginAt), undefined, 'nor in a video from the chat');
-      await boss.evaluate(() => document.getElementById('chat-video')!.remove());
-    }
-    await bob.getByRole('button', { name: 'Play from YouTube' }).click();
+    await boss.getByRole('button', { name: 'Play with the add-on' }).click();
+    await until(async () => (await clip(boss)) != null, 'the title at boss');
+    await bob.getByRole('button', { name: 'Play with the add-on' }).click();
     await together('joining later');
-    await player(bob).getByText(/3:2[12]/).waitFor(); // the length, learned from the players
-    if (!real) {
-    await player(boss).getByLabel('Position').fill('100');
-    await until(async () => ((await clip(bob))?.at ?? 0) >= 99, 'the jump at bob', 20000);
-    await until(async () => ((await clip(bob))?.at ?? 0) > 101 && ((await clip(boss))?.at ?? 0) > 101, 'both to play on after the jump', 25000);
-    await together('a jump');
+    // The add-on is a stranger to the app
+    for (const page of [boss, bob]) {
+      const seen = await frame(page)!.evaluate(async () => ({
+        app: (() => { try { return !!parent.document; } catch { return false; } })(), native: 'mumh5Native' in window,
+        net: await fetch('https://example.com/').then(() => true, () => false)
+      }));
+      assert.deepEqual(seen, { app: false, native: false, net: false });
     }
-    if (process.env.SHOTS_DIR) await boss.screenshot({ path: path.join(process.env.SHOTS_DIR, 'media-youtube.png') });
+    await player(boss).getByLabel('Position').fill('100');
+    await until(async () => ((await clip(bob)) ?? 0) >= 100, 'the jump at bob');
+    await together('a jump');
     await player(boss).getByRole('button', { name: 'Pause', exact: true }).click();
-    await until(async () => (await clip(boss))?.paused && (await clip(bob))?.paused, 'the pause for both');
+    await delay(1500);
+    const stood = [await clip(boss), await clip(bob)];
+    await delay(1500);
+    assert.deepEqual([await clip(boss), await clip(bob)], stood, 'paused for both');
     await player(boss).getByRole('button', { name: 'Play', exact: true }).click();
     await together('a pause');
-    await player(bob).getByLabel('Your volume').fill('0.5');
-    await until(async () => { const c = await clip(bob); return c && !c.muted && Math.abs((await clip(boss))!.volume - c.volume) > 0.01; }, 'a volume of their own');
-    // The sound goes on when something else is shown, in the same frame
-    // Without a plugin YouTube's player stays in sight, here although Bob had hidden the picture before
-    await bob.locator('.youtube:not(.docked)').waitFor();
-    assert.equal(await player(bob).getByRole('button', { name: /^(Hide|Show) the picture$/ }).count(), 0);
+    if (process.env.SHOTS_DIR) await boss.screenshot({ path: path.join(process.env.SHOTS_DIR, 'media-addon.png') });
+    // Out of sight it goes on in the same frame. Bob had hidden the picture before
+    const same = await frame(bob)!.evaluate(() => performance.timeOrigin);
+    await player(bob).getByRole('button', { name: 'Show the picture' }).click();
+    await bob.locator('.addon:not(.docked)').waitFor();
     await player(bob).getByRole('button', { name: /^Hide the media player/ }).click();
     await player(bob).waitFor({ state: 'detached' });
-    await bob.locator('.youtube.docked:not(.unseen)').waitFor();
+    await bob.locator('.addon.unseen').waitFor({ state: 'attached' });
     await together('hiding the player');
     await bob.locator('.sidebar').getByTitle('Show the media player').click();
-    await bob.locator('.youtube:not(.docked)').waitFor();
-    // The boss has one that allows it
-    await player(boss).getByRole('button', { name: 'Hide the picture' }).click();
-    await boss.locator('.youtube.unseen').waitFor({ state: 'attached' });
-    await together('hiding the picture with a plugin');
-    await player(boss).getByRole('button', { name: /^Hide the media player/ }).click();
-    await player(boss).waitFor({ state: 'detached' });
-    await boss.locator('.youtube.unseen').waitFor({ state: 'attached' });
-    await boss.locator('.sidebar').getByTitle('Show the media player').click();
-    await player(boss).getByRole('button', { name: 'Show the picture' }).click();
-    await boss.locator('.youtube:not(.docked)').waitFor();
-    if (real) {
-      // The real player: a click on the picture pauses it, and Bob is brought back
-      for (const page of [boss, bob]) await page.locator('.youtube iframe').hover();
-      await delay(500);
-      if (process.env.SHOTS_DIR) for (const [i, page] of [boss, bob].entries()) await page.screenshot({ path: path.join(process.env.SHOTS_DIR, `media-youtube-${i ? 'bob' : 'boss'}.png`) });
-      await bob.locator('.youtube iframe').click();
-      await until(async () => (await clip(bob))?.paused, 'the pause at Bob', 5000);
-      await until(async () => (await clip(bob))?.paused === false, 'Bob to go on', 8000);
-      await together('a click on the picture');
-      if (process.env.PLAYER_PLUGIN) {
-        await boss.locator('.youtube iframe').click();
-        for (let i = 0; i < 10; i++) { await delay(100); assert.equal((await clip(boss))?.paused, false, 'the plugin keeps clicks away'); }
-      }
+    await bob.locator('.addon:not(.docked)').waitFor();
+    assert.equal(await frame(bob)!.evaluate(() => performance.timeOrigin), same);
+    await player(bob).getByRole('button', { name: 'Hide the picture' }).click();
+    await bob.locator('.addon.unseen').waitFor({ state: 'attached' });
+    // One that has to stay in sight does, also after that
+    if (!process.env.E2E_WEB) {
+      const stays = path.join(dir, 'stays.js');
+      writeFileSync(stays, readFileSync(example, 'utf8').replace('"hosts": []', '"visible": true, "hosts": []').replace('1.0.0', '1.0.1'));
+      await install(bob, stays);
+      await bob.locator('.addon:not(.docked):not(.unseen)').waitFor();
+      assert.equal(await player(bob).getByRole('button', { name: /^(Hide|Show) the picture$/ }).count(), 0);
+      await player(bob).getByRole('button', { name: /^Hide the media player/ }).click();
+      await bob.locator('.addon.docked:not(.unseen)').waitFor();
+      await together('a new version');
+      await bob.locator('.sidebar').getByTitle('Show the media player').click();
     }
-    if (!real) {
-      // YouTube's own controls are only Bob's, and do not take him away from the others for long
-      const user = (what: object) => bob.frames().find(f => f.url().includes('/embed/'))!.evaluate(w => window.postMessage(JSON.stringify({ func: 'user', args: [w] }), '*'), what);
-      const same = async (what: string) => { await delay(600); await together(what); assert.equal((await clip(boss))?.paused, false, 'the others go on'); };
-      await bob.locator('.youtube iframe').click();
-      await user({ pause: true });
-      await same('a pause of his own');
-      await user({ to: 20 });
-      await same('a jump of his own');
-      await user({ rate: 2 });
-      await same('another speed');
-      await bob.locator('.youtube iframe').click();
-      await user({ video: 'somethingelse' });
-      await same('another video');
-      const loads = (page: Page) => page.frames().find(f => f.url().includes('/embed/'))!.evaluate(() => (window as any).loads ?? 0) as Promise<number>;
-      // Ads: what the real player reports then is not known, so it is tried as loading and as another video
-      // that plays, then as a pause and as a time that stands still. No ad is cut off or started anew, the
-      // title is not given up, and both are in step afterwards.
-      const cut = (page: Page) => page.frames().find(f => f.url().includes('/embed/'))!.evaluate(() => (window as any).cut ?? 0) as Promise<number>;
-      const inFrame = (page: Page, func: string, arg: object) => page.frames().find(f => f.url().includes('/embed/'))!.evaluate(m => window.postMessage(m, '*'), JSON.stringify({ func, args: [arg] }));
-      const count = [await loads(boss), await loads(bob)];
-      for (const [a, b] of [[{ state: 3 }, { state: 1, video: 'anadvertise' }], [{ state: 2 }, { state: 1 }]]) {
-        await delay(6000); // nobody was in the frame lately
-        await inFrame(boss, 'ad', { ...a, ms: 9000 });
-        await inFrame(bob, 'ad', { ...b, ms: 9000 });
-        await delay(9500);
-        assert.deepEqual([await cut(boss), await cut(bob)], [0, 0], `no ad is cut off: ${JSON.stringify([a, b])}`);
-      }
-      assert.deepEqual([await loads(boss), await loads(bob)], count, 'no new start during an ad');
-      assert.equal(await player(bob).getByText('YouTube does not play this title for you').count(), 0);
-      assert.ok(await player(bob).getByText(/3:2[12]/).count(), 'the length is not the one of the ad');
-      await until(async () => (await clip(boss))?.paused === false && (await clip(bob))?.paused === false, 'both to go on after the ad');
-      await delay(8000);
-      await together('an ad');
-      // Paused and gone on for everyone while Bob sees an ad
-      await inFrame(bob, 'ad', { state: 1, ms: 9000 });
-      await delay(1500);
-      await player(boss).getByRole('button', { name: 'Pause', exact: true }).click();
-      await delay(3000);
-      await player(boss).getByRole('button', { name: 'Play', exact: true }).click();
-      await delay(5000);
-      assert.equal(await cut(bob), 0, 'a pause for everyone does not cut off an ad');
-      await together('a pause during an ad');
-      // Refused, then the same video queued again: another try
-      const before = await loads(bob);
-      await bob.frames().find(f => f.url().includes('/embed/'))!.evaluate(() => window.postMessage(JSON.stringify({ func: 'refuse' }), '*'));
-      await player(bob).getByText('YouTube does not play this title for you').waitFor();
-      await player(boss).getByRole('button', { name: 'Queue', exact: true }).click();
-      await dialog.getByLabel('Address', { exact: true }).fill('https://www.youtube.com/watch?v=J7p4bzqLvCw');
-      await dialog.getByRole('button', { name: 'Play now' }).click();
-      await dialog.getByRole('button', { name: 'Close' }).last().click();
-      await until(async () => await loads(bob) > before, 'another try with the same video');
-      await together('the same video again');
-      await player(boss).getByRole('button', { name: 'Previous', exact: true }).click();
-      await together('the one before');
-      // An ad before a title of unknown length, which runs and names its own: the title does not end by it
-      for (const page of [boss, bob]) await inFrame(page, 'nextAd', { state: 1, runs: true, length: 7, ms: 8000 });
-      await player(boss).getByRole('button', { name: 'Queue', exact: true }).click();
-      await dialog.getByLabel('Address', { exact: true }).fill('https://www.youtube.com/watch?v=J7p4bzqLvCw');
-      await dialog.getByRole('button', { name: 'Play now' }).click();
-      await dialog.getByRole('button', { name: 'Close' }).last().click();
-      await delay(3500);
-      assert.equal(await player(bob).getByText(/^0:07$/).count(), 0, 'the length of the ad is not shown as the one of the title');
-      await delay(8000);
-      await player(bob).getByText(/3:2[12]/).waitFor();
-      await together('an ad before a title');
-      await player(boss).getByRole('button', { name: 'Previous', exact: true }).click();
-      await together('the one before that');
-      await player(boss).getByRole('button', { name: 'Previous', exact: true }).click();
-      await together('the first one');
-      // A live stream: back to its live position after a jump of his own and after a pause
-      const head = () => bob.frames().find(f => f.url().includes('/embed/'))!.evaluate(() => (window as any).standIn.live?.head as boolean | undefined);
-      await inFrame(bob, 'live', { head: false });
-      await until(head, 'the live position after a jump', 8000);
-      await inFrame(bob, 'live', { head: false });
-      await bob.locator('.youtube iframe').click();
-      await user({ pause: true });
-      await until(async () => await head() && (await clip(bob))?.paused === false, 'the live position after a pause', 8000);
-    }
-    // Mixed queue: back to a file from the media server
     await player(boss).getByRole('button', { name: 'Previous', exact: true }).click();
     await player(bob).getByText('Short song').waitFor();
-    await until(async () => !(await clip(bob)), 'the frame to go');
+    await until(() => !frame(bob), 'the frame to go');
     await flows(bob, 'audio');
-    ok('a title from YouTube Music, in step, between files');
+    ok('a title for an add-on, in step, between files');
+
+    // One from outside, for as long as it takes to see that it plays in step
+    if (process.env.ADDON && process.env.ADDON_LINK) {
+      await install(boss, process.env.ADDON);
+      if (!process.env.E2E_WEB) await install(bob, process.env.ADDON);
+      await player(boss).getByRole('button', { name: 'Queue', exact: true }).click();
+      await dialog.getByLabel('Address', { exact: true }).fill(process.env.ADDON_LINK);
+      await dialog.getByRole('button', { name: 'Play now' }).click();
+      await dialog.getByLabel('Address', { exact: true }).and(boss.locator(':placeholder-shown')).waitFor({ timeout: 60000 });
+      await dialog.getByRole('button', { name: 'Close' }).last().click();
+      for (const page of [boss, bob]) await page.getByRole('button', { name: 'Play with the add-on' }).click();
+      const video = async (page: Page) => {
+        for (const f of page.frames()) if (f.parentFrame() === frame(page)) return f.evaluate(() => { const v = document.querySelector('video'); return v && !v.paused ? v.currentTime - Date.now() / 1000 : null; }).catch(() => null);
+        return null;
+      };
+      const apart = async () => { const [a, b] = await Promise.all([video(boss), video(bob)]); return a != null && b != null ? Math.abs(a - b) : 99; };
+      await until(async () => await apart() < 0.5, 'the real add-on to be in step', 60000);
+      await delay(5000);
+      console.log(`   ${(await apart()).toFixed(2)} s apart`);
+      if (process.env.SHOTS_DIR) for (const [i, page] of [boss, bob].entries()) await page.screenshot({ path: path.join(process.env.SHOTS_DIR, `media-real-${i}.png`) });
+      await player(boss).getByRole('button', { name: 'Previous', exact: true }).click();
+      await player(bob).getByText('Low tone', { exact: true }).waitFor();
+      await player(boss).getByRole('button', { name: 'Previous', exact: true }).click();
+      await player(bob).getByText('Short song').waitFor();
+      ok('a title of a real add-on, in step');
+    }
   }
 
   // Switched off and reset: both apply at once

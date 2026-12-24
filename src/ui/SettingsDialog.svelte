@@ -4,7 +4,7 @@
   import { historyHours } from '../core/chat-retention.ts';
   import Icon from './Icon.svelte';
   import Modal from './Modal.svelte';
-  import PlayerPluginSettings from './PlayerPluginSettings.svelte';
+  import AddonSettings from './AddonSettings.svelte';
   import ShortcutSettings from './ShortcutSettings.svelte';
   import VoiceSettings from './VoiceSettings.svelte';
   import VideoSettings from './VideoSettings.svelte';
@@ -291,12 +291,7 @@
     <h3>{t('cm.title')}</h3>
     <label class="check"><input type="checkbox" bind:checked={s.mediaServer} onchange={() => { store.saveSettings(); for (const one of sessions.list) one.media.settingChanged(); }} /> {t('cm.use')}</label>
     <p class="help">{t('cm.useHelp')}</p>
-    <label for="s-cm-yt">{t('cm.youtubeSetting')}</label>
-    <select id="s-cm-yt" bind:value={s.channelYoutube} onchange={() => store.saveSettings()}>
-      <option value="ask">{t('cm.youtubeSettingAsk')}</option>
-      <option value="always">{t('cm.youtubeSettingAlways')}</option>
-    </select>
-    {#if desktop}<PlayerPluginSettings />{/if}
+    <AddonSettings />
     <h3>{t('settings.embeds')}</h3>
     <label for="s-media">{t('settings.mediaLinks')}</label>
     <select id="s-media" bind:value={s.mediaLinks} onchange={saveFiles}>

@@ -3,6 +3,7 @@
   import Modal from './Modal.svelte';
   import { clockTime } from '../core/clock-time.ts';
   import type { MediaItem, MediaLibrary } from '../core/media-signal.ts';
+  import { addons } from '../lib/addons.svelte.ts';
   import { t } from '../lib/i18n.svelte.ts';
   import { mediaErrorText } from '../lib/media-server.svelte.ts';
   import { session } from '../lib/session.svelte.ts';
@@ -19,7 +20,6 @@
   let queue = $state<{ rev: number; items: MediaItem[] }>({ rev: -1, items: [] });
   let library = $state<MediaLibrary>({ rev: -1, items: [], playlists: [] });
   let error = $state('');
-  let note = $state('');
   let busy = $state(false);
   let url = $state('');
   let find = $state('');
@@ -34,11 +34,9 @@
 
   async function run(type: string, fields: object = {}): Promise<boolean> {
     error = '';
-    note = '';
     busy = true;
     try {
-      const answer = await media.request<{ added?: number; partial?: boolean } | null>(id, type, fields);
-      if (answer?.partial) note = t('cm.partial', { n: answer.added ?? 0 });
+      await media.request(id, type, fields);
       return true;
     }
     catch (e) { error = mediaErrorText(e); return false; }
@@ -46,10 +44,22 @@
   }
   const control = (type: string, fields: object = {}) => run(type, { rev: player?.playRev, ...fields });
 
+  // A link that one of our add-ons takes: it says which titles are behind it, the media server cannot
+  const addon = $derived(player?.allow.addons ? addons.forLink(url) : undefined);
+
   async function addUrl(where: 'play' | 'queue' | 'library') {
     const address = url.trim();
     if (!address) return;
-    const ok = where === 'library' ? await run('library.add', { url: address }) : await run('queue.add', { url: address, play: where === 'play' });
+    let what: object = { url: address };
+    if (addon) {
+      const { id: addonId, name } = addon;
+      error = '';
+      busy = true;
+      try { what = { addon: { id: addonId, name }, titles: await addons.find(addon, address) }; }
+      catch (e) { error = mediaErrorText(e); return; }
+      finally { busy = false; }
+    }
+    const ok = where === 'library' ? await run('library.add', what) : await run('queue.add', { ...what, play: where === 'play' });
     if (ok) url = '';
   }
 
@@ -103,7 +113,7 @@
   {#if may?.source && tab !== 'playlists'}
     {#if player?.allow.external}
       <form class="add" onsubmit={e => { e.preventDefault(); void addUrl(tab === 'library' ? 'library' : 'queue'); }}>
-        <input bind:value={url} placeholder={player.allow.youtube ? t('cm.addressHintYoutube') : t('cm.addressHint')} aria-label={t('cm.address')} autocomplete="off" inputmode="url" />
+        <input bind:value={url} placeholder={t('cm.addressHint')} aria-label={t('cm.address')} autocomplete="off" inputmode="url" />
         {#if tab === 'library'}
           <button class="btn primary" disabled={busy || !url.trim()}>{t('common.add')}</button>
         {:else}
@@ -111,6 +121,7 @@
           {#if may.control}<button class="btn primary" type="button" disabled={busy || !url.trim()} onclick={() => addUrl('play')}>{t('cm.playNow')}</button>{/if}
         {/if}
       </form>
+      {#if addon}<p class="dim">{addon.hosts.length ? t('cm.addonFind', { name: addon.name, hosts: addon.hosts.join(', ') }) : t('cm.addonFindLocal', { name: addon.name })}</p>{/if}
     {/if}
     {#if tab === 'library'}
       <div class="add">
@@ -124,7 +135,6 @@
     {/if}
   {/if}
   {#if error}<p class="error" role="alert">{error}</p>{/if}
-  {#if note}<p class="dim" role="status">{note}</p>{/if}
   {#if busy}<p class="dim" role="status">{t('cm.working')}</p>{/if}
 
   {#if tab === 'queue'}

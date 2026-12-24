@@ -40,12 +40,10 @@ contextBridge.exposeInMainWorld('mumh5Native', {
   updateTray: (state: unknown) => ipcRenderer.send('tray:update', state),
   attention: () => ipcRenderer.send('window:attention'),
   showWindow: () => ipcRenderer.send('window:show'),
-  playerPlugins: {
-    // Resolves once they are (or are not) in place for the next frame
-    use: (on: boolean): Promise<boolean> => ipcRenderer.invoke('player-plugins:use', on),
-    list: () => ipcRenderer.invoke('player-plugins:list'),
-    add: (source: string) => ipcRenderer.invoke('player-plugins:add', source),
-    remove: (id: string): Promise<void> => ipcRenderer.invoke('player-plugins:remove', id)
+  addons: {
+    list: () => ipcRenderer.invoke('addons:list'),
+    add: (source: string) => ipcRenderer.invoke('addons:add', source),
+    remove: (id: string): Promise<void> => ipcRenderer.invoke('addons:remove', id)
   },
   raiseWindow: (name: string) => ipcRenderer.send('window:raise', name),
   windowFrame: {

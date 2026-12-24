@@ -21,6 +21,9 @@ services:
       MUMH5_PORT: ${MUMH5_PORT:-8080}
       MUMH5_BIND: ${MUMH5_BIND:-127.0.0.1}
       MUMH5_ORIGINS: ${MUMH5_ORIGINS:-}
+      # A path inside the container: mount the folder too
+      MUMH5_ADDONS: ${MUMH5_ADDONS:-}
+      MUMH5_ADDONS_URL: ${MUMH5_ADDONS_URL:-}
       MUMH5_TRUST_PROXY: ${MUMH5_TRUST_PROXY:-}
       MUMH5_SEND_PROXY: ${MUMH5_SEND_PROXY:-}
       MUMH5_STUN_PORT: ${MUMH5_STUN_PORT:-3478}

@@ -1,4 +1,4 @@
-import type { PlayerPlugin } from '../core/player-plugin.ts';
+import type { Addon } from '../core/addon.ts';
 import type { LocalTurn, RelayEndpoint } from '../core/mumpeer-signal.ts';
 import { HeldData, type Transport, type ServerCertInfo, type CertDetails, type UdpChannel, type RelayTransport } from '../core/transport.ts';
 import type { LoadedSoundSettings, SoundSettings } from '../core/sound-events.ts';
@@ -73,11 +73,10 @@ interface NativeApi extends PlatformApi {
   showWindow(): void;
   // Bring one of the app's pop-up windows forward, by its frame name
   raiseWindow(name: string): void;
-  // The user's scripts for the YouTube player of a channel (electron/player-plugins.ts)
-  playerPlugins: {
-    use(on: boolean): Promise<boolean>;
-    list(): Promise<PlayerPlugin[]>;
-    add(source: string): Promise<PlayerPlugin | null>;
+  // The player add-ons imported on this device (electron/addons.ts)
+  addons: {
+    list(): Promise<Addon[]>;
+    add(source: string): Promise<Addon | null>;
     remove(id: string): Promise<void>;
   };
   windowFrame: {

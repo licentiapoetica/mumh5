@@ -51,9 +51,9 @@
   // Not while the picture is in a window of its own: then only a bar is left above the chat
   const streamAbove = $derived(videoOnly && session.status === 'connected' && !share.poppedOut && ((!!share.stream && here(share.host)) || share.watches.some(w => here(w.host))));
   let logHeight = $state(Number((() => { try { return localStorage.getItem('mumh5.stackedChatHeight'); } catch { return null; } })()) || 0);
-  // The media player of the channel you are in. A question about YouTube brings it back: it waits for you
+  // The media player of the channel you are in. A question about an add-on brings it back: it waits for you
   const mediaPlayer = $derived(session.status === 'connected' && session.self ? session.media.channels[session.self.channelId] : undefined);
-  const playerShown = $derived(!store.settings.mediaPlayerHidden || (!!session.media.youtube && !session.media.youtubeAllowed));
+  const playerShown = $derived(!store.settings.mediaPlayerHidden || (!!session.media.addon && !session.media.addonAllowed));
   let playerMin = $state(0);
   const logFixed = $derived(streamAbove && logHeight >= LOG_MIN);
 

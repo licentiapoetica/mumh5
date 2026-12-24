@@ -9,6 +9,7 @@ import { stereoOpus } from '../core/stereo-opus.ts';
 import { requestId } from '../core/mumpeer-signal.ts';
 import type { RelayTransport } from '../core/transport.ts';
 import { voice } from './audio/voice.svelte.ts';
+import { AddonError, addons } from './addons.svelte.ts';
 import { gathered, iceServers } from './ice.ts';
 import { t } from './i18n.svelte.ts';
 import type { Session } from './session.svelte.ts';
@@ -33,7 +34,7 @@ export class MediaError extends Error {
 
 /** The reasons the media server gives, in the user's language. */
 export function mediaErrorText(e: unknown): string {
-  const code = e instanceof MediaError ? e.code : typeof e === 'string' ? e : '';
+  const code = e instanceof MediaError || e instanceof AddonError ? e.code : typeof e === 'string' ? e : '';
   switch (code) {
     case 'denied': return t('cm.error.denied');
     case 'stale': return t('cm.error.stale');
@@ -44,8 +45,8 @@ export function mediaErrorText(e: unknown): string {
     case 'unsupported': return t('cm.error.unsupported');
     case 'external-off': return t('cm.error.externalOff');
     case 'audio-off': return t('cm.error.audioOff');
-    case 'youtube-off': return t('cm.error.youtubeOff');
-    case 'not-embeddable': return t('cm.error.notEmbeddable');
+    case 'addons-off': return t('cm.error.addonsOff');
+    case 'not-playable': return t('cm.error.notPlayable');
     case 'video-off': return t('cm.error.videoOff');
     case 'not-allowed': return t('cm.error.notAllowed');
     case 'server-busy': case 'channel-full': return t('cm.error.busy');
@@ -73,10 +74,10 @@ export class MediaSession {
   skipped = $state('');
   uploadMb = $state(0);
   features = $state<string[]>([]);
-  /** Agreed to YouTube since the last click on Listen */
-  youtubeAgreed = $state(false);
-  /** Our own YouTube player cannot play the current title */
-  youtubeError = $state(false);
+  /** The add-ons agreed to since the last click on Listen */
+  private agreed = $state.raw<readonly string[]>([]);
+  /** The add-on cannot play the current title here */
+  addonFailed = $state(false);
   listening = $state<Listening | null>(null);
   /** The picture, while there is one to show */
   picture = $state.raw<MediaStream | null>(null);
@@ -145,7 +146,7 @@ export class MediaSession {
   policyChanged(): void {
     const setting = store.settings.screenShareRoute, host = this.session.server?.host;
     // Agreed to under another setting; "Mumpeer only" asks again
-    if (setting === 'relay-only') this.youtubeAgreed = false;
+    if (setting === 'relay-only') this.agreed = [];
     if (this.skipped && setting !== 'relay-only') { this.skipped = ''; this.start(); return; }
     if (this.ws && host && !mayContact(setting, host, this.url)) {
       this.disconnect();
@@ -292,7 +293,7 @@ export class MediaSession {
 
   /** Left the Mumble server. */
   close(): void {
-    this.youtubeAgreed = false;
+    this.agreed = [];
     this.nonce = '';
     this.delay = RETRY_MIN;
     this.disconnect();
@@ -357,18 +358,21 @@ export class MediaSession {
     return { done, cancel: () => xhr.abort() };
   }
 
-  // Titles from YouTube: the media server keeps the time, YouTube's player here plays them
+  // Titles for a player add-on: the media server keeps the time, the add-on here plays them
 
-  /** The title to play here now, while we listen. */
-  get youtube(): { channel: number; item: MediaItem; status: MediaState['status'] } | null {
+  /** The title to play here now, while we listen, when we have the add-on for it. */
+  get addon(): { channel: number; item: MediaItem; status: MediaState['status'] } | null {
     const l = this.listening;
     const state = l?.state === 'live' ? this.channels[l.channel] : undefined;
-    return state?.item?.youtube && state.status !== 'stopped' ? { channel: state.id, item: state.item, status: state.status } : null;
+    return state?.item?.addon && addons.get(state.item.addon.id) && state.status !== 'stopped' ? { channel: state.id, item: state.item, status: state.status } : null;
   }
-  /** "Mumpeer only" promises no unnoticed direct connection, so there "always" does not count. */
-  get youtubeAllowed(): boolean {
-    return this.youtubeAgreed || (store.settings.channelYoutube === 'always' && store.settings.screenShareRoute !== 'relay-only');
+  /** An add-on connects to others than the media server. "Mumpeer only" promises that this does not
+   *  happen unnoticed, so there "always" does not count. */
+  get addonAllowed(): boolean {
+    const id = this.addon?.item.addon?.id;
+    return !!id && (this.agreed.includes(id) || (store.settings.channelAddons === 'always' && store.settings.screenShareRoute !== 'relay-only'));
   }
+  agree(id: string): void { this.agreed = [...this.agreed, id]; }
   report(item: string, fields: object): void { this.ask('report', { ...fields, item }).catch(() => {}); }
   /** Own and shared volume together, 0 to 1. */
   loudness(channel: number): number {
@@ -378,9 +382,9 @@ export class MediaSession {
 
   // Listening: only after a click, and only in our own channel
 
-  /** After a click, which also means YouTube asks again. */
+  /** After a click, which also means that add-ons ask again. */
   listen(channel: number): Promise<void> {
-    this.youtubeAgreed = false;
+    this.agreed = [];
     return this.begin(channel);
   }
 
@@ -556,7 +560,7 @@ export class MediaSession {
 
   leave(): void {
     if (!this.listening) return;
-    this.youtubeAgreed = false;
+    this.agreed = [];
     this.end();
     this.ask('leave').catch(() => {});
   }

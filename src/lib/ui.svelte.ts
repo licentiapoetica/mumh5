@@ -66,9 +66,9 @@ class Ui {
   channelDialog = $state<{ mode: 'create'; parent: number } | { mode: 'edit'; id: number; tab?: 'general' | 'permissions' | 'groups' | 'media' } | null>(null);
   // Queue, library and playlists of a channel's media player
   mediaDialog = $state<number | null>(null);
-  // The place the media player keeps free for YouTube's player, and that player itself
-  youtubeSlot = $state.raw<HTMLElement | null>(null);
-  youtubeBox = $state.raw<HTMLElement | null>(null);
+  // The place the media player keeps free for an add-on's player, and that player itself
+  addonSlot = $state.raw<HTMLElement | null>(null);
+  addonBox = $state.raw<HTMLElement | null>(null);
   // Roles, members and access keys of the current server; userId: the person to open on
   rolesDialog = $state<{ tab?: 'roles' | 'members' | 'keys'; userId?: number | null } | null>(null);
   // Session whose connection information is shown

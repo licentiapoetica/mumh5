@@ -5,7 +5,7 @@
   import { clockTime } from '../core/clock-time.ts';
   import { t, tn } from '../lib/i18n.svelte.ts';
   import { mediaErrorText } from '../lib/media-server.svelte.ts';
-  import { playerPlugins } from '../lib/player-plugins.svelte.ts';
+  import { addons } from '../lib/addons.svelte.ts';
   import { PictureWindow } from '../lib/picture-window.svelte.ts';
   import { session } from '../lib/session.svelte.ts';
   import { store } from '../lib/settings.svelte.ts';
@@ -36,7 +36,8 @@
     if (player.error && !active) return mediaErrorText(player.error);
     if (listening && listening.state !== 'live') return t('cm.connecting');
     if (player.status === 'buffering') return t('cm.buffering');
-    if (listening && item?.youtube) return media.youtubeError ? t('cm.youtubeFailed') : 'YouTube';
+    if (missing) return '';
+    if (listening && item?.addon) return media.addonFailed ? t('cm.addonFailed', { name: item.addon.name }) : item.addon.name;
     if (listening) return listening.route === 'relay' ? t('cm.viaRelay') : t('cm.connected');
     return '';
   });
@@ -54,7 +55,7 @@
 
   function fullscreen() {
     if (document.fullscreenElement) void document.exitFullscreen();
-    else (youtube ? ui.youtubeBox : frame)?.requestFullscreen().catch(() => {});
+    else (addon ? ui.addonBox : frame)?.requestFullscreen().catch(() => {});
   }
   const pip = () => { video?.requestPictureInPicture().catch(() => {}); };
 
@@ -63,16 +64,17 @@
   const popped = $derived(popup.open);
   $effect(() => () => popup.close());
 
-  // The picture: YouTube's own player lies over the place kept free for it, everything else is a stream
-  const youtube = $derived(media.youtube?.channel === id ? media.youtube : null);
-  const ask = $derived(!!youtube && !media.youtubeAllowed);
-  const visible = $derived(!youtube && !!listening && !!media.picture && !media.hidden && item?.kind === 'video' && player?.status !== 'stopped');
-  const hasPicture = $derived(!!listening && item?.kind === 'video' && !ask);
-  // YouTube's player stays in sight unless a plugin takes that over
-  const mayHide = $derived(!youtube || playerPlugins.unseen);
-  const showsPicture = $derived((!!youtube && !ask && !(media.hidden && mayHide)) || (visible && !popped));
-  // YouTube's player needs 200; other pictures leave more of a short window to the channel list
-  const pictureMin = $derived(youtube ? 200 : 120);
+  // The picture: an add-on's player lies over the place kept free for it, everything else is a stream
+  const addon = $derived(media.addon?.channel === id ? addons.get(media.addon.item.addon!.id) : undefined);
+  const missing = $derived(!!item?.addon && !addons.get(item.addon.id));
+  const ask = $derived(!!addon && !media.addonAllowed);
+  const visible = $derived(!item?.addon && !!listening && !!media.picture && !media.hidden && item?.kind === 'video' && player?.status !== 'stopped');
+  const hasPicture = $derived(!!listening && item?.kind === 'video' && !ask && !missing);
+  // An add-on can ask to stay in sight
+  const mayHide = $derived(!addon?.visible);
+  const showsPicture = $derived((!!addon && !ask && !(media.hidden && mayHide)) || (visible && !popped));
+  // Players of add-ons get 200; other pictures leave more of a short window to the channel list
+  const pictureMin = $derived(addon ? 200 : 120);
   let barHeight = $state(0);
   $effect(() => { minHeight = barHeight + (showsPicture ? pictureMin : 0); });
   $effect(() => () => { minHeight = 0; });
@@ -86,12 +88,12 @@
   });
 
   function slot(node: HTMLElement) {
-    ui.youtubeSlot = node;
-    return { destroy: () => { if (ui.youtubeSlot === node) ui.youtubeSlot = null; } };
+    ui.addonSlot = node;
+    return { destroy: () => { if (ui.addonSlot === node) ui.addonSlot = null; } };
   }
   function agree(always: boolean) {
-    media.youtubeAgreed = true;
-    if (always) { store.settings.channelYoutube = 'always'; store.saveSettings(); }
+    if (addon) media.agree(addon.id);
+    if (always) { store.settings.channelAddons = 'always'; store.saveSettings(); }
   }
 </script>
 
@@ -99,17 +101,22 @@
   <section class="channel-player" aria-label={t('cm.title')} data-media-status={player.status} style:min-height="{minHeight}px">
     {#if showsPicture}
       <div class="media-stage" role="group" aria-label={t('cm.picture')} bind:this={frame} style:height="{Math.max(height, pictureMin)}px" style:min-height="{pictureMin}px">
-        {#if youtube}<div class="pic" use:slot></div>
+        {#if addon}<div class="pic" use:slot></div>
         {:else}<div class="pic"><ZoomView stream={media.picture} bind:video ondblclick={fullscreen} /></div>{/if}
         <ResizeHandle bind:width={height} edge="bottom" min={pictureMin} max={maxHeight} initial={300} storageKey="mumh5.mediaHeight" label={t('cm.resize')} />
       </div>
     {/if}
     <div class="bar" bind:offsetHeight={barHeight}>
-      {#if ask}
+      {#if missing}
+        <div class="ask"><p>{t('cm.addonMissing', { name: item!.addon!.name })}</p></div>
+      {:else if ask && addon}
         <div class="ask">
-          <p>{t('cm.youtubeAsk')}</p>
-          <button class="btn small primary" onclick={() => agree(false)}>{t('cm.youtubePlay')}</button>
-          {#if store.settings.screenShareRoute !== 'relay-only'}<button class="btn small" onclick={() => agree(true)}>{t('cm.youtubeAlways')}</button>{/if}
+          <p>
+            {addon.hosts.length ? t('cm.addonAsk', { name: addon.name, hosts: addon.hosts.join(', ') }) : t('cm.addonAskLocal', { name: addon.name })}
+            {#each addon.links as link (link.url)}<a href={link.url} target="_blank" rel="noopener noreferrer">{link.text}</a>{' '}{/each}
+          </p>
+          <button class="btn small primary" onclick={() => agree(false)}>{t('cm.addonPlay')}</button>
+          {#if store.settings.screenShareRoute !== 'relay-only'}<button class="btn small" onclick={() => agree(true)}>{t('cm.addonAlways')}</button>{/if}
         </div>
       {/if}
       <div class="top">
@@ -121,7 +128,7 @@
             {#if item?.live}<span class="live">{t('cm.live')}</span>{/if}
             <span class="people" title={tn('cm.listeners', player.listeners)}><Icon name="headphones" size={12} />{player.listeners}</span>
             {#if item?.kind === 'video'}<span class="people" title={tn('cm.viewers', player.viewers)}><Icon name="eye" size={12} />{player.viewers}</span>{/if}
-            {#if status}<span class="status" role="status" class:bad={(!!player.error && !active) || (!!youtube && media.youtubeError)}>{status}</span>{/if}
+            {#if status}<span class="status" role="status" class:bad={(!!player.error && !active) || (!!addon && media.addonFailed)}>{status}</span>{/if}
           </span>
         </div>
         <div class="view">
@@ -202,6 +209,7 @@
   .bar { flex: none; padding: 8px 12px; }
   .ask { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; color: var(--text-dim); }
   .ask p { flex: 1 1 260px; margin: 0; }
+  .ask a { margin-right: 8px; color: var(--link); }
   .view { flex: none; display: flex; align-items: center; gap: 2px; }
   .row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; margin-top: 4px; }
   .top { display: flex; gap: 8px; }
