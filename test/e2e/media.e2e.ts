@@ -42,9 +42,9 @@ const channelName = `Music ${tag}`;
 // Answers like YouTube's embedded player, with the time a jump takes there
 const STAND_IN = `<!doctype html><script>
 const id = location.pathname.split('/').pop();
-let at = Number(new URLSearchParams(location.search).get('start')) || 0, since = Date.now(), state = 3, rate = 1, video = id, volume = 1, muted = false, ad = null, live = null;
+let at = Number(new URLSearchParams(location.search).get('start')) || 0, since = Date.now(), state = 3, rate = 1, video = id, volume = 1, muted = false, ad = null, nextAd = null, live = null;
 const now = () => state === 1 ? at + (Date.now() - since) / 1000 * rate : at;
-const tell = () => ad ? parent.postMessage(JSON.stringify({ event: 'infoDelivery', info: { playerState: ad.state, currentTime: 0, duration: 15, videoData: { video_id: ad.video || video, isLive: false } } }), '*') : parent.postMessage(JSON.stringify({ event: 'infoDelivery', info: { playerState: state, currentTime: now(), duration: 201.6, playbackRate: rate, videoData: { video_id: video, isLive: !!live }, ...(live && { progressState: { isAtLiveHead: live.head } }) } }), '*');
+const tell = () => ad ? parent.postMessage(JSON.stringify({ event: 'infoDelivery', info: { playerState: ad.state, currentTime: ad.runs ? (Date.now() - ad.start) / 1000 : 0, duration: ad.length || 15, videoData: { video_id: ad.video || video, isLive: false } } }), '*') : parent.postMessage(JSON.stringify({ event: 'infoDelivery', info: { playerState: state, currentTime: now(), duration: 201.6, playbackRate: rate, videoData: { video_id: video, isLive: !!live }, ...(live && { progressState: { isAtLiveHead: live.head } }) } }), '*');
 const go = (s, to = now()) => { at = to; since = Date.now(); state = s; tell(); };
 let timer; const load = to => { go(3, to); clearTimeout(timer); timer = setTimeout(() => go(1), 400); };
 window.standIn = { get currentTime() { return now(); }, get paused() { return state !== 1; }, get live() { return live; }, get volume() { return volume; }, get muted() { return muted; } };
@@ -52,11 +52,15 @@ onmessage = e => {
   const { event, func, args = [] } = JSON.parse(e.data);
   if (event === 'listening') tell();
   // An ad, taken at its worst: a jump, and playing on from a pause, cut it off; loading the title starts it anew
+  if (ad && func === 'pauseVideo') { ad.before = ad.state; ad.state = 2; return tell(); }
+  if (ad && func === 'playVideo' && ad.before) { ad.state = ad.before; ad.before = 0; return tell(); }
   if (ad) { if (func === 'loadVideoById') { window.loads = (window.loads || 0) + 1; ad.end += ad.ms; } if (func === 'seekTo' || (func === 'playVideo' && ad.state === 2)) { window.cut = (window.cut || 0) + 1; ad.end = 0; } return; }
-  if (func === 'ad') { ad = { ...args[0], end: Date.now() + args[0].ms }; tell(); const wait = setInterval(() => { if (Date.now() > ad.end) { clearInterval(wait); ad = null; load(now()); } }, 100); return; }
+  const show = what => { ad = { ...what, start: Date.now(), end: Date.now() + what.ms }; tell(); const wait = setInterval(() => { if (Date.now() > ad.end) { clearInterval(wait); ad = null; load(now()); } }, 100); };
+  if (func === 'ad') return show(args[0]);
+  if (func === 'nextAd') nextAd = args[0];
   if (func === 'live') live = args[0];
   if (live && func === 'seekTo') live.head = args[0] >= 1e9;
-  if (func === 'loadVideoById') { window.loads = (window.loads || 0) + 1; video = args[0].videoId; load(args[0].startSeconds); }
+  if (func === 'loadVideoById') { window.loads = (window.loads || 0) + 1; video = args[0].videoId; if (nextAd) { at = args[0].startSeconds; state = 3; show(nextAd); nextAd = null; } else load(args[0].startSeconds); }
   // What someone does with YouTube's own controls
   if (func === 'user') { if ('rate' in args[0]) rate = args[0].rate; if (args[0].video) { video = args[0].video; load(0); } if ('to' in args[0]) load(args[0].to); if (args[0].pause) { clearTimeout(timer); go(2); } }
   if (func === 'refuse') parent.postMessage(JSON.stringify({ event: 'onError', info: 150 }), '*');
@@ -555,6 +559,15 @@ try {
       await until(async () => (await clip(boss))?.paused === false && (await clip(bob))?.paused === false, 'both to go on after the ad');
       await delay(8000);
       await together('an ad');
+      // Paused and gone on for everyone while Bob sees an ad
+      await inFrame(bob, 'ad', { state: 1, ms: 9000 });
+      await delay(1500);
+      await player(boss).getByRole('button', { name: 'Pause', exact: true }).click();
+      await delay(3000);
+      await player(boss).getByRole('button', { name: 'Play', exact: true }).click();
+      await delay(5000);
+      assert.equal(await cut(bob), 0, 'a pause for everyone does not cut off an ad');
+      await together('a pause during an ad');
       // Refused, then the same video queued again: another try
       const before = await loads(bob);
       await bob.frames().find(f => f.url().includes('/embed/'))!.evaluate(() => window.postMessage(JSON.stringify({ func: 'refuse' }), '*'));
@@ -567,6 +580,21 @@ try {
       await together('the same video again');
       await player(boss).getByRole('button', { name: 'Previous', exact: true }).click();
       await together('the one before');
+      // An ad before a title of unknown length, which runs and names its own: the title does not end by it
+      for (const page of [boss, bob]) await inFrame(page, 'nextAd', { state: 1, runs: true, length: 7, ms: 8000 });
+      await player(boss).getByRole('button', { name: 'Queue', exact: true }).click();
+      await dialog.getByLabel('Address', { exact: true }).fill('https://www.youtube.com/watch?v=J7p4bzqLvCw');
+      await dialog.getByRole('button', { name: 'Play now' }).click();
+      await dialog.getByRole('button', { name: 'Close' }).last().click();
+      await delay(3500);
+      assert.equal(await player(bob).getByText(/^0:07$/).count(), 0, 'the length of the ad is not shown as the one of the title');
+      await delay(8000);
+      await player(bob).getByText(/3:2[12]/).waitFor();
+      await together('an ad before a title');
+      await player(boss).getByRole('button', { name: 'Previous', exact: true }).click();
+      await together('the one before that');
+      await player(boss).getByRole('button', { name: 'Previous', exact: true }).click();
+      await together('the first one');
       // A live stream: back to its live position after a jump of his own and after a pause
       const head = () => bob.frames().find(f => f.url().includes('/embed/'))!.evaluate(() => (window as any).standIn.live?.head as boolean | undefined);
       await inFrame(bob, 'live', { head: false });

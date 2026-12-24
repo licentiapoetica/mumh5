@@ -43,6 +43,20 @@ export function readMessage(data: unknown): PlayerInfo | null {
   };
 }
 
+/** Longer than ads take, in milliseconds. */
+export const AD_TIME = 90000;
+
+/** Whether a length the player names is the title's. The media server ends the title for everyone by
+ *  it, and an ad may name its own: so one that is short, or shorter than the one known, counts only
+ *  once it stood for longer than ads take, or when a title of unknown length has ended.
+ *  Lengths in seconds, `known` 0 when nobody named one yet; `steady`: since when it is the same, in
+ *  milliseconds; `running`: its time moves. */
+export function lengthCounts(length: number, known: number, state: number, steady: number, running: boolean): boolean {
+  if (state === YT.ended) return !known;
+  if (state !== YT.playing || !running) return false;
+  return steady > (length < known || length * 1000 < AD_TIME ? AD_TIME : 2000);
+}
+
 const CLOSE = 0.15;       // what is aimed for after a jump, with at most TRIES further ones
 const TRIES = 2;
 const NEAR = 0.35;        // later only more than this is corrected: every jump is heard

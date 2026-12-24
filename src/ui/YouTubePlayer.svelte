@@ -1,6 +1,6 @@
 <script lang="ts">
   import Icon from './Icon.svelte';
-  import { command, embedUrl, Follower, LISTENING, LIVE_EDGE, PLAYER_FRAME, readMessage, YT, YT_ORIGIN } from '../core/youtube-embed.ts';
+  import { AD_TIME, command, embedUrl, Follower, lengthCounts, LISTENING, LIVE_EDGE, PLAYER_FRAME, readMessage, YT, YT_ORIGIN } from '../core/youtube-embed.ts';
   import { t } from '../lib/i18n.svelte.ts';
   import { desktop } from '../lib/native.ts';
   import { playerPlugins } from '../lib/player-plugins.svelte.ts';
@@ -26,11 +26,13 @@
   let at = 0, atTime = 0, playState: number = YT.unstarted, shown = '', length = 0, live = false, failed = false, retried = false, stateSince = 0, askedAt = 0, matched = false, atLive = true, strangeSince = 0;
   // When its time last moved and last leapt, when someone was in the frame, whether it has played, and whether we paused it
   let movedAt = 0, leaptAt = 0, touchedAt = -Infinity, played = false, held = false, lengthSince = 0;
+  // Since when it only loads, and whether its time stood still when the channel was paused
+  let loadingSince = 0, still = false;
   const NO_ANSWER = 20000;
   // An ad may show as endless loading, a pause, a time that stands still or another video. A jump could
   // cut it off, loading the title again would start it anew, and giving up could skip the title for
   // everyone. So nothing is done about any of these for longer than ads take, unless someone was in the frame.
-  const STUCK = 45000, GIVE_UP = 90000;
+  const STUCK = 45000;
   const follower = new Follower();
   let loaded = '', item = '', reportedLength = 0, lastReady = 0, lastPush = 0;
   const send = (func: string, ...args: unknown[]) => frame?.contentWindow?.postMessage(command(func, ...args), YT_ORIGIN);
@@ -53,7 +55,7 @@
   function forget(next: string) {
     loaded = next;
     retried = false;
-    shown = ''; at = 0; atTime = 0; length = 0; live = false; failed = false; matched = false; atLive = true; strangeSince = 0; touchedAt = -Infinity; played = held = false; movedAt = performance.now(); playState = YT.unstarted; stateSince = askedAt = performance.now(); reportedLength = 0;
+    shown = ''; at = 0; atTime = 0; length = 0; live = false; failed = false; matched = false; atLive = true; strangeSince = 0; touchedAt = -Infinity; played = held = still = false; loadingSince = 0; movedAt = performance.now(); playState = YT.unstarted; stateSince = askedAt = performance.now(); reportedLength = 0;
     if (media) media.youtubeError = false;
     follower.reset();
   }
@@ -80,7 +82,7 @@
       at = m.time;
       atTime = performance.now();
     }
-    if (m.state != null && m.state !== playState) { playState = m.state; stateSince = performance.now(); if (m.state === YT.playing) { played = true; held = false; failed = false; if (media) media.youtubeError = false; } }
+    if (m.state != null && m.state !== playState) { playState = m.state; stateSince = performance.now(); if (m.state === YT.playing) { played = true; held = false; loadingSince = 0; failed = false; if (media) media.youtubeError = false; } }
   }
   /** Shown here, and told to the media server, which skips a title that fails for most. */
   function fail() {
@@ -116,7 +118,7 @@
     const fresh = current.item.id !== item;
     if (document.activeElement === frame) touchedAt = now;
     const touched = now - touchedAt < 5000;
-    const strange = matched && shown !== video && (touched || now - strangeSince > GIVE_UP);
+    const strange = matched && shown !== video && (touched || now - strangeSince > AD_TIME);
     if (video !== loaded || (fresh && failed) || strange) {
       // The next title in the same frame: no new load, and browsers let it play on. The same
       // video queued again gets another try after it failed, and a video someone picked inside
@@ -138,41 +140,41 @@
     }
 
     const actual = playState === YT.playing ? at + (now - atTime) / 1000 : at;
-    // The media server ends the title by this, so it must not be an ad's: only while the time runs, and
-    // a shorter one than known only after longer than ads take
-    const steady = now - lengthSince, known = current.item.duration ?? 0;
-    const sure = playState === YT.ended ? !known : playState === YT.playing && now - movedAt < 1000 && steady > (length < known ? GIVE_UP : 2000);
-    if (length && !live && sure && Math.abs(length - known) > 1 && reportedLength !== length) { reportedLength = length; report({ duration: length }); }
+    const known = current.item.duration ?? 0, runs = now - movedAt < 1000 && now - leaptAt > 1000;
+    if (length && !live && lengthCounts(length, known, playState, now - lengthSince, now - movedAt < 1000) && Math.abs(length - known) > 1 && reportedLength !== length) { reportedLength = length; report({ duration: length }); }
     if (live && !current.item.live && reportedLength !== -1) { reportedLength = -1; report({ live: true }); }
 
     if (status === 'paused') {
-      held = true;
+      if (!held) { held = true; still = !runs; }
+      loadingSince = 0;
       if (playState === YT.playing || playState === YT.buffering) send('pauseVideo');
-      else if (!live && Math.abs(target - at) > 1 && now - lastPush > 2000) { lastPush = now; send('seekTo', target, true); }
+      else if (!live && !still && Math.abs(target - at) > 1 && now - lastPush > 2000) { lastPush = now; send('seekTo', target, true); }
       return;
     }
     if (playState !== YT.playing) {
-      const over = !live && !!current.item.duration && target >= current.item.duration - 1;
+      // Without a known length the end is news to the media server, which then goes on
+      const over = !live && (known ? target >= known - 1 : playState === YT.ended && now - stateSince < 5000);
       const waited = now - stateSince;
       if (playState === YT.buffering) {
         // Paused while it loaded, it stays silent about it; and sometimes no more data comes at all
+        loadingSince ||= now;
+        if (now - loadingSince > AD_TIME) return fail();
         if (waited > STUCK && !retried) retry();
-        else if (waited > GIVE_UP) return fail();
         else if (waited > 3000 && now - lastPush > 3000) { lastPush = now; send('playVideo'); }
       } else if (!over && waited > 700 && now - lastPush > 1500) {
         // Paused by nobody we know of: probably an ad
-        if (playState === YT.paused && played && !held && !touched && waited < GIVE_UP) return;
+        if (playState === YT.paused && played && !held && !touched && waited < AD_TIME) return;
         lastPush = now;
-        if (touched) { frame?.blur(); touchedAt = -Infinity; held = true; }
+        if (touched) { frame?.blur(); touchedAt = -Infinity; held = true; still = false; }
         // Paused with YouTube's own controls, which are only this person's: back to where the others are
         if (playState === YT.paused && live) send('seekTo', LIVE_EDGE, true);
-        else if (playState === YT.paused && Math.abs(target - at) > 0.5) { follower.reset(); send('seekTo', target, true); }
+        else if (playState === YT.paused && !still && Math.abs(target - at) > 0.5) { follower.reset(); send('seekTo', target, true); }
         send('playVideo');
       }
       return;
     }
     // It says it plays but its time stands still, or has just leapt somewhere: an ad, or it loads
-    if ((now - movedAt > 1000 && now - movedAt < GIVE_UP) || now - leaptAt < 1000) return;
+    if (!runs && now - movedAt < AD_TIME) return;
     if (live) {
       if (status === 'buffering') report({ ready: true });
       if (!atLive && now - lastPush > 5000) { lastPush = now; send('seekTo', LIVE_EDGE, true); }

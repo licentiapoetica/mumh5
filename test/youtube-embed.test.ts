@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { embedUrl, Follower, readMessage } from '../src/core/youtube-embed.ts';
+import { embedUrl, Follower, lengthCounts, readMessage, YT } from '../src/core/youtube-embed.ts';
 
 test('the address of the player', () => {
   const u = new URL(embedUrl('J7p4bzqLvCw', 12.9, 'https://voice.example.com'));
@@ -68,4 +68,18 @@ test('a player that does not move, as during an ad, is asked less often and caug
   let took = 0;
   for (let ms = 60000; Math.abs(target - actual) > 0.4 && took < 20; ms += 500, took += 0.5, target += 0.5) { const to = f.step(target, actual, ms); actual = (to ?? actual) + 0.5; }
   assert.ok(took <= 9, `${took} s`);
+});
+
+test('the length of an ad is not taken for the one of the title', () => {
+  const counts = (length: number, known: number, steady: number, state: number = YT.playing, running = true) => lengthCounts(length, known, state, steady, running);
+  assert.equal(counts(15, 0, 60000), false, 'an ad before a title of unknown length');
+  assert.equal(counts(15, 201, 60000), false, 'an ad in a title');
+  assert.equal(counts(201, 0, 1000), false, 'just named');
+  assert.equal(counts(201, 0, 2500), true);
+  assert.equal(counts(201, 15, 2500), true, 'a longer one corrects a wrong one');
+  assert.equal(counts(180, 201, 91000), true, 'a shorter one that stays');
+  assert.equal(counts(201, 0, 2500, YT.playing, false), false, 'its time stands still');
+  assert.equal(counts(201, 0, 2500, YT.paused), false);
+  assert.equal(counts(40, 0, 100, YT.ended), true, 'a short title is over');
+  assert.equal(counts(15, 201, 100, YT.ended), false);
 });
