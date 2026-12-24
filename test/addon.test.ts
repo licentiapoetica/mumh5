@@ -14,7 +14,7 @@ test('manifests', () => {
   const full = parseAddon(file({ description: 'Does it', hosts: ['www.example.com'], accepts: ['example.com'], links, visible: true }));
   assert.deepEqual([full?.hosts, full?.links, full?.visible], [['www.example.com'], links, true]);
   assert.ok(parseAddon(readFileSync(new URL('../docs/example.mumh5-addon.js', import.meta.url), 'utf8')));
-  for (const bad of ['', 'x()', '/* mumh5-addon null */', '/* mumh5-addon { */', `x();${file()}`, file({}, ' '.repeat(ADDON_LIMIT)), file({ api: 2 }), file({ id: '../a' }), file({ id: 'A' }), file({ name: '' }), file({ version: 1 }),
+  for (const bad of ['', 'x()', '/* mumh5-addon null */', '/* mumh5-addon { */', `x();${file()}`, file({}, ' '.repeat(ADDON_LIMIT)), file({ api: 2 }), file({ id: '../a' }), file({ id: 'A' }), file({ id: 'radio' }), file({ name: '' }), file({ version: 1 }),
     file({ hosts: 'example.com' }), file({ hosts: ['*'] }), file({ hosts: ["a.example; script-src *"] }), file({ hosts: ['https://example.com'] }), file({ links: [{ text: 'x', url: 'javascript:alert(1)' }] }), file({ visible: 'yes' })]) assert.equal(parseAddon(bad), null, bad.slice(0, 120));
 });
 

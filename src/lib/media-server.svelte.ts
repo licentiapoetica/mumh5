@@ -5,12 +5,14 @@ import {
   isMediaTicket, mayContact, mediaIdentity, mediaRoutes, MEDIA_API, newNonce, positionAt, readTicket,
   type MediaItem, type MediaLibrary, type MediaSettings, type MediaState
 } from '../core/media-signal.ts';
+import { RADIO } from '../core/addon.ts';
 import { stereoOpus } from '../core/stereo-opus.ts';
 import { requestId } from '../core/mumpeer-signal.ts';
 import type { RelayTransport } from '../core/transport.ts';
 import { voice } from './audio/voice.svelte.ts';
 import { AddonError, addons } from './addons.svelte.ts';
 import { gathered, iceServers } from './ice.ts';
+import type { RadioPlayer } from './radio.ts';
 import { t } from './i18n.svelte.ts';
 import type { Session } from './session.svelte.ts';
 import { store } from './settings.svelte.ts';
@@ -45,6 +47,7 @@ export function mediaErrorText(e: unknown): string {
     case 'unsupported': return t('cm.error.unsupported');
     case 'external-off': return t('cm.error.externalOff');
     case 'audio-off': return t('cm.error.audioOff');
+    case 'files-off': return t('cm.error.filesOff');
     case 'addons-off': return t('cm.error.addonsOff');
     case 'not-playable': return t('cm.error.notPlayable');
     case 'video-off': return t('cm.error.videoOff');
@@ -74,7 +77,9 @@ export class MediaSession {
   skipped = $state('');
   uploadMb = $state(0);
   features = $state<string[]>([]);
-  /** The add-ons agreed to since the last click on Listen */
+  /** The player for stations, while one plays */
+  radio: RadioPlayer | null = null;
+  /** The add-ons and stations agreed to since the last click on Listen */
   private agreed = $state.raw<readonly string[]>([]);
   /** The add-on cannot play the current title here */
   addonFailed = $state(false);
@@ -369,10 +374,23 @@ export class MediaSession {
   /** An add-on connects to others than the media server. "Mumpeer only" promises that this does not
    *  happen unnoticed, so there "always" does not count. */
   get addonAllowed(): boolean {
-    const id = this.addon?.item.addon?.id;
-    return !!id && (this.agreed.includes(id) || (store.settings.channelAddons === 'always' && store.settings.screenShareRoute !== 'relay-only'));
+    const key = this.addonConsent;
+    return !!key && (this.agreed.includes(key) || (store.settings.channelAddons === 'always' && store.settings.screenShareRoute !== 'relay-only'));
   }
-  agree(id: string): void { this.agreed = [...this.agreed, id]; }
+  /** What the person agrees to: an add-on, or one station. */
+  private get addonConsent(): string {
+    const id = this.addon?.item.addon?.id;
+    return id === RADIO ? `${RADIO} ${this.addonHosts[0]}` : id ?? '';
+  }
+  /** Who sees our address when the current title plays here. */
+  get addonHosts(): readonly string[] {
+    const addon = this.addon?.item.addon;
+    if (addon?.id !== RADIO) return addons.get(addon?.id)?.hosts ?? [];
+    try { return [new URL(addon.key).hostname]; } catch { return []; }
+  }
+  agree(): void { this.agreed = [...this.agreed, this.addonConsent]; }
+  /** Whether the media server sends media itself; otherwise listening needs no connection for it. */
+  get sendsFiles(): boolean { return this.features.includes('files'); }
   report(item: string, fields: object): void { this.ask('report', { ...fields, item }).catch(() => {}); }
   /** Own and shared volume together, 0 to 1. */
   loudness(channel: number): number {
@@ -402,6 +420,16 @@ export class MediaSession {
     const current = () => this.attempt === attempt;
     playing.add(this);
     this.listening = { channel, state: 'connecting', route: null };
+    if (!this.sendsFiles) {
+      try {
+        const { id } = await this.ask<{ id: string }>('join', { channel, routes: [], video: this.toldPicture = this.wantsPicture });
+        if (!current()) return;
+        this.joined = id;
+        this.listening = { channel, state: 'live', route: null };
+        this.tellView();
+      } catch (e) { if (current()) { this.end(); this.error = mediaErrorText(e); } }
+      return;
+    }
     const routes = this.allowedRoutes();
     let failure: unknown = new MediaError('no-route');
     for (const route of routes) {
@@ -492,6 +520,7 @@ export class MediaSession {
   }
   applyDevice(): void {
     const device = voice.settings.outputDevice;
+    this.radio?.setDevice(device === 'default' ? '' : device);
     const audio = this.audio as (HTMLAudioElement & { setSinkId?: (id: string) => Promise<void> }) | null;
     audio?.setSinkId?.(device === 'default' ? '' : device).catch(() => { /* the system's device then */ });
   }

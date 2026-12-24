@@ -11,7 +11,7 @@
   const player = $derived(session.media.channels[id]);
   const item = $derived(player?.item ?? null);
   const active = $derived(player?.status === 'playing' || player?.status === 'buffering');
-  const title = $derived(player?.nowPlaying || item?.title || t('cm.nothing'));
+  const title = $derived(item?.title || t('cm.nothing'));
   const hidden = $derived(store.settings.mediaPlayerHidden);
 </script>
 

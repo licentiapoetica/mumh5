@@ -37,43 +37,42 @@
   }
 </script>
 
-{#if desktop || list.length}
-  <div class="addons" role="group" aria-labelledby="addons-label">
-    <div class="bar">
-      <span id="addons-label">{t('addons.title')}</span>
-      {#if desktop}
-        <button class="btn" disabled={busy} onclick={() => picker?.click()}>{t('addons.import')}</button>
-        <input bind:this={picker} type="file" accept="{ADDON_SUFFIX},.js,text/javascript" aria-label={t('addons.file')}
-          hidden onchange={e => importAddon(e.currentTarget.files?.[0])} />
-      {/if}
-    </div>
-    <p class="help">{desktop ? t('addons.help') : t('addons.helpWeb')}</p>
-    {#each list as addon (addon.id)}
-      <div class="addon">
-        <span>
-          {addon.name} <small>{addon.version}</small>
-          {#if addon.description}<small class="line">{addon.description}</small>{/if}
-          <small class="line">{addon.hosts.length ? t('addons.hosts', { hosts: addon.hosts.join(', ') }) : t('addons.noHosts')}</small>
-          {#if addon.links.length}
-            <small class="line links">{#each addon.links as link (link.url)}<a href={link.url} target="_blank" rel="noopener noreferrer">{link.text}</a>{/each}</small>
-          {/if}
-        </span>
-        {#if desktop}
-          <button class="icon-btn" disabled={busy} aria-label={t('addons.remove', { name: addon.name })}
-            title={t('common.delete')} onclick={() => askRemove(addon)}><Icon name="trash" size={15} /></button>
-        {/if}
-      </div>
-    {/each}
-    <div class="status" role="status">{status}</div>
-    {#if list.length}
-      <label for="s-addons">{t('addons.setting')}</label>
-      <select id="s-addons" bind:value={store.settings.channelAddons} onchange={() => store.saveSettings()}>
-        <option value="ask">{t('addons.settingAsk')}</option>
-        <option value="always">{t('addons.settingAlways')}</option>
-      </select>
+<div class="addons" role="group" aria-labelledby="addons-label">
+  <div class="bar">
+    <span id="addons-label">{t('addons.title')}</span>
+    {#if desktop}
+      <button class="btn" disabled={busy} onclick={() => picker?.click()}>{t('addons.import')}</button>
+      <input bind:this={picker} type="file" accept="{ADDON_SUFFIX},.js,text/javascript" aria-label={t('addons.file')}
+        hidden onchange={e => importAddon(e.currentTarget.files?.[0])} />
     {/if}
   </div>
-{/if}
+  {#if desktop || list.length}<p class="help">{desktop ? t('addons.help') : t('addons.helpWeb')}</p>{/if}
+  <div class="addon">
+    <span>{t('radio.name')} <small>{t('radio.builtIn')}</small><small class="line">{t('radio.help')}</small></span>
+  </div>
+  {#each list as addon (addon.id)}
+    <div class="addon">
+      <span>
+        {addon.name} <small>{addon.version}</small>
+        {#if addon.description}<small class="line">{addon.description}</small>{/if}
+        <small class="line">{addon.hosts.length ? t('addons.hosts', { hosts: addon.hosts.join(', ') }) : t('addons.noHosts')}</small>
+        {#if addon.links.length}
+          <small class="line links">{#each addon.links as link (link.url)}<a href={link.url} target="_blank" rel="noopener noreferrer">{link.text}</a>{/each}</small>
+        {/if}
+      </span>
+      {#if desktop}
+        <button class="icon-btn" disabled={busy} aria-label={t('addons.remove', { name: addon.name })}
+          title={t('common.delete')} onclick={() => askRemove(addon)}><Icon name="trash" size={15} /></button>
+      {/if}
+    </div>
+  {/each}
+  <div class="status" role="status">{status}</div>
+  <label for="s-addons">{t('addons.setting')}</label>
+  <select id="s-addons" bind:value={store.settings.channelAddons} onchange={() => store.saveSettings()}>
+    <option value="ask">{t('addons.settingAsk')}</option>
+    <option value="always">{t('addons.settingAlways')}</option>
+  </select>
+</div>
 
 <style>
   .addons { margin-top: 16px; }

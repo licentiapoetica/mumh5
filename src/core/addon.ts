@@ -6,6 +6,8 @@ export const ADDON_API = 1;
 export const ADDON_SUFFIX = '.mumh5-addon.js';
 export const ADDON_LIMIT = 512 * 1024;
 export const ADDON_SCHEME = 'mumh5-addon';
+/** The player for stations that is built in (src/lib/radio.ts); no add-on may call itself that */
+export const RADIO = 'radio';
 
 export interface Addon {
   id: string;
@@ -33,7 +35,7 @@ function isLink(v: any): v is { text: string; url: string } {
 
 /** A manifest that was read already; null when it is none of version 1. */
 export function readManifest(m: any): Addon | null {
-  if (m?.api !== ADDON_API || !slug(m.id) || !text(m.name, 60) || !text(m.version, 20)) return null;
+  if (m?.api !== ADDON_API || !slug(m.id) || m.id === RADIO || !text(m.name, 60) || !text(m.version, 20)) return null;
   const { description = '', hosts: may = [], accepts = [], links = [], visible = false } = m;
   if (description !== '' && !text(description, 200)) return null;
   if (!hosts(may) || !hosts(accepts) || !Array.isArray(links) || links.length > 5 || !links.every(isLink) || typeof visible !== 'boolean') return null;

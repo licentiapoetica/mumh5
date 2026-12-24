@@ -2,6 +2,7 @@
   import Icon from './Icon.svelte';
   import ResizeHandle from './ResizeHandle.svelte';
   import ZoomView from './ZoomView.svelte';
+  import { RADIO } from '../core/addon.ts';
   import { clockTime } from '../core/clock-time.ts';
   import { t, tn } from '../lib/i18n.svelte.ts';
   import { mediaErrorText } from '../lib/media-server.svelte.ts';
@@ -22,8 +23,8 @@
   const item = $derived(player?.item ?? null);
   const active = $derived(player?.status === 'playing' || player?.status === 'buffering');
   const listening = $derived(media.listening?.channel === id ? media.listening : null);
-  const title = $derived(player?.nowPlaying || item?.title || t('cm.nothing'));
-  const byline = $derived(player?.nowPlaying ? item?.title : item?.artist);
+  const title = $derived(item?.title || t('cm.nothing'));
+  const byline = $derived(item?.artist);
   const may = $derived(player?.rights);
 
   // While the slider is held it stays where the hand is
@@ -37,7 +38,12 @@
     if (listening && listening.state !== 'live') return t('cm.connecting');
     if (player.status === 'buffering') return t('cm.buffering');
     if (missing) return '';
-    if (listening && item?.addon) return media.addonFailed ? t('cm.addonFailed', { name: item.addon.name }) : item.addon.name;
+    if (listening && item?.addon) {
+      const name = addon?.name ?? item.addon.name;
+      if (!media.addonFailed || ask) return name;
+      // The browser refuses these on a page with HTTPS
+      return radio && location.protocol === 'https:' && item.addon.key.startsWith('http:') ? t('radio.insecure') : radio ? t('radio.failed') : t('cm.addonFailed', { name });
+    }
     if (listening) return listening.route === 'relay' ? t('cm.viaRelay') : t('cm.connected');
     return '';
   });
@@ -66,13 +72,14 @@
 
   // The picture: an add-on's player lies over the place kept free for it, everything else is a stream
   const addon = $derived(media.addon?.channel === id ? addons.get(media.addon.item.addon!.id) : undefined);
+  const radio = $derived(item?.addon?.id === RADIO);
   const missing = $derived(!!item?.addon && !addons.get(item.addon.id));
   const ask = $derived(!!addon && !media.addonAllowed);
   const visible = $derived(!item?.addon && !!listening && !!media.picture && !media.hidden && item?.kind === 'video' && player?.status !== 'stopped');
   const hasPicture = $derived(!!listening && item?.kind === 'video' && !ask && !missing);
   // An add-on can ask to stay in sight
   const mayHide = $derived(!addon?.visible);
-  const showsPicture = $derived((!!addon && !ask && !(media.hidden && mayHide)) || (visible && !popped));
+  const showsPicture = $derived((!!addon && !radio && !ask && !(media.hidden && mayHide)) || (visible && !popped));
   // Players of add-ons get 200; other pictures leave more of a short window to the channel list
   const pictureMin = $derived(addon ? 200 : 120);
   let barHeight = $state(0);
@@ -92,7 +99,7 @@
     return { destroy: () => { if (ui.addonSlot === node) ui.addonSlot = null; } };
   }
   function agree(always: boolean) {
-    if (addon) media.agree(addon.id);
+    if (addon) media.agree();
     if (always) { store.settings.channelAddons = 'always'; store.saveSettings(); }
   }
 </script>
@@ -112,10 +119,10 @@
       {:else if ask && addon}
         <div class="ask">
           <p>
-            {addon.hosts.length ? t('cm.addonAsk', { name: addon.name, hosts: addon.hosts.join(', ') }) : t('cm.addonAskLocal', { name: addon.name })}
+            {radio ? t('radio.ask', { host: media.addonHosts[0] }) : addon.hosts.length ? t('cm.addonAsk', { name: addon.name, hosts: addon.hosts.join(', ') }) : t('cm.addonAskLocal', { name: addon.name })}
             {#each addon.links as link (link.url)}<a href={link.url} target="_blank" rel="noopener noreferrer">{link.text}</a>{' '}{/each}
           </p>
-          <button class="btn small primary" onclick={() => agree(false)}>{t('cm.addonPlay')}</button>
+          <button class="btn small primary" onclick={() => agree(false)}>{radio ? t('radio.play') : t('cm.addonPlay')}</button>
           {#if store.settings.screenShareRoute !== 'relay-only'}<button class="btn small" onclick={() => agree(true)}>{t('cm.addonAlways')}</button>{/if}
         </div>
       {/if}

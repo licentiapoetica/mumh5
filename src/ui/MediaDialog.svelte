@@ -113,7 +113,7 @@
   {#if may?.source && tab !== 'playlists'}
     {#if player?.allow.external}
       <form class="add" onsubmit={e => { e.preventDefault(); void addUrl(tab === 'library' ? 'library' : 'queue'); }}>
-        <input bind:value={url} placeholder={t('cm.addressHint')} aria-label={t('cm.address')} autocomplete="off" inputmode="url" />
+        <input bind:value={url} placeholder={media.sendsFiles ? t('cm.addressHint') : t('cm.addressHintRadio')} aria-label={t('cm.address')} autocomplete="off" inputmode="url" />
         {#if tab === 'library'}
           <button class="btn primary" disabled={busy || !url.trim()}>{t('common.add')}</button>
         {:else}
@@ -123,7 +123,7 @@
       </form>
       {#if addon}<p class="dim">{addon.hosts.length ? t('cm.addonFind', { name: addon.name, hosts: addon.hosts.join(', ') }) : t('cm.addonFindLocal', { name: addon.name })}</p>{/if}
     {/if}
-    {#if tab === 'library'}
+    {#if tab === 'library' && media.sendsFiles}
       <div class="add">
         <input class="file" type="file" multiple accept="audio/*,video/*,.flac,.opus,.ogg,.m4a" bind:this={picker} aria-label={t('cm.upload')} onchange={e => send(e.currentTarget.files)} />
         <button class="btn" disabled={!!upload} onclick={() => picker?.click()}>{t('cm.upload')}</button>

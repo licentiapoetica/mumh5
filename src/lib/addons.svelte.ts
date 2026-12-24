@@ -1,7 +1,8 @@
 // The player add-ons there are: in the desktop app the ones imported on this device, in the browser
 // the ones its operator offers. Each runs in a page of its own (docs/addons.md); this finds the
 // right one for a title or a link and talks to its page.
-import { accepts, ADDON_API, ADDON_SCHEME, readManifest, readMessage, type Addon, type AddonTitle, type FromAddon, type ToAddon } from '../core/addon.ts';
+import { accepts, ADDON_API, ADDON_SCHEME, RADIO, readManifest, readMessage, type Addon, type AddonTitle, type FromAddon, type ToAddon } from '../core/addon.ts';
+import { t } from './i18n.svelte.ts';
 import { desktop } from './native.ts';
 import { proxyInfo } from './web.svelte.ts';
 
@@ -18,7 +19,8 @@ class Addons {
   get list(): readonly Addon[] {
     return desktop ? this.installed : (proxyInfo.addons?.list ?? []).map(readManifest).filter(a => a !== null);
   }
-  get(id: string | undefined): Addon | undefined { return this.list.find(a => a.id === id); }
+  /** Also the player for stations, which is always there but no add-on of the list */
+  get(id: string | undefined): Addon | undefined { return id === RADIO ? { id: RADIO, name: t('radio.name'), version: '', description: '', hosts: [], accepts: [], links: [], visible: false } : this.list.find(a => a.id === id); }
   forLink(address: string): Addon | undefined { return this.list.find(a => accepts(a, address.trim())); }
 
   async load(): Promise<void> { if (desktop) this.installed = await desktop.addons.list(); }

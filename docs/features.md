@@ -68,7 +68,7 @@
 
 ## Media player in channels
 
-With a [media server](media-server.md) beside the Mumble server: shared music, radio and video per channel with queue, library, playlists and uploads, run by the media server without a bot. Rights go by Mumble groups and permissions, volume and picture are your own, and voice is not involved. [Player add-ons](addons.md) play titles in step that the media server cannot send, each in a page of its own; none are included.
+With a [media server](media-server.md) beside the Mumble server: internet radio and, if it takes files, music and video per channel with queue, library, playlists and uploads, run by the media server without a bot. Rights go by Mumble groups and permissions, volume and picture are your own, and voice is not involved. [Player add-ons](addons.md) play titles in step that the media server cannot send, each in a page of its own; none are included.
 
 ## Interfaces and look
 

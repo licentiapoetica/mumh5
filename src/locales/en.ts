@@ -2331,11 +2331,20 @@ export const en = {
   'addons.installed': '{name} {version} installed.',
   'addons.invalid': 'This file is not a working add-on.',
   'addons.storage': 'Could not save the change.',
-  'addons.setting': 'Titles for add-ons',
+  'addons.setting': 'Radio and titles for add-ons',
   'addons.settingAsk': 'Ask after each click on Listen',
   'addons.settingAlways': 'Play without asking',
   'cm.error.addonsOff': 'Titles for add-ons are not allowed in this channel.',
-  'cm.error.notPlayable': 'The add-on cannot play this title.'
+  'cm.error.notPlayable': 'This title does not play for the people listening.',
+  'radio.name': 'Internet radio',
+  'radio.builtIn': 'built in',
+  'radio.help': 'Your device plays the stations of a channel itself. Each station then sees your IP address.',
+  'radio.ask': 'Your device plays this station itself, directly from {host}, which then sees your IP address.',
+  'radio.play': 'Play the station',
+  'radio.failed': 'This station does not play for you right now',
+  'radio.insecure': 'Browsers only play stations with HTTPS. This one plays in the desktop app.',
+  'cm.addressHintRadio': 'Address of a radio station or a list of stations',
+  'cm.error.filesOff': 'This media server takes no files, only radio stations and titles for add-ons.'
 };
 
 export type Key = keyof typeof en;

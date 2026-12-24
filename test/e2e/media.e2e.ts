@@ -60,7 +60,18 @@ async function headless(username: string, password = ''): Promise<MumbleClient> 
 execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=25:duration=90', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=90:sample_rate=48000',
   '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-movflags', '+faststart', '-metadata', 'title=Test film', path.join(dir, 'film.mp4')]);
 execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'sine=frequency=660:duration=30:sample_rate=48000', '-metadata', 'title=Short song', '-metadata', 'artist=The Testers', path.join(dir, 'song.mp3')]);
+const stations = new Set<http.ServerResponse>();
 const files = http.createServer((req, res) => {
+  if (req.url === '/station') {
+    // Someone's own player asks for the sound; the media server only looks who that is
+    res.writeHead(200, { 'Content-Type': 'audio/mpeg', 'icy-name': 'Test station' });
+    const sound = readFileSync(path.join(dir, 'song.mp3'));
+    let at = 0;
+    const timer = setInterval(() => { res.write(sound.subarray(at, at + 4000)); at = at + 4000 < sound.length ? at + 4000 : 0; }, 200);
+    stations.add(res);
+    res.on('close', () => { clearInterval(timer); stations.delete(res); });
+    return;
+  }
   const file = path.join(dir, path.basename(req.url ?? ''));
   const size = (() => { try { return statSync(file).size; } catch { return 0; } })();
   if (!size) { res.writeHead(404).end(); return; }
@@ -73,12 +84,12 @@ await until(() => files.listening, 'the web server');
 const film = `http://127.0.0.1:${(files.address() as AddressInfo).port}/film.mp4`;
 
 let service: ChildProcess | null = null;
-async function startService() {
+async function startService(files = 'on') {
   service = spawn(process.execPath, ['src/main.ts'], {
     cwd: path.resolve(MEDIA_SERVER_DIR!), stdio: ['ignore', process.env.VERBOSE ? 'inherit' : 'ignore', 'inherit'],
     env: {
       PATH: process.env.PATH, MEDIA_LOG: process.env.VERBOSE ? 'debug' : 'error', MEDIA_LISTEN: `${MEDIA_HOST}:${LISTEN}`, MEDIA_PUBLIC_URL: `http://${MEDIA_HOST}:${LISTEN}`,
-      MEDIA_DATA_DIR: path.join(dir, 'data'), MEDIA_ALLOW_HOSTS: '127.0.0.1', MEDIA_DIRECT: 'on', MUMBLE_ICE, MUMBLE_ICE_SECRET, ...(MUMPEER_API ? { MUMPEER_API, MUMPEER_API_SECRET } : {})
+      MEDIA_DATA_DIR: path.join(dir, 'data'), MEDIA_ALLOW_HOSTS: '127.0.0.1', MEDIA_FILES: files, MEDIA_DIRECT: 'on', MUMBLE_ICE, MUMBLE_ICE_SECRET, ...(MUMPEER_API ? { MUMPEER_API, MUMPEER_API_SECRET } : {})
     }
   });
   await until(() => fetch(`http://${MEDIA_HOST}:${LISTEN}/health`).then(r => r.ok, () => false), 'the media server');
@@ -561,6 +572,57 @@ try {
   await player(bob).getByRole('button', { name: 'Show the picture' }).click();
   await flows(bob, 'video');
   ok('the media server may go and come back');
+
+  // A media server that only keeps the time: no files, and stations play in each client
+  await stopService();
+  await player(boss).waitFor({ state: 'detached' });
+  await startService('off');
+  // Bob is connected again without a click, now with nothing to receive
+  await player(bob).getByRole('button', { name: 'Leave', exact: true }).waitFor({ timeout: 30000 });
+  await player(boss).getByRole('button', { name: 'Queue', exact: true }).click();
+  await dialog.getByRole('tab', { name: 'Library' }).click();
+  assert.equal(await dialog.locator('input[type=file]').count(), 0, 'no uploads');
+  assert.equal(await dialog.getByText('Short song').count(), 0, 'the uploaded file is out of sight');
+  await dialog.getByRole('tab', { name: 'Queue' }).click();
+  await dialog.getByLabel('Address', { exact: true }).fill(film);
+  await dialog.getByRole('button', { name: 'Play now' }).click();
+  await dialog.getByText('This media server takes no files').waitFor();
+  await dialog.getByLabel('Address', { exact: true }).fill(film.replace('film.mp4', 'station'));
+  await dialog.getByRole('button', { name: 'Play now' }).click();
+  await dialog.getByText('Test station').waitFor();
+  await dialog.getByRole('button', { name: 'Close' }).last().click();
+  for (const page of [boss, bob]) await page.evaluate(() => { const A = Audio; (window as any).Audio = function () { return ((window as any).radio = new A()); }; });
+  await player(boss).getByRole('button', { name: 'Listen', exact: true }).click();
+  for (const page of [boss, bob]) await player(page).getByText('from 127.0.0.1').waitFor();
+  await delay(1000);
+  assert.equal(stations.size, 0, 'nobody contacts the station before they agree');
+  if (process.env.SHOTS_DIR) await boss.screenshot({ path: path.join(process.env.SHOTS_DIR, 'media-radio-ask.png') });
+  for (const page of [boss, bob]) await player(page).getByRole('button', { name: 'Play the station' }).click();
+  const radio = (page: Page) => page.evaluate(() => { const a = (window as any).radio as HTMLAudioElement | undefined; return a && !a.paused ? { time: a.currentTime, volume: a.volume } : null; });
+  const plays = async (what: string) => {
+    for (const page of [boss, bob]) await until(async () => { const a = await radio(page); await delay(400); const b = await radio(page); return a && b && b.time > a.time; }, what);
+  };
+  await plays('the station to play for both');
+  await bob.locator('[data-media-status=playing]').waitFor();
+  assert.equal(stations.size, 2, 'each has a connection of their own');
+  assert.equal((await received(bob)).audio, 0, 'nothing comes from the media server');
+  await player(boss).getByLabel('For everyone').fill('20');
+  await until(async () => Math.abs((await radio(boss))!.volume - 0.7 * 0.2) < 0.01, 'the shared volume');
+  // Bob muted the player for themselves long ago
+  assert.equal((await radio(bob))!.volume, 0);
+  await player(bob).getByRole('button', { name: 'Unmute the media player for yourself' }).click();
+  await until(async () => Math.abs((await radio(bob))!.volume - 0.7 * 0.2) < 0.01, 'the shared volume at bob');
+  if (process.env.SHOTS_DIR) await boss.screenshot({ path: path.join(process.env.SHOTS_DIR, 'media-radio.png') });
+  for (const s of stations) s.destroy();
+  await until(() => stations.size === 2, 'both to connect again');
+  await plays('the station again');
+  await player(boss).getByRole('button', { name: 'Pause', exact: true }).click();
+  await until(() => stations.size === 0, 'the connections to end with the pause');
+  await player(boss).getByRole('button', { name: 'Play', exact: true }).click();
+  await plays('the station after the pause');
+  await player(boss).getByRole('button', { name: 'Leave', exact: true }).click();
+  await until(() => stations.size === 1, 'only bob to listen');
+  ok('radio without a media connection, after consent, for each on their own');
 
   await settings(boss);
   await dialog.getByLabel('Media player in this channel').uncheck();

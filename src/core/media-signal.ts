@@ -78,7 +78,6 @@ export interface MediaState {
   status: 'stopped' | 'playing' | 'paused' | 'buffering';
   error: string | null;
   item: MediaItem | null;
-  nowPlaying: string | null;
   position: number;
   seekable: boolean;
   volume: number;

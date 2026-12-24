@@ -1,6 +1,6 @@
 # Player add-ons
 
-A [media server](media-server.md) sends files, stations and streams to everyone in a channel. Some media it cannot send, because only a player of its own can play them. A player add-on is such a player: the media server keeps queue, position and rights as for every other title, and the add-on in each person's mumh5 plays it at that position. mumh5 ships none.
+A [media server](media-server.md) keeps the queue of a channel, and can send files and streams to everyone. Some media it cannot send, because only a player of its own can play them. A player add-on is such a player: the media server keeps queue, position and rights as for every other title, and the add-on in each person's mumh5 plays it at that position. mumh5 ships none; only [internet radio](media-server.md#internet-radio) is built in, and works by the same messages.
 
 - **Desktop app**: import a `.mumh5-addon.js` file under **Settings → Chat and files → Media player → Player add-ons**. Importing a newer file with the same ID replaces the add-on.
 - **Browser**: the operator of the site offers add-ons, see [below](#offering-add-ons-in-the-browser). Settings shows which.
@@ -33,7 +33,7 @@ A UTF-8 JavaScript file of up to 512 KiB that starts with a manifest comment. [e
 */
 ```
 
-- `id`: a lowercase ASCII letter, then up to 39 lowercase letters, digits or hyphens. Titles in a queue name the add-on by it.
+- `id`: a lowercase ASCII letter, then up to 39 lowercase letters, digits or hyphens. Titles in a queue name the add-on by it. `radio` is taken.
 - `hosts`: exact host names the page may connect to over HTTPS and embed. Leave it out for none.
 - `accepts`: sites whose links the add-on takes, with their subdomains.
 - `links`: up to 5, shown beside the question before playing and in Settings, for example terms and a privacy policy.

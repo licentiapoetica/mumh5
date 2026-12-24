@@ -1,10 +1,13 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import Icon from './Icon.svelte';
+  import { RADIO, type FromAddon } from '../core/addon.ts';
   import { AddonSync } from '../core/addon-sync.ts';
   import { AddonPage, addons, setUpFrame } from '../lib/addons.svelte.ts';
   import { t } from '../lib/i18n.svelte.ts';
+  import { RadioPlayer } from '../lib/radio.ts';
   import { sessions } from '../lib/session.svelte.ts';
+  import { voice } from '../lib/audio/voice.svelte.ts';
   import { ui } from '../lib/ui.svelte.ts';
 
   // The channel's current title in the add-on that plays it, kept at the media server's position.
@@ -15,32 +18,46 @@
   const media = $derived(sessions.list.find(s => s.media.addon)?.media ?? null);
   const current = $derived(media?.addon ?? null);
   const addon = $derived(current && media!.addonAllowed ? addons.get(current.item.addon!.id) : undefined);
-  const src = $derived(addon ? addons.address(addon) : '');
+  // Stations play without a page
+  const radio = $derived(addon?.id === RADIO);
+  const src = $derived(addon && !radio ? addons.address(addon) : '');
 
   let box = $state<HTMLElement>();
   let frame = $state<HTMLIFrameElement>();
   const loudness = $derived(media && current ? media.loudness(current.channel) : 0);
 
-  let page: AddonPage | null = null;
+  let page: AddonPage | RadioPlayer | null = null;
   $effect(() => {
-    if (!src || !frame) return;
-    const node = frame;
+    if (!radio && (!src || !frame)) return;
+    const node = frame, owner = untrack(() => media);
     const sync = new AddonSync(m => mine.send(m), (item, r) => media?.report(item, r), failed => { if (media) media.addonFailed = failed; });
-    const mine = page = new AddonPage(node, new URL(src), m => {
+    const heard = (m: FromAddon) => {
       if (m.type === 'ready') { mine.send({ type: 'volume', value: untrack(() => loudness) }); step(); }
       else if (m.type === 'state') sync.heard(m, performance.now());
       else if (m.type === 'failed') sync.gaveUp(m.item);
-    });
-    const step = () => {
+    };
+    const mine = page = radio ? new RadioPlayer(heard) : new AddonPage(node!, new URL(src), heard);
+    const step = () => untrack(() => {
       if (!mine.ready || !current || !media) return;
       const { item, status, channel } = current;
       sync.step({ item: item.id, key: item.addon!.key, status, position: media.position(channel), duration: item.duration, live: item.live }, performance.now());
-    };
+    });
     const timer = setInterval(step, 500);
     // The page never answered: it is not there, or does not work
     const silent = setTimeout(() => { if (!mine.ready && media && current) { media.addonFailed = true; media.report(current.item.id, { failed: true }); } }, 20000);
-    node.src = src;
-    return () => { clearInterval(timer); clearTimeout(silent); mine.close(); if (page === mine) page = null; };
+    if (mine instanceof RadioPlayer) {
+      const device = untrack(() => voice.settings.outputDevice);
+      mine.setDevice(device === 'default' ? '' : device);
+      if (owner) owner.radio = mine;
+      heard({ type: 'ready' });
+    } else node!.src = src;
+    return () => {
+      clearInterval(timer);
+      clearTimeout(silent);
+      mine.close();
+      if (owner?.radio === mine) owner.radio = null;
+      if (page === mine) page = null;
+    };
   });
   $effect(() => { const value = loudness; if (page?.ready) page.send({ type: 'volume', value }); });
 

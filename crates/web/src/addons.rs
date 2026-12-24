@@ -32,7 +32,9 @@ pub struct Addons {
 }
 
 fn is_id(id: &str) -> bool {
-    id.len() <= 40
+    // `radio` is the player built into the app
+    id != "radio"
+        && id.len() <= 40
         && id.starts_with(|c: char| c.is_ascii_lowercase())
         && id
             .chars()

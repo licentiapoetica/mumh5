@@ -2333,9 +2333,18 @@ export const de: Partial<Record<Key, string>> = {
   'addons.installed': '{name} {version} installiert.',
   'addons.invalid': 'Diese Datei ist kein funktionierendes Add-on.',
   'addons.storage': 'Die Änderung konnte nicht gespeichert werden.',
-  'addons.setting': 'Titel für Add-ons',
+  'addons.setting': 'Radio und Titel für Add-ons',
   'addons.settingAsk': 'Nach jedem Klick auf Zuhören fragen',
   'addons.settingAlways': 'Ohne Nachfrage abspielen',
   'cm.error.addonsOff': 'Titel für Add-ons sind in diesem Kanal nicht erlaubt.',
-  'cm.error.notPlayable': 'Das Add-on kann diesen Titel nicht abspielen.'
+  'cm.error.notPlayable': 'Dieser Titel lässt sich bei den Zuhörenden nicht abspielen.',
+  'radio.name': 'Internetradio',
+  'radio.builtIn': 'eingebaut',
+  'radio.help': 'Dein Gerät spielt die Sender eines Kanals selbst ab. Jeder Sender sieht dann deine IP-Adresse.',
+  'radio.ask': 'Dein Gerät spielt diesen Sender selbst ab, direkt von {host}. Dort sieht man dann deine IP-Adresse.',
+  'radio.play': 'Sender abspielen',
+  'radio.failed': 'Dieser Sender spielt bei dir gerade nicht',
+  'radio.insecure': 'Browser spielen nur Sender mit HTTPS. In der Desktop-App läuft dieser.',
+  'cm.addressHintRadio': 'Adresse eines Radiosenders oder einer Senderliste',
+  'cm.error.filesOff': 'Dieser Medienserver nimmt keine Dateien an, nur Radiosender und Titel für Add-ons.'
 };
