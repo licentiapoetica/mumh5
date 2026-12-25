@@ -269,7 +269,13 @@ try {
       return el.evaluate(e => getComputedStyle(e).backgroundColor);
     };
     assert.equal(await hovered('.media-row .line'), await hovered('.sidebar .row.user:not(.self)'), 'the same hover color as the rows around it');
+    // The opt-in rounding reaches the player's own elements, and its small buttons are small
+    await boss.evaluate(() => { for (const part of ['rows', 'icons', 'media']) document.documentElement.style.setProperty(`--r-${part}`, '5px'); });
+    const look = (what: string, prop: string) => boss.locator(what).first().evaluate((e, p) => getComputedStyle(e).getPropertyValue(p), prop);
+    for (const what of ['.media-row .line', '.channel-player .skip', '.channel-player .top > :first-child']) assert.equal(await look(what, 'border-top-left-radius'), '5px', what);
+    assert.equal(await look('.channel-player .btn.small', 'font-size'), '12px');
     if (process.env.SHOTS_DIR) await boss.screenshot({ path: path.join(process.env.SHOTS_DIR, 'media-tree.png') });
+    await boss.evaluate(() => { for (const part of ['rows', 'icons', 'media']) document.documentElement.style.setProperty(`--r-${part}`, '0px'); });
   }
 
   // The edge above the chat sizes the chat in every layout, whatever the player shows
