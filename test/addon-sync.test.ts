@@ -154,3 +154,22 @@ test('at the end nothing is started again', () => {
   c.run(2);
   assert.deepEqual(c.since(n), []);
 });
+
+test('a player that comes after the clock has started says so once', () => {
+  const c = channel({ status: 'playing', position: 30 });
+  c.run(10);
+  assert.deepEqual(c.reports, [{ ready: true }]);
+});
+
+test('the end of a title that never named its length is its length, but not a jump of one person', () => {
+  const c = channel();
+  c.run(10);
+  const n = c.reports.length;
+  c.p.state = 'ended'; c.p.time = 200;
+  c.run(0.5);
+  assert.deepEqual(c.reports.slice(n), []);
+  c.p.time = c.w.position;
+  c.run(1);
+  assert.equal(c.reports.length, n + 1);
+  assert.ok(Math.abs(c.reports[n].duration! - c.w.position) < 1.5);
+});

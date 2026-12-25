@@ -9,7 +9,7 @@ A link that an add-on takes goes into the queue like any other address: the add-
 
 ## What an add-on may do
 
-An add-on is a program, so only use ones you trust. It runs in a page of its own with an address of its own. It cannot reach your chats, your identities or anything else of mumh5, and only connects to and embeds the hosts it names in its manifest; the browser blocks everything else. Settings shows these hosts, and before an add-on plays its first title after a click on Listen, mumh5 asks and names them again, because they see your IP address. With **Mumpeer only** it always asks.
+An add-on is a program, so only use ones you trust. It runs in a page of its own with an address of its own. It cannot reach your chats, your identities or anything else of mumh5. The browser lets it load from, connect to and embed only the hosts it names in its manifest. That is no wall against an add-on that means harm: WebRTC connections are not covered, and after a click it can open links to any site. Settings shows the hosts, and before an add-on plays its first title after a click on Listen, mumh5 asks and names them again, because they see your IP address. With **Mumpeer only** it always asks.
 
 What is inside a page that an add-on embeds is up to that page. Whoever writes or offers an add-on is responsible for keeping to the terms of the services it uses.
 

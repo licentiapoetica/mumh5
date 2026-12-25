@@ -652,8 +652,6 @@ async fn serve(
     Ok(result?)
 }
 
-/// Only files under `assets/` carry a content hash in their name. The page, the service worker,
-/// `version.json`, the manifest and the icons keep theirs across deploys and must stay fresh.
 /// The add-ons' address serves their pages and nothing else.
 async fn addon_pages(State(app): State<Shared>, req: Request, next: Next) -> Response {
     match &app.addons {
@@ -682,6 +680,8 @@ async fn app_page(State(app): State<Shared>, mut req: Request, next: Next) -> Re
         .is_some_and(|v| v.as_bytes().starts_with(b"text/html"));
     if page { addons.app_page(res) } else { res }
 }
+/// Only files under `assets/` carry a content hash in their name. The page, the service worker,
+/// `version.json`, the manifest and the icons keep theirs across deploys and must stay fresh.
 async fn cache_headers(req: Request, next: Next) -> Response {
     let hashed = req.uri().path().starts_with("/assets/");
     let mut res = next.run(req).await;

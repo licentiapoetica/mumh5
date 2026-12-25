@@ -89,7 +89,7 @@ async function startService(files = 'on') {
     cwd: path.resolve(MEDIA_SERVER_DIR!), stdio: ['ignore', process.env.VERBOSE ? 'inherit' : 'ignore', 'inherit'],
     env: {
       PATH: process.env.PATH, MEDIA_LOG: process.env.VERBOSE ? 'debug' : 'error', MEDIA_LISTEN: `${MEDIA_HOST}:${LISTEN}`, MEDIA_PUBLIC_URL: `http://${MEDIA_HOST}:${LISTEN}`,
-      MEDIA_DATA_DIR: path.join(dir, 'data'), MEDIA_ALLOW_HOSTS: '127.0.0.1', MEDIA_FILES: files, MEDIA_DIRECT: 'on', MUMBLE_ICE, MUMBLE_ICE_SECRET, ...(MUMPEER_API ? { MUMPEER_API, MUMPEER_API_SECRET } : {})
+      MEDIA_DATA_DIR: path.join(dir, 'data'), MEDIA_ALLOW_HOSTS: '127.0.0.1,localhost', MEDIA_FILES: files, MEDIA_DIRECT: 'on', MUMBLE_ICE, MUMBLE_ICE_SECRET, ...(MUMPEER_API ? { MUMPEER_API, MUMPEER_API_SECRET } : {})
     }
   });
   await until(() => fetch(`http://${MEDIA_HOST}:${LISTEN}/health`).then(r => r.ok, () => false), 'the media server');
@@ -623,6 +623,40 @@ try {
   await player(boss).getByRole('button', { name: 'Leave', exact: true }).click();
   await until(() => stations.size === 1, 'only bob to listen');
   ok('radio without a media connection, after consent, for each on their own');
+
+  // "Always" is for the station the question named, not for the next one someone adds
+  await player(bob).getByRole('button', { name: 'Leave', exact: true }).click();
+  await until(() => stations.size === 0, 'nobody to listen');
+  const listen = () => player(boss).getByRole('button', { name: 'Listen', exact: true }).click();
+  const leave = () => player(boss).getByRole('button', { name: 'Leave', exact: true }).click();
+  await listen();
+  await player(boss).getByRole('button', { name: 'Always', exact: true }).click();
+  await until(() => stations.size === 1, 'the station that is always allowed');
+  await leave();
+  await until(() => stations.size === 0, 'the station to end');
+  await listen();
+  await until(() => stations.size === 1, 'the station without a question');
+  await player(boss).getByRole('button', { name: 'Queue', exact: true }).click();
+  await dialog.getByLabel('Address', { exact: true }).fill(film.replace('film.mp4', 'station').replace('127.0.0.1', 'localhost'));
+  await dialog.getByRole('button', { name: 'Play now' }).click();
+  await dialog.getByRole('button', { name: 'Close' }).last().click();
+  await player(boss).getByText('from localhost').waitFor();
+  await until(() => stations.size === 0, 'the first station to end');
+  await delay(1500);
+  assert.equal(stations.size, 0, 'another station asks first');
+  await setting(boss, 'Chat and files', async d => {
+    await d.getByRole('button', { name: 'Ask again for 127.0.0.1' }).scrollIntoViewIfNeeded();
+    if (process.env.SHOTS_DIR) await boss.screenshot({ path: path.join(process.env.SHOTS_DIR, 'media-always.png') });
+    await d.getByRole('button', { name: 'Ask again for 127.0.0.1' }).click();
+    await d.getByText('because you chose Always').waitFor({ state: 'detached' });
+  });
+  await player(boss).getByRole('button', { name: 'Queue', exact: true }).click();
+  await dialog.getByLabel('Address', { exact: true }).fill(film.replace('film.mp4', 'station'));
+  await dialog.getByRole('button', { name: 'Play now' }).click();
+  await dialog.getByRole('button', { name: 'Close' }).last().click();
+  await player(boss).getByText('from 127.0.0.1').waitFor();
+  assert.equal(stations.size, 0, 'asked again after taking it back');
+  ok('Always is for one station and can be taken back');
 
   await settings(boss);
   await dialog.getByLabel('Media player in this channel').uncheck();

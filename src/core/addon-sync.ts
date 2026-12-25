@@ -28,6 +28,7 @@ export class AddonSync {
   private playing = false;
   private pushed = -Infinity;
   private readyAt = -Infinity;
+  private owesReady = true;
   private endedAt = -Infinity;
   private told: { duration: number; live: boolean } = { duration: 0, live: false };
 
@@ -60,6 +61,7 @@ export class AddonSync {
       this.asked = this.pushed = now;
       this.playing = playing;
       this.readyAt = this.endedAt = -Infinity;
+      this.owesReady = true;
       this.told = { duration: 0, live: false };
       this.follower.reset();
       this.fail(false);
@@ -73,6 +75,11 @@ export class AddonSync {
     if (s.duration && !s.live && Math.abs(s.duration - (w.duration ?? 0)) > 1 && Math.abs(s.duration - this.told.duration) > 1) {
       this.told.duration = s.duration;
       this.report(w.item, { duration: s.duration });
+    }
+    // Over where the channel is, without ever naming a length: what was played is the length
+    if (s.state === 'ended' && !s.live && !w.live && !w.duration && !s.duration && s.time > 0 && Math.abs(s.time - w.position) < 3 && !this.told.duration) {
+      this.told.duration = s.time;
+      this.report(w.item, { duration: s.time });
     }
     if (s.live && !w.live && !this.told.live) { this.told.live = true; this.report(w.item, { live: true }); }
 
@@ -104,8 +111,10 @@ export class AddonSync {
       if (to != null) { this.send({ type: 'seek', position: to }); return; }
       if (Math.abs(actual - w.position) > 3) return;
     }
-    // The clock starts with the first player that is there
-    if (waits && now - this.readyAt > 700) { this.readyAt = now; this.report(w.item, { ready: true }); }
+    // The clock starts with the first player that is there. One that comes later says so once, or a
+    // title without a length would count as played by nobody
+    if (waits ? now - this.readyAt > 700 : this.owesReady) { this.readyAt = now; this.report(w.item, { ready: true }); }
+    this.owesReady = waits;
   }
 }
 

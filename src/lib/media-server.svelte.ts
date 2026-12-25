@@ -79,7 +79,7 @@ export class MediaSession {
   features = $state<string[]>([]);
   /** The player for stations, while one plays */
   radio: RadioPlayer | null = null;
-  /** The add-ons and stations agreed to since the last click on Listen */
+  /** The add-ons and stations agreed to since the last click on Listen (see addonConsent) */
   private agreed = $state.raw<readonly string[]>([]);
   /** The add-on cannot play the current title here */
   addonFailed = $state(false);
@@ -372,15 +372,17 @@ export class MediaSession {
     return state?.item?.addon && addons.get(state.item.addon.id) && state.status !== 'stopped' ? { channel: state.id, item: state.item, status: state.status } : null;
   }
   /** An add-on connects to others than the media server. "Mumpeer only" promises that this does not
-   *  happen unnoticed, so there "always" does not count. */
+   *  happen unnoticed, so there no "always" counts. */
   get addonAllowed(): boolean {
     const key = this.addonConsent;
-    return !!key && (this.agreed.includes(key) || (store.settings.channelAddons === 'always' && store.settings.screenShareRoute !== 'relay-only'));
+    if (!key || this.agreed.includes(key)) return !!key;
+    return store.settings.screenShareRoute !== 'relay-only' && (store.settings.channelAddons === 'always' || store.settings.agreedPlayers.includes(key));
   }
-  /** What the person agrees to: an add-on, or one station. */
+  /** What the person agrees to: an add-on or the radio, and the hosts the question named. Another
+   *  station, or a new version of the add-on with other hosts, is another question. */
   private get addonConsent(): string {
     const id = this.addon?.item.addon?.id;
-    return id === RADIO ? `${RADIO} ${this.addonHosts[0]}` : id ?? '';
+    return id ? `${id} ${this.addonHosts.join(',')}` : '';
   }
   /** Who sees our address when the current title plays here. */
   get addonHosts(): readonly string[] {
@@ -388,7 +390,14 @@ export class MediaSession {
     if (addon?.id !== RADIO) return addons.get(addon?.id)?.hosts ?? [];
     try { return [new URL(addon.key).hostname]; } catch { return []; }
   }
-  agree(): void { this.agreed = [...this.agreed, this.addonConsent]; }
+  agree(always: boolean): void {
+    const key = this.addonConsent;
+    if (!key) return;
+    this.agreed = [...this.agreed, key];
+    if (!always || store.settings.agreedPlayers.includes(key)) return;
+    store.settings.agreedPlayers = [...store.settings.agreedPlayers, key];
+    store.saveSettings();
+  }
   /** Whether the media server sends media itself; otherwise listening needs no connection for it. */
   get sendsFiles(): boolean { return this.features.includes('files'); }
   report(item: string, fields: object): void { this.ask('report', { ...fields, item }).catch(() => {}); }

@@ -1,6 +1,6 @@
 <script lang="ts">
   import Icon from './Icon.svelte';
-  import { ADDON_LIMIT, ADDON_SUFFIX, type Addon } from '../core/addon.ts';
+  import { ADDON_LIMIT, ADDON_SUFFIX, RADIO, type Addon } from '../core/addon.ts';
   import { addons } from '../lib/addons.svelte.ts';
   import { t } from '../lib/i18n.svelte.ts';
   import { desktop } from '../lib/native.ts';
@@ -9,6 +9,15 @@
 
   // In the browser the operator chooses the add-ons, so there they are only shown
   const list = $derived(addons.list);
+  // What "Always" was chosen for, each a player and its hosts
+  const agreed = $derived(store.settings.agreedPlayers.map(key => {
+    const [id, hosts] = key.split(' ');
+    return { key, name: id === RADIO ? hosts : addons.get(id)?.name ?? id };
+  }));
+  function forget(key: string) {
+    store.settings.agreedPlayers = store.settings.agreedPlayers.filter(k => k !== key);
+    store.saveSettings();
+  }
   let picker = $state<HTMLInputElement>();
   let busy = $state(false);
   let status = $state('');
@@ -72,6 +81,15 @@
     <option value="ask">{t('addons.settingAsk')}</option>
     <option value="always">{t('addons.settingAlways')}</option>
   </select>
+  {#if store.settings.channelAddons === 'ask' && agreed.length}
+    <p class="help">{t('addons.agreed')}</p>
+    {#each agreed as { key, name } (key)}
+      <div class="addon">
+        <span>{name}</span>
+        <button class="icon-btn" aria-label={t('addons.askAgain', { name })} title={t('addons.askAgain', { name })} onclick={() => forget(key)}><Icon name="x" size={15} /></button>
+      </div>
+    {/each}
+  {/if}
 </div>
 
 <style>

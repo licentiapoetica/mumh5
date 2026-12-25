@@ -98,10 +98,6 @@
     ui.addonSlot = node;
     return { destroy: () => { if (ui.addonSlot === node) ui.addonSlot = null; } };
   }
-  function agree(always: boolean) {
-    if (addon) media.agree();
-    if (always) { store.settings.channelAddons = 'always'; store.saveSettings(); }
-  }
 </script>
 
 {#if player}
@@ -122,8 +118,8 @@
             {radio ? t('radio.ask', { host: media.addonHosts[0] }) : addon.hosts.length ? t('cm.addonAsk', { name: addon.name, hosts: addon.hosts.join(', ') }) : t('cm.addonAskLocal', { name: addon.name })}
             {#each addon.links as link (link.url)}<a href={link.url} target="_blank" rel="noopener noreferrer">{link.text}</a>{' '}{/each}
           </p>
-          <button class="btn small primary" onclick={() => agree(false)}>{radio ? t('radio.play') : t('cm.addonPlay')}</button>
-          {#if store.settings.screenShareRoute !== 'relay-only'}<button class="btn small" onclick={() => agree(true)}>{t('cm.addonAlways')}</button>{/if}
+          <button class="btn small primary" onclick={() => media.agree(false)}>{radio ? t('radio.play') : t('cm.addonPlay')}</button>
+          {#if store.settings.screenShareRoute !== 'relay-only'}<button class="btn small" onclick={() => media.agree(true)}>{t('cm.addonAlways')}</button>{/if}
         </div>
       {/if}
       <div class="top">
