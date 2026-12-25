@@ -45,7 +45,8 @@
     const strip = chatEl?.querySelector<HTMLElement>('.chat-tabs')?.offsetHeight ?? 0;
     // The row of other cameras under the picture
     const cams = chatEl?.querySelector<HTMLElement>('.stage.solo .tiles.strip')?.offsetHeight ?? 0;
-    return Math.max(LOG_MIN, (chatEl?.clientHeight ?? window.innerHeight) - composer - strip - STREAM_MIN - cams);
+    const player = chatEl?.querySelector<HTMLElement>(':scope > .channel-player')?.offsetHeight ?? 0;
+    return Math.max(LOG_MIN, (chatEl?.clientHeight ?? window.innerHeight) - composer - strip - STREAM_MIN - cams - player);
   };
   const here = (s: { server?: { id: string } | null } | null | undefined) => !!s && s.server?.id === session.server?.id;
   // Not while the picture is in a window of its own: then only a bar is left above the chat
@@ -78,7 +79,7 @@
   });
 </script>
 
-<section data-background class="chat" class:video-only={videoOnly} class:log-fixed={logFixed} aria-label={t('sound.group.chat')} bind:this={chatEl} style:--composer-h="{composerH}px" style:--player-min="{playerMin}px">
+<section data-background class="chat" class:video-only={videoOnly} class:log-fixed={logFixed} class:with-player={!!mediaPlayer && playerShown} aria-label={t('sound.group.chat')} bind:this={chatEl} style:--composer-h="{composerH}px" style:--player-min="{playerMin}px">
   <Background />
   <!-- Stacked layout: no title bar; the channel list above already names the channel -->
   {#if !videoOnly}
@@ -128,13 +129,28 @@
 
 <style>
   /* Stacked layout: room for about five lines of chat whatever the stream above takes */
-  .chat.video-only .logbox { min-height: 124px; flex-shrink: 0; }
+  .chat.video-only .logbox { min-height: var(--log-min); flex-shrink: 0; }
   /* Stacked layout: the shortest chat plus the message box (as tall as it is now) always fit, and
      the picture's bar and minimum too when one is shown; the channel list gives way instead */
-  .chat.video-only { --tabs-h: calc(var(--control-h) + 3px); min-height: calc(124px + var(--composer-h, 64px) + var(--tabs-h) + var(--player-min, 0px)); }
-  .chat.video-only:has(:global(.stage.solo .spot:not(.popped))) { min-height: calc(36px + 120px + 124px + var(--composer-h, 64px) + var(--tabs-h) + var(--player-min, 0px)); }
-  .chat.video-only:has(:global(.stage.solo .spot:not(.popped))):has(:global(.stage.solo .tiles.strip)) { min-height: calc(36px + 120px + 92px + 124px + var(--composer-h, 64px) + var(--tabs-h) + var(--player-min, 0px)); }
+  .chat.video-only { --log-min: 124px; --tabs-h: calc(var(--control-h) + 3px); min-height: calc(var(--log-min) + var(--composer-h, 64px) + var(--tabs-h) + var(--player-min, 0px)); }
+  .chat.video-only:has(:global(.stage.solo .spot:not(.popped))) { min-height: calc(36px + 120px + var(--log-min) + var(--composer-h, 64px) + var(--tabs-h) + var(--player-min, 0px)); }
+  .chat.video-only:has(:global(.stage.solo .spot:not(.popped))):has(:global(.stage.solo .tiles.strip)) { min-height: calc(36px + 120px + 92px + var(--log-min) + var(--composer-h, 64px) + var(--tabs-h) + var(--player-min, 0px)); }
+  /* A stream and the player's picture on a short window: a line of chat, and no row of other cameras, so the message box stays in view */
+  @media (max-height: 700px) {
+    .chat.video-only.with-player:has(:global(.media-stage)):has(:global(.stage.solo .spot:not(.popped))) { --log-min: 44px; min-height: calc(36px + 120px + var(--log-min) + var(--composer-h, 64px) + var(--tabs-h) + var(--player-min, 0px)); }
+    .chat.video-only.with-player:has(:global(.media-stage)) :global(.stage.solo:has(.spot:not(.popped))) { min-height: 156px; }
+    .chat.video-only.with-player:has(:global(.media-stage)) :global(.stage.solo .spot:not(.popped) ~ .tiles.strip) { display: none; }
+  }
   .logbox { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  /* Beside the channel list the player and the voice tiles share the room, and the chat keeps some
+     lines. The tiles give way before the player's picture, a large stream after it. */
+  .chat.with-player:not(.video-only) .logbox { min-height: min(124px, 16vh); }
+  .chat.with-player:not(.video-only) > :global(.stage:not(.collapsed)) { flex-shrink: 1000; min-height: 110px; }
+  .chat.with-player:not(.video-only) > :global(.stage.meeting:not(.collapsed)) { flex-shrink: 1; min-height: 200px; }
+  .chat.with-player:not(.video-only) > :global(.stage.meeting:has(.spot.popped)) { min-height: 0; }
+  .chat.with-player:not(.video-only):has(> :global(.stage.meeting)) > :global(.channel-player) { flex-shrink: 1000; }
+  /* No room for both pictures and the chat: the message box stays */
+  @media (max-height: 700px) { .chat.with-player:not(.video-only):has(> :global(.stage.meeting:not(.collapsed))) .logbox { min-height: 0; } }
   /* Dragged to a height of its own: the stream above takes what is left */
   /* Its own height, but it gives way (down to its minimum) when the window gets shorter */
   .chat.log-fixed .logbox { flex: 0 1 auto; }
