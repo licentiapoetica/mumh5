@@ -28,9 +28,17 @@ jobs:
       - run: npm ci
       - run: npm run check
       - run: npm test
-      # Release builds regenerate the notices before packaging, so a stale copy here only warns.
+      # Release builds regenerate the notices before packaging, so a stale copy here (exit code 2) only warns.
+      # Anything else, such as a package without a license text, would break the release build and fails here.
       - name: License notices
-        run: npm run notices -- --check || echo "::warning file=THIRD_PARTY_NOTICES.md::Out of date with the dependencies; run npm run notices"
+        run: |
+          code=0
+          npm run notices -- --check || code=$?
+          if [ "$code" -eq 2 ]; then
+            echo "::warning file=THIRD_PARTY_NOTICES.md::Out of date with the dependencies; run npm run notices"
+          else
+            exit "$code"
+          fi
       # The browser build can fail on what type checking and the tests accept (a name exported twice)
       - run: npm run build:web
 

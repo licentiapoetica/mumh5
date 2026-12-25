@@ -14,6 +14,8 @@ import { options as electronOptions } from './build-electron.mjs';
 
 const START = '<!-- npm-notices:start -->';
 const END = '<!-- npm-notices:end -->';
+// Exit code of --check for an outdated file; CI only warns on it. Real errors exit with 1.
+const STALE = 2;
 // Electron puts its own and Chromium's license files beside the executable.
 const SKIP = new Set(['electron']);
 const OWN_TEXTS = fileURLToPath(new URL('./notices/', import.meta.url));
@@ -170,7 +172,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   if (process.argv.includes('--check')) {
     if (next !== current) {
       console.error('THIRD_PARTY_NOTICES.md is out of date: run npm run notices');
-      process.exit(1);
+      process.exit(STALE);
     }
   } else if (next !== current) {
     writeFileSync(path, next);
