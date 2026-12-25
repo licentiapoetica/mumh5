@@ -37,6 +37,7 @@ All notable changes to mumh5. Versions follow the `version` in `package.json`.
 - The stacked layout keeps the message box and the picture of a stream visible however small the window or the chat is made, and the channel list can no longer be dragged over them.
 - Connecting while muted, or voice coming back to a server, no longer plays the mute or undeafen sound; unmuting plays the unmute sound instead of undeafen.
 - Settings tabs no longer run off the edge, and the identity setup no longer ends in an empty bar.
+- Times of an hour or more read as hours in the player for audio and video in the chat and on YouTube cards (1:15:00 instead of 75:00).
 
 ## 0.2.0 - 2026-10-17
 
