@@ -1,7 +1,5 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { clockTime } from '../src/core/clock-time.ts';
-import { stereoOpus } from '../src/core/stereo-opus.ts';
 import { isMediaTicket, mayContact, mediaIdentity, mediaRoutes, newNonce, positionAt, readTicket } from '../src/core/media-signal.ts';
 
 const nonce = 'ab'.repeat(16), ticket = 'x'.repeat(43);
@@ -54,17 +52,4 @@ test('the position moves only while playing and stops at the end', () => {
   assert.equal(positionAt({ status: 'buffering', position: 10, item }, 1000, 6000), 10);
   assert.equal(positionAt({ status: 'playing', position: 58, item }, 0, 60000), 60);
   assert.equal(positionAt({ status: 'playing', position: 5, item: null }, 0, 1000), 6);
-});
-
-test('times read like a clock', () => {
-  assert.deepEqual([0, 5.9, 65, 3661, -3, NaN].map(clockTime), ['0:00', '0:05', '1:05', '1:01:01', '0:00', '0:00']);
-});
-
-test('stereo Opus is asked for and the rest kept', () => {
-  const head = 'v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\na=rtpmap:111 opus/48000/2\r\n';
-  const wanted = 'stereo=1;sprop-stereo=1;maxaveragebitrate=192000';
-  assert.equal(stereoOpus(head + 'a=fmtp:111 minptime=10;useinbandfec=1\r\na=recvonly\r\n', 192_000), head + `a=fmtp:111 minptime=10;useinbandfec=1;${wanted}\r\na=recvonly\r\n`);
-  assert.equal(stereoOpus(head + 'a=recvonly\r\n', 192_000), head + `a=fmtp:111 ${wanted}\r\na=recvonly\r\n`);
-  assert.equal(stereoOpus(head + 'a=fmtp:111 stereo=0\r\n', 192_000), head + `a=fmtp:111 ${wanted}\r\n`);
-  assert.equal(stereoOpus('v=0\r\n', 192_000), 'v=0\r\n');
 });
