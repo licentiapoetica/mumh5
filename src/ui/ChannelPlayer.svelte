@@ -32,6 +32,7 @@
   let held = $state<number | null>(null);
   const position = $derived(held ?? media.position(id));
   let shared = $state<number | null>(null);
+  const part = (n: number, of: number) => of > 0 ? Math.min(1, Math.max(0, n / of)) : 0;
 
   const status = $derived.by(() => {
     if (!player) return '';
@@ -181,7 +182,7 @@
       {#if player.seekable && item?.duration}
         <div class="time">
           <span>{clockTime(position)}</span>
-          <input type="range" min="0" max={item.duration} step="1" value={position} disabled={!may?.control} aria-label={t('cm.position')}
+          <input class="slim" style:--part={part(position, item.duration)} type="range" min="0" max={item.duration} step="1" value={position} disabled={!may?.control} aria-label={t('cm.position')}
             aria-valuetext={t('stats.of', { n: clockTime(position), total: clockTime(item.duration) })}
             oninput={e => (held = Number(e.currentTarget.value))}
             onchange={e => { const at = Number(e.currentTarget.value); void media.command(id, 'seek', { position: at }).finally(() => (held = null)); }} />
@@ -210,7 +211,7 @@
           {#if listening}
             <button class="btn small" onclick={() => media.leave()}>{t('cm.leave')}</button>
             <button class="icon-btn" title={media.muted ? t('userBar.unmute') : t('userBar.mute')} aria-label={media.muted ? t('cm.unmute') : t('cm.mute')} aria-pressed={media.muted} onclick={() => media.toggleMute()}><Icon name={media.muted || !own ? 'volume-off' : 'volume'} size={16} /></button>
-            <input type="range" min="0" max="1" step="0.01" value={own} aria-label={t('cm.ownVolume')} title={t('cm.ownVolume')}
+            <input class="slim" style:--part={own} type="range" min="0" max="1" step="0.01" value={own} aria-label={t('cm.ownVolume')} title={t('cm.ownVolume')}
               oninput={e => media.setVolume(Number(e.currentTarget.value))} onchange={() => store.saveSettings()} />
           {:else}
             <button class="btn small primary" title={t('cm.listenHint')} onclick={() => media.listen(id)}>{item?.kind === 'video' ? t('cm.watch') : t('cm.listen')}</button>
@@ -219,7 +220,7 @@
         {#if may?.control}
           <label class="mine all" title={t('cm.sharedVolumeHint')}>
             <span>{t('cm.sharedVolume')}</span>
-            <input type="range" min="0" max={player.maxVolume} step="1" value={shared ?? player.volume}
+            <input class="slim" style:--part={part(shared ?? player.volume, player.maxVolume)} type="range" min="0" max={player.maxVolume} step="1" value={shared ?? player.volume}
               oninput={e => (shared = Number(e.currentTarget.value))}
               onchange={e => { void media.command(id, 'volume', { value: Number(e.currentTarget.value) }).finally(() => (shared = null)); }} />
             <span class="n">{shared ?? player.volume}%</span>
@@ -272,7 +273,9 @@
   .mine input { flex: 1; min-width: 60px; }
   .all { margin: 0; font-size: 12px; font-weight: 400; color: var(--text-dim); }
   .n { width: 34px; text-align: right; font-variant-numeric: tabular-nums; }
-  input[type='range'] { height: 16px; min-width: 0; padding: 0; accent-color: var(--accent); }
+  input[type='range'] { min-width: 0; }
+  /* Without the right to control it only shows the time */
+  input:disabled { cursor: default; opacity: 0.5; }
   .error { margin: 6px 0 0; font-size: 12px; color: var(--danger); }
   .link { color: var(--link); font-size: 12px; }
 </style>

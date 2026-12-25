@@ -8,6 +8,7 @@ export const ICON_PATHS: Record<string, string> = {
   'volume-off': 'M3 9v6h4l5 4V5L7 9zM16 9l6 6M22 9l-6 6',
   settings: 'M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6',
   plus: 'M12 5v14M5 12h14',
+  pencil: 'M4 20v-4L16 4l4 4L8 20zM13 7l4 4',
   pipette: 'M12 6l6 6M14 4l2-2 6 6-2 2M13 7l-8 8v4h4l8-8M5 19l-2 2',
   play: 'M7 4l14 8-14 8z',
   pause: 'M8 4v16M16 4v16',

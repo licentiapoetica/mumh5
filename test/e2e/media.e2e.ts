@@ -274,6 +274,9 @@ try {
     const look = (what: string, prop: string) => boss.locator(what).first().evaluate((e, p) => getComputedStyle(e).getPropertyValue(p), prop);
     for (const what of ['.media-row .line', '.channel-player .skip', '.channel-player .top > :first-child']) assert.equal(await look(what, 'border-top-left-radius'), '5px', what);
     assert.equal(await look('.channel-player .btn.small', 'font-size'), '12px');
+    const film90 = player(boss).getByLabel('Position');
+    const [part, value] = await film90.evaluate((e: HTMLInputElement) => [Number(getComputedStyle(e).getPropertyValue('--part')), Number(e.value)]);
+    assert.ok(Math.abs(part! - value! / 90) < 0.02, `the played part is colored: ${part} at ${value} s`);
     if (process.env.SHOTS_DIR) await boss.screenshot({ path: path.join(process.env.SHOTS_DIR, 'media-tree.png') });
     await boss.evaluate(() => { for (const part of ['rows', 'icons', 'media']) document.documentElement.style.setProperty(`--r-${part}`, '0px'); });
   }
