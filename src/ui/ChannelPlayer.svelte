@@ -11,6 +11,7 @@
   import { session } from '../lib/session.svelte.ts';
   import { store } from '../lib/settings.svelte.ts';
   import { ui } from '../lib/ui.svelte.ts';
+  import { spare } from '../lib/spare.ts';
 
   // The media player of your channel, above the chat: the picture, when there is one, and the
   // controls right under it. Shared controls ask the media server, which decides for everyone;
@@ -57,7 +58,34 @@
   let video = $state<HTMLVideoElement>();
   let height = $state(Number((() => { try { return localStorage.getItem('mumh5.mediaHeight'); } catch { return null; } })()) || 300);
 
-  const maxHeight = () => Math.max(200, window.innerHeight - 380);
+  // As tall as the picture can get until the chat is at its minimum. Under a stream with a
+  // chat of a chosen height, the stream's picture gives the room instead.
+  const room = () => {
+    const chat = section?.parentElement;
+    if (!chat || !frame) return Infinity;
+    const giving = chat.querySelector<HTMLElement>(chat.classList.contains('log-fixed') ? ':scope > .stage' : ':scope > .logbox');
+    return Math.max(pictureMin, frame.offsetHeight + (giving ? spare(giving) : 0));
+  };
+
+  let section = $state<HTMLElement>();
+  // The handle sits on the edge to the chat: under the controls, and under the tabs when only
+  // they are between. Measured, since an empty stream area takes no room.
+  let tabsUnder = $state(0);
+  $effect(() => {
+    const own = section, chat = own?.parentElement;
+    if (!own || !chat) return;
+    const place = () => {
+      const tabs = chat.querySelector<HTMLElement>(':scope > .tabs-wrap'), log = chat.querySelector<HTMLElement>(':scope > .logbox');
+      const touches = !!tabs && !!log && Math.abs(tabs.getBoundingClientRect().top - own.getBoundingClientRect().bottom) < 1;
+      tabsUnder = touches ? tabs.offsetHeight : 0;
+    };
+    const sized = new ResizeObserver(place);
+    const watch = () => { sized.disconnect(); for (const el of chat.children) sized.observe(el); place(); };
+    const children = new MutationObserver(watch);
+    children.observe(chat, { childList: true });
+    watch();
+    return () => { sized.disconnect(); children.disconnect(); };
+  });
 
   function fullscreen() {
     if (document.fullscreenElement) void document.exitFullscreen();
@@ -83,7 +111,7 @@
   // Players of add-ons get 200; other pictures leave more of a short window to the channel list
   const pictureMin = $derived(addon ? 200 : 120);
   let barHeight = $state(0);
-  $effect(() => { minHeight = barHeight + (showsPicture ? pictureMin : 0); });
+  $effect(() => { minHeight = barHeight + 1 + (showsPicture ? pictureMin : 0); });
   $effect(() => () => { minHeight = 0; });
 
   $effect(() => {
@@ -101,12 +129,12 @@
 </script>
 
 {#if player}
-  <section class="channel-player" aria-label={t('cm.title')} data-media-status={player.status} style:min-height="{minHeight}px">
+  <section class="channel-player" aria-label={t('cm.title')} data-media-status={player.status} style:min-height="{minHeight}px" bind:this={section}>
     {#if showsPicture}
-      <div class="media-stage" role="group" aria-label={t('cm.picture')} bind:this={frame} style:height="{Math.max(height, pictureMin)}px" style:min-height="{pictureMin}px">
+      <div class="media-stage" class:over-tabs={tabsUnder > 0} role="group" aria-label={t('cm.picture')} bind:this={frame} style:height="{Math.max(height, pictureMin)}px" style:min-height="{pictureMin}px" style:--to-chat="{barHeight + 1 + tabsUnder}px">
         {#if addon}<div class="pic" use:slot></div>
         {:else}<div class="pic"><ZoomView stream={media.picture} bind:video ondblclick={fullscreen} /></div>{/if}
-        <ResizeHandle bind:width={height} edge="bottom" min={pictureMin} max={maxHeight} initial={300} storageKey="mumh5.mediaHeight" label={t('cm.resize')} />
+        <ResizeHandle bind:width={height} edge="bottom" min={pictureMin} max={() => window.innerHeight} {room} initial={300} storageKey="mumh5.mediaHeight" label={t('cm.resize')} />
       </div>
     {/if}
     <div class="bar" bind:offsetHeight={barHeight}>
@@ -208,6 +236,10 @@
   .channel-player { position: relative; flex: 0 1 auto; display: flex; flex-direction: column; border-bottom: 1px solid var(--line); background: var(--bg-1); color: var(--text); font-size: 13px; }
   .media-stage { position: relative; flex: 0 1 auto; display: flex; flex-direction: column; background: #000; }
   .media-stage:fullscreen { height: 100% !important; }
+  .media-stage > :global(.resize.bottom) { bottom: calc(-4px - var(--to-chat)); }
+  /* Below the tabs, clear of them and their scrollbar, like the channel list's handle (ChatTabs.svelte) */
+  .media-stage.over-tabs > :global(.resize.bottom) { bottom: calc(-7px - var(--to-chat)); --line-at: 0px; }
+  .media-stage:fullscreen > :global(.resize) { display: none; }
   .pic { position: relative; flex: 1; min-height: 0; display: flex; overflow: hidden; }
   .bar { flex: none; padding: 8px 12px; }
   .ask { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; color: var(--text-dim); }
@@ -236,7 +268,7 @@
   .icon-btn:disabled { opacity: 0.4; }
   .icon-btn.on { color: var(--accent-hover); }
   sup { position: absolute; right: 2px; top: 2px; font-size: 9px; font-weight: 700; line-height: 1; }
-  .mine { flex: 0 1 230px; display: flex; align-items: center; gap: 6px; }
+  .mine { flex: 1 1 160px; max-width: 230px; display: flex; align-items: center; gap: 6px; }
   .mine input { flex: 1; min-width: 60px; }
   .all { margin: 0; font-size: 12px; font-weight: 400; color: var(--text-dim); }
   .n { width: 34px; text-align: right; font-variant-numeric: tabular-nums; }

@@ -15,6 +15,7 @@
   import ZoomView from './ZoomView.svelte';
   import { PictureWindow } from '../lib/picture-window.svelte.ts';
   import { t } from '../lib/i18n.svelte.ts';
+  import { spare } from '../lib/spare.ts';
 
   // People in your voice channel as tiles. Shown on windows too narrow for the member list
   // (always), and on any window while someone in the channel shares something. A screen is shown
@@ -97,7 +98,14 @@
   const stored = (key: string, fallback: number) => { try { return Number(localStorage.getItem(key)) || fallback; } catch { return fallback; } };
   let tilesHeight = $state(stored('mumh5.stageHeight', 210));
   let meetingHeight = $state(stored('mumh5.stageHeightMeeting', 460));
+  let stage = $state<HTMLElement>();
   const maxHeight = () => Math.max(160, window.innerHeight - 220);
+  // With a media player above: until the chat, and for a large stream the player's picture, are at their minimum
+  const room = () => {
+    const player = stage?.parentElement?.querySelector<HTMLElement>(':scope > .channel-player');
+    const log = stage?.parentElement?.querySelector<HTMLElement>(':scope > .logbox');
+    return stage && player && log ? stage.offsetHeight + spare(log) + (focused ? spare(player) : 0) : Infinity;
+  };
 
   // The tiles fill the stage completely, like a meeting's tile view: rows of equal tiles, with
   // the number of columns chosen so the tiles come closest to a 16:9 shape. A last row with
@@ -362,13 +370,13 @@
     {/if}
   </section>
 {:else if visible && self}
-  <section class="stage" class:meeting={!!focused} class:collapsed aria-label={t('stage.voiceChannel')}
+  <section class="stage" class:meeting={!!focused} class:collapsed aria-label={t('stage.voiceChannel')} bind:this={stage}
     style:height={collapsed || (focused && popped) ? undefined : `${focused ? meetingHeight : tilesHeight}px`}>
     {#if !collapsed && !(focused && popped)}
       {#if focused}
-        <ResizeHandle bind:width={meetingHeight} edge="bottom" min={240} max={maxHeight} initial={460} storageKey="mumh5.stageHeightMeeting" label={t('stage.resizeMeeting')} />
+        <ResizeHandle bind:width={meetingHeight} edge="bottom" min={240} max={maxHeight} {room} initial={460} storageKey="mumh5.stageHeightMeeting" label={t('stage.resizeMeeting')} />
       {:else}
-        <ResizeHandle bind:width={tilesHeight} edge="bottom" min={110} max={maxHeight} initial={210} storageKey="mumh5.stageHeight" label={t('stage.resizeTiles')} />
+        <ResizeHandle bind:width={tilesHeight} edge="bottom" min={110} max={maxHeight} {room} initial={210} storageKey="mumh5.stageHeight" label={t('stage.resizeTiles')} />
       {/if}
     {/if}
     <header>

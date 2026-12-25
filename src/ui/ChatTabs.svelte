@@ -25,27 +25,31 @@
   // A gradient flows from the list into the bar, so the line between them goes
   const seam = $derived(mode === 'tree' && areaBackground('tree')?.style.design === 'gradient');
   let bar = $state<HTMLElement>();
-  // The list's resize handle moves under this bar while the bar touches the list. Measured,
-  // since an empty stream area can stand between them in the page without taking room.
+  // The list's resize handle moves under this bar while nothing between them has a height of its
+  // own to drag: the edge above the chat always sizes the chat. A media player without a picture
+  // moves along. Measured, since an empty stream area can stand between without taking room.
   $effect(() => {
     const own = bar, stack = own?.closest<HTMLElement>('.stack');
     const tree = stack?.querySelector<HTMLElement>(':scope > .tree');
-    const chat = own?.parentElement, log = chat?.querySelector<HTMLElement>(':scope > .logbox');
+    const chat = own?.parentElement;
     if (!own || !stack || !tree || !chat) return;
     const place = () => {
       stack.classList.toggle('tabs-under-list', Math.abs(own.getBoundingClientRect().top - tree.getBoundingClientRect().bottom) < 1);
-      stack.style.setProperty('--tab-bar', `${own.offsetHeight}px`);
+      const other = chat.querySelector(':scope > .channel-player > .media-stage, :scope > .logbox > .resize');
+      stack.style.setProperty('--list-reach', `${other ? 0 : own.getBoundingClientRect().bottom - tree.getBoundingClientRect().bottom}px`);
+      stack.classList.toggle('list-over-chat', !other);
     };
     const sized = new ResizeObserver(place);
-    for (const el of [own, tree, log]) if (el) sized.observe(el);
-    // A stream area coming or going moves the bar
-    const children = new MutationObserver(place);
+    const watch = () => { sized.disconnect(); for (const el of [tree, ...chat.children]) sized.observe(el); place(); };
+    // A stream area or the media player coming or going moves the bar
+    const children = new MutationObserver(watch);
     children.observe(chat, { childList: true });
+    watch();
     return () => {
       sized.disconnect();
       children.disconnect();
-      stack.classList.remove('tabs-under-list');
-      stack.style.removeProperty('--tab-bar');
+      stack.classList.remove('tabs-under-list', 'list-over-chat');
+      stack.style.removeProperty('--list-reach');
     };
   });
   // Two gradients never round to the same colors, so a gradient is one box over the list and the
@@ -154,7 +158,7 @@
   :global(.stack.tabs-under-list > .tree) { border-bottom-width: 0; --tree-line: 0px; }
   :global(.stack.tabs-under-list) .chat-tab { background-image: linear-gradient(var(--line), var(--line)); background-size: 100% 1px; background-repeat: no-repeat; background-origin: border-box; }
   /* The handle's line replaces the bar's lower border; its grab area lies below, clear of the tabs and their scrollbar */
-  :global(.stack.tabs-under-list > .tree > .resize.bottom) { bottom: calc(-7px - var(--tree-line, 1px) - var(--tab-bar, 0px)); --line-at: 0px; }
+  :global(.stack.list-over-chat > .tree > .resize.bottom) { bottom: calc(-7px - var(--tree-line, 1px) - var(--list-reach, 0px)); --line-at: 0px; }
   :global(.stack:has(.tabs-wrap.seam) .tree-bg) { overflow: hidden; }
   /* will-change: each piece gets its own layer, so both are blended the same way and round alike */
   :global(.stack:has(.tabs-wrap.seam) .tree-bg > .background-art) { bottom: auto; height: calc(var(--seam-list, 100%) + var(--seam-bar, 0px)); will-change: transform; }

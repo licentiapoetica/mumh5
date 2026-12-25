@@ -254,6 +254,54 @@ try {
   }
   ok('both see and hear it');
 
+  // The edge above the chat sizes the chat in every layout, whatever the player shows
+  {
+    const layout = (name: string) => setting(boss, 'Appearance', d => d.getByRole('radio', { name }).click());
+    const list = boss.getByRole('separator', { name: 'Resize channel list' }), picture = boss.getByRole('separator', { name: 'Height of the picture' });
+    const log = () => box(boss.locator('.logbox')), tree = () => box(boss.locator('.stack > .tree')), stage = () => box(boss.locator('.media-stage'));
+    const drag = async (handle: typeof list, by: number) => {
+      const b = await box(handle), x = b.x + b.width / 2, y = b.y + b.height / 2;
+      await boss.mouse.move(x, y);
+      await boss.mouse.down();
+      await boss.mouse.move(x, y + by, { steps: 4 });
+      await boss.mouse.up();
+    };
+    const near = (a: number, b: number, what: string) => assert.ok(Math.abs(a - b) <= 2, `${what}: ${a}, not ${b}`);
+    near((await box(picture)).y, (await log()).y - 1, 'handle at the chat');
+    const before = [(await tree()).height, (await stage()).height, (await log()).height];
+    await drag(picture, -80);
+    assert.deepEqual((await tree()).height, before[0], 'the channel list stays');
+    near((await stage()).height, before[1]! - 80, 'the picture gives');
+    near((await log()).height, before[2]! + 80, 'the chat gets it');
+    // Far past the end it stops where the chat has its minimum
+    await drag(picture, 600);
+    near((await log()).height, 124, 'the shortest chat');
+    await picture.dblclick();
+    await player(boss).getByRole('button', { name: 'Hide the picture' }).click();
+    await picture.waitFor({ state: 'detached' });
+    await until(async () => Math.abs((await box(list)).y - (await log()).y + 1) <= 2, 'the list\'s handle at the chat');
+    const small = [(await tree()).height, (await log()).height];
+    await drag(list, 60);
+    near((await tree()).height, small[0]! + 60, 'the list gets it');
+    near((await log()).height, small[1]! - 60, 'the chat gives');
+    await list.dblclick();
+    await player(boss).getByRole('button', { name: 'Show the picture' }).click();
+    await until(async () => Math.abs((await box(list)).y - (await stage()).y) < 8, 'the list\'s handle back at the list');
+    // Voice tiles, player and chat share a small window
+    await layout('Modern');
+    near((await box(picture)).y + 4, (await log()).y, 'handle at the chat without tabs');
+    for (const [width, height] of [[900, 600], [390, 760]] as const) {
+      await boss.setViewportSize({ width, height });
+      await boss.locator('.stage .tile').first().waitFor();
+      await until(async () => (await log()).height >= 95, `some chat at ${width}`);
+      const composer = await box(boss.locator('.composer'));
+      assert.ok(composer.y + composer.height <= height + 1, `the message box stays in view at ${width}`);
+    }
+    await boss.setViewportSize({ width: 1280, height: 900 });
+    await layout('Stacked');
+  }
+  ok('sizes in every layout');
+
   // The picture: a window of its own, then hidden, which also stops it on the wire
   const [popup] = await Promise.all([bob.waitForEvent('popup'), player(bob).locator('button[title*="window"]').first().click()]);
   await until(() => popup.locator('video').first().evaluate((v: HTMLVideoElement) => v.videoWidth > 0), 'the picture in its window');
