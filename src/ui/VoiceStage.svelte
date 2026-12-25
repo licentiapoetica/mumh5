@@ -13,9 +13,7 @@
   import ResizeHandle from './ResizeHandle.svelte';
   import ShareStats from './ShareStats.svelte';
   import ZoomView from './ZoomView.svelte';
-  import { popupContent, raiseWindow } from '../lib/popup-look.ts';
-  import { watchPopup } from '../lib/popup-watch.ts';
-  import { mount, unmount } from 'svelte';
+  import { PictureWindow } from '../lib/picture-window.svelte.ts';
   import { t } from '../lib/i18n.svelte.ts';
 
   // People in your voice channel as tiles. Shown on windows too narrow for the member list
@@ -204,68 +202,21 @@
     else frame?.requestFullscreen().catch(() => {});
   }
 
-  // The large picture in a window of its own, to put on another screen. The window is an
-  // empty page that gets the same stream; sound keeps coming from the main window.
-  let popup: Window | null = null;
-  let popView: ReturnType<typeof mount> | null = null;
-  let disposePopup: (() => void) | null = null;
-  let popWatch: AbortController | null = null;
-  // Props of the picture in the window; it follows them like any component
-  const popProps = $state<{ stream: MediaStream | null; mirror: boolean; ondblclick?: () => void }>({ stream: null, mirror: false });
+  // The large picture in a window of its own
   let spotVideo = $state<HTMLVideoElement>();
+  const popup = new PictureWindow({
+    name: 'mumh5-stream',
+    onchange: open => { share.poppedOut = open; },
+    // Refused (a pop-up blocker, or an app build that predates this). The floating
+    // picture-in-picture window needs no permission where the browser has it.
+    blocked: () => {
+      if (document.pictureInPictureEnabled && spotVideo) spotVideo.requestPictureInPicture().catch(() => { share.error = t('stage.popFailed'); });
+      else share.error = t('stage.popBlocked');
+    },
+    failed: () => { share.error = t('stage.popFailed'); }
+  });
   const popped = $derived(share.poppedOut);
-  function popOut() {
-    if (popup && !popup.closed) return raiseWindow(popup, 'mumh5-stream');
-    const w = window.open('', 'mumh5-stream', 'popup,width=960,height=600');
-    if (!w) {
-      // Refused (a pop-up blocker, or an app build that predates this). The floating
-      // picture-in-picture window needs no permission where the browser has it.
-      if (document.pictureInPictureEnabled && spotVideo) {
-        spotVideo.requestPictureInPicture().catch(() => { share.error = t('stage.popFailed'); });
-      } else {
-        share.error = t('stage.popBlocked');
-      }
-      return;
-    }
-    popup = w;
-    share.poppedOut = true;
-    // An empty or failed window goes back to the stage
-    const failed = () => {
-      if (popup !== w) return;
-      popIn();
-      share.error = t('stage.popFailed');
-    };
-    try {
-      const doc = w.document;
-      const { content, dispose } = popupContent(w, 'mumh5-stream');
-      disposePopup = dispose;
-      content.style.cssText += 'position:relative;display:flex;overflow:hidden;background:#000;user-select:none';
-      popProps.stream = focused;
-      popProps.ondblclick = () => { if (doc.fullscreenElement) doc.exitFullscreen(); else content.requestFullscreen().catch(() => {}); };
-      popView = mount(ZoomView, { target: content, props: popProps });
-      const watching = popWatch = new AbortController();
-      w.addEventListener('pagehide', () => { if (popup === w) closePopup(); }, { signal: watching.signal });
-      watchPopup(w, content, failed, watching.signal);
-    } catch (err) {
-      console.error('Stream window failed', err);
-      failed();
-    }
-  }
-  function closePopup() {
-    popWatch?.abort();
-    popWatch = null;
-    if (popView) unmount(popView);
-    popView = null;
-    disposePopup?.();
-    disposePopup = null;
-    popup = null;
-    share.poppedOut = false;
-  }
-  function popIn() {
-    const w = popup;
-    closePopup();
-    w?.close();
-  }
+  const popOut = () => popup.show(focused);
   const yours = (kind: string) => kind === 'camera' ? t('stage.yourCamera') : t('stage.yourScreen');
   const watchingTitle = (kind: string | null) => kind === 'camera' ? t('stage.watchingCamera') : t('stage.watchingScreen');
   function tileTitle(stream: boolean, focusedTile: boolean, sharing: string | undefined, name: string, isSelf: boolean): string {
@@ -288,12 +239,12 @@
     const stream = focused;
     const title = focus === self?.session ? yours(focusKind) : focusUser ? store.displayName(focusUser) : t('stage.screenShare');
     if (!popped) return;
-    if (!stream) return popIn();
-    if (popProps.stream !== stream) popProps.stream = stream;
-    popProps.mirror = focusMirror;
-    if (popup) popup.document.title = `${title} - mumh5`;
+    if (!stream) return popup.close();
+    if (popup.props.stream !== stream) popup.props.stream = stream;
+    popup.props.mirror = focusMirror;
+    popup.title(title);
   });
-  $effect(() => () => popIn());
+  $effect(() => () => popup.close());
 </script>
 
 {#if share.error}<div class="bar bad" role="alert"><span>{statusText(share.error)}</span><button class="btn" onclick={() => (share.error = '')}>{t('common.dismiss')}</button></div>{/if}
@@ -328,7 +279,7 @@
             aria-label={t('stage.volume')} title={t('stage.volume')} />
         {/if}
         {#if popped}
-          <button class="btn small" onclick={popIn}>{t('stage.bringBack')}</button>
+          <button class="btn small" onclick={() => popup.close()}>{t('stage.bringBack')}</button>
         {:else}
           <button class="icon-btn" title={t('stage.popOut')} aria-label={t('stage.popOut')} onclick={popOut}><Icon name="popout" size={16} /></button>
           <button class="icon-btn" title={t('common.fullScreen')} aria-label={t('common.fullScreen')} onclick={fullscreen}><Icon name="expand" size={16} /></button>
