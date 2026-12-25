@@ -254,6 +254,24 @@ try {
   }
   ok('both see and hear it');
 
+  // The tree line runs on past the row that says what plays
+  {
+    const line = await boss.evaluate(() => {
+      const row = document.querySelector('.media-row')!, r = (e: Element) => e.getBoundingClientRect();
+      const piece = r(row.querySelector('.trunk')!), stem = r(row.parentElement!.querySelector(':scope > .row > .stem')!), next = r(row.parentElement!.querySelector('.users .branch')!);
+      return [piece.top - stem.bottom, next.top - piece.bottom, piece.left - stem.left, next.left - piece.left];
+    });
+    assert.ok(line.every(gap => Math.abs(gap) < 1), `no gap in the tree line: ${line}`);
+    const hovered = async (what: string) => {
+      const el = boss.locator(what).first();
+      await el.hover();
+      await delay(200);
+      return el.evaluate(e => getComputedStyle(e).backgroundColor);
+    };
+    assert.equal(await hovered('.media-row .line'), await hovered('.sidebar .row.user:not(.self)'), 'the same hover color as the rows around it');
+    if (process.env.SHOTS_DIR) await boss.screenshot({ path: path.join(process.env.SHOTS_DIR, 'media-tree.png') });
+  }
+
   // The edge above the chat sizes the chat in every layout, whatever the player shows
   {
     const layout = (name: string) => setting(boss, 'Appearance', d => d.getByRole('radio', { name }).click());

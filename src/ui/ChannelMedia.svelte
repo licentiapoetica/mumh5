@@ -30,8 +30,9 @@
 
 <style>
   .line { display: flex; align-items: center; gap: 5px; width: 100%; min-height: 22px; padding-right: 8px; font-size: 12px; text-align: left; color: var(--text-faint); }
-  button.line { color: var(--text-dim); }
-  button.line:hover { color: var(--text); background: var(--bg-hover); }
+  /* The same tint and timing as the channels and people around it (ChannelNode.svelte) */
+  button.line { color: var(--text-dim); transition: background 260ms var(--ease), color 260ms var(--ease); }
+  button.line:hover { color: var(--text); background: color-mix(in srgb, var(--accent) 9%, transparent); transition-duration: 70ms; }
   .what { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .people { flex: none; display: inline-flex; align-items: center; gap: 3px; color: var(--text-dim); font-variant-numeric: tabular-nums; }
   .live { flex: none; padding: 0 4px; font-size: 10px; font-weight: 700; line-height: 14px; color: #fff; background: var(--danger); }
