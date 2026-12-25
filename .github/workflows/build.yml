@@ -28,6 +28,17 @@ jobs:
       - run: npm ci
       - run: npm run check
       - run: npm test
+      # Release builds regenerate the notices before packaging, so a stale copy here (exit code 2) only warns.
+      # Anything else, such as a package without a license text, would break the release build and fails here.
+      - name: License notices
+        run: |
+          code=0
+          npm run notices -- --check || code=$?
+          if [ "$code" -eq 2 ]; then
+            echo "::warning file=THIRD_PARTY_NOTICES.md::Out of date with the dependencies; run npm run notices"
+          else
+            exit "$code"
+          fi
       # The browser build can fail on what type checking and the tests accept (a name exported twice)
       - run: npm run build:web
 
@@ -129,6 +140,8 @@ jobs:
         shell: bash
         run: npm version "$(node -p "require('./package.json').version.split('-')[0]")-snapshot.${GITHUB_RUN_NUMBER}" --no-git-tag-version
       - run: npm run build
+      # The notices ship in the app; write them from exactly these dependencies.
+      - run: npm run notices
       # The updater reads its feed (the snapshot release of this repository) from the packaged app
       - name: Package desktop app
         shell: bash # PowerShell splits -c.publish.url at the dot
