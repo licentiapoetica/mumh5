@@ -41,6 +41,13 @@ jobs:
           fi
       # The browser build can fail on what type checking and the tests accept (a name exported twice)
       - run: npm run build:web
+      # The interface in the runner's own Chrome; these need no Mumble server
+      - name: Browser tests
+        env:
+          CHROMIUM_PATH: /usr/bin/google-chrome
+        run: |
+          npm run test:e2e:private-chats
+          npm run test:e2e:media-cards
 
   # The web gateway (crates/web and the crates it uses). The workspace tests build crates/core with
   # its video feature, hence libvpx; the gateway itself does not need it.

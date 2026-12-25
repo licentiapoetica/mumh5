@@ -21,6 +21,10 @@ try {
     const client = new MumbleClient(createCodec());
     for (let id = 0; id < 20; id++) client.channels.set(id, { id, parent: id === 0 ? null : 0, name: `Channel ${id}`, description: '', descriptionHash: null,
       position: id, temporary: false, links: new Set(), maxUsers: 0, canEnter: true });
+    // The first tab is the channel you are in
+    client.users.set(1, { session: 1, name: 'test', userId: null, channelId: 5, mute: false, deaf: false, suppress: false, selfMute: false, selfDeaf: false,
+      prioritySpeaker: false, recording: false, comment: '', commentHash: null, chosenName: '', displayName: '', texture: null, textureHash: null, hash: '' });
+    client.session = 1;
     session.client = client;
     session.server = { id: 'fixture', label: 'Test server', host: 'localhost', port: 64738, username: 'test', password: '' };
     session.status = 'connected';
@@ -76,7 +80,7 @@ try {
       if (tabbed) {
         await tabs.waitFor();
         assert.equal(await tabs.getByRole('tab').count(), 4, `${where}: the channel and three private chats`);
-        assert.match(await tabs.getByRole('tab').first().textContent() ?? '', /Channel 5/, `${where}: the first tab is the channel shown last`);
+        assert.match(await tabs.getByRole('tab').first().textContent() ?? '', /Channel 5/, `${where}: the first tab is the channel you are in`);
         assert.equal(await tabs.getByRole('tab', { name: /Person 100/ }).getAttribute('aria-selected'), 'true');
         assert.equal(await page.locator('.sidebar .dm-row').count(), 0, `${where}: no second list in the channel tree`);
         await tabs.getByRole('tab').first().click();
