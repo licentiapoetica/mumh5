@@ -53,9 +53,13 @@ try {
     const chunks: Blob[] = [];
     recorder.ondataavailable = event => chunks.push(event.data);
     const stopped = new Promise<void>(resolve => { recorder.onstop = () => resolve(); });
-    recorder.start();
-    canvas.getContext('2d')!.fillRect(30, 30, 40, 40);
-    await new Promise(resolve => setTimeout(resolve, 200));
+    // Until a picture is in it: a busy machine may capture none for a while, and the video would be empty
+    recorder.start(100);
+    for (let i = 0; i < 200 && !chunks.some(chunk => chunk.size); i++) {
+      canvas.getContext('2d')!.fillRect(30 + i % 40, 30, 40, 40);
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    if (!chunks.some(chunk => chunk.size)) throw new Error('The test video could not be recorded');
     recorder.stop(); await stopped; stream.getTracks().forEach(track => track.stop());
     const specimens = [
       ['song.wav', 'audio/wav', new Blob([wav], { type: 'audio/wav' })],
