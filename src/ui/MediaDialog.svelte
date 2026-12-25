@@ -180,7 +180,7 @@
             {/if}
           {/if}
           {#if may?.source}
-            {@render tool('settings', t('cm.rename'), () => rename(i))}
+            {@render tool('pencil', t('cm.rename'), () => rename(i))}
             {#if i.url}{@render tool('link', t('cm.changeAddress'), () => changeUrl(i))}{/if}
             {@render tool('trash', t('cm.removeNamed', { name: i.title }), () => remove(i))}
           {/if}
@@ -196,7 +196,7 @@
           {#if may?.queue}
             {#if may.control}{@render tool('play', t('cm.playNamed', { name: p.name }), () => run('playlist.load', { playlist: p.id, replace: true, play: true }), !p.items.length)}{/if}
             {@render tool('plus', t('cm.queueNamed', { name: p.name }), () => run('playlist.load', { playlist: p.id }), !p.items.length)}
-            {@render tool('settings', t('cm.rename'), () => renamePlaylist(p.id, p.name))}
+            {@render tool('pencil', t('cm.rename'), () => renamePlaylist(p.id, p.name))}
             {@render tool('trash', t('cm.removeNamed', { name: p.name }), () => run('playlist.remove', { playlist: p.id }))}
           {/if}
         </li>

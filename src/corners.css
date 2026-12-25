@@ -5,7 +5,7 @@
   --r-avatars: 0px; --r-servers: 0px; --r-tiles: 0px; --r-tabs: 0px; --r-popups: 0px; --r-dialogs: 0px; --r-scrollbars: 0px; --r-window: 0px;
 }
 
-.icon-btn, .tool, .state.sharing[role=button], .emoji-tone, .emoji-group, .emoji-cell, .code .copy { border-radius: var(--r-icons) !important; }
+.icon-btn, .tool, .state.sharing[role=button], .emoji-tone, .emoji-group, .emoji-cell, .code .copy, .channel-player .skip { border-radius: var(--r-icons) !important; }
 
 .btn, .join, .shades, .media-card .save, .media-card .load, .media-card .always { border-radius: var(--r-buttons) !important; }
 .shades { overflow: clip; }
@@ -13,7 +13,7 @@
 input:not([type=checkbox], [type=radio], [type=range], [type=color], [type=file]), textarea, select,
 .composer .frame { border-radius: var(--r-fields) !important; }
 
-.row.channel, .row.user, .me .profile, .stage > header .title, .modal .list button, .modal .list li, .dm-row, .entry, .menu button, .emoji-option, button[data-select-user], .home .server { border-radius: var(--r-rows) !important; }
+.row.channel, .row.user, .media-row .line, .me .profile, .stage > header .title, .modal .list button, .modal .list li, .dm-row, .entry, .menu button, .emoji-option, button[data-select-user], .home .server { border-radius: var(--r-rows) !important; }
 /* Below this width the settings tabs are underlined, and an underline does not bend well */
 @media (min-width: 761px) {
   .layout > .tabs button { border-radius: var(--r-rows) !important; }
@@ -21,11 +21,11 @@ input:not([type=checkbox], [type=radio], [type=range], [type=color], [type=file]
 
 .msg, .msg .stamp, .msg .react { border-radius: var(--r-messages) !important; }
 
-.msg .html img, .msg .card, .media-card, .yt, .code { border-radius: var(--r-media) !important; }
+.msg .html img, .msg .card, .media-card, .yt, .code, .channel-player .top img, .channel-player .noart { border-radius: var(--r-media) !important; }
 .yt, .code { overflow: clip; }
 .yt > * { border-radius: inherit !important; }
 
-.reaction, .badge, .card[role=dialog] .roles li, .card[role=dialog] .flags span, .row .count, .srv .count, .bar .count, .online { border-radius: var(--r-badges) !important; }
+.reaction, .badge, .card[role=dialog] .roles li, .card[role=dialog] .flags span, .row .count, .srv .count, .bar .count, .online, .media-row .live, .channel-player .live { border-radius: var(--r-badges) !important; }
 
 .avatar:not(.orb), .card[role=dialog] .pic { border-radius: var(--r-avatars) !important; }
 

@@ -463,7 +463,7 @@
   .bar { flex: none; display: flex; align-items: center; gap: 8px; padding: 6px 12px; font-size: 13px; background: var(--bg-1); border-bottom: 1px solid var(--line); }
   .bar span { flex: 1; min-width: 0; }
   .bar.bad { color: var(--danger); }
-  .btn.small, .bar .btn { padding: 4px 10px; font-size: 12px; flex: none; }
+  .bar .btn { padding: 4px 10px; font-size: 12px; flex: none; }
   .status { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--speaking); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; margin-right: 4px; }
 
   /* Meeting view: the chosen picture large, everyone in one row below */

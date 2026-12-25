@@ -195,8 +195,9 @@
   .scroll { flex: 1; overflow-y: auto; padding: 8px; }
   ul { list-style: none; margin: 0; padding: 0; }
   h3 { font-size: 11px; font-weight: 650; text-transform: uppercase; letter-spacing: 0.07em; color: var(--text-faint); margin: 18px 8px 6px; }
-  .dm-row { display: flex; align-items: stretch; transition: background 100ms var(--ease); }
-  .dm-row:hover { background: var(--bg-hover); }
+  /* The same tint and timing as the channel rows above (ChannelNode.svelte) */
+  .dm-row { display: flex; align-items: stretch; transition: background 260ms var(--ease); }
+  .dm-row:hover { background: color-mix(in srgb, var(--accent) 9%, transparent); transition-duration: 70ms; }
   .dm-row.viewing { background: var(--bg-active); }
   .dm { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 4px 8px; color: var(--text-dim); text-align: left; transition: color 100ms var(--ease); }
   .dm-row:hover .dm, .dm-row.viewing .dm { color: var(--text); }

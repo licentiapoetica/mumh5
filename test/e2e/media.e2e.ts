@@ -254,6 +254,33 @@ try {
   }
   ok('both see and hear it');
 
+  // The tree line runs on past the row that says what plays
+  {
+    const line = await boss.evaluate(() => {
+      const row = document.querySelector('.media-row')!, r = (e: Element) => e.getBoundingClientRect();
+      const piece = r(row.querySelector('.trunk')!), stem = r(row.parentElement!.querySelector(':scope > .row > .stem')!), next = r(row.parentElement!.querySelector('.users .branch')!);
+      return [piece.top - stem.bottom, next.top - piece.bottom, piece.left - stem.left, next.left - piece.left];
+    });
+    assert.ok(line.every(gap => Math.abs(gap) < 1), `no gap in the tree line: ${line}`);
+    const hovered = async (what: string) => {
+      const el = boss.locator(what).first();
+      await el.hover();
+      await delay(200);
+      return el.evaluate(e => getComputedStyle(e).backgroundColor);
+    };
+    assert.equal(await hovered('.media-row .line'), await hovered('.sidebar .row.user:not(.self)'), 'the same hover color as the rows around it');
+    // The opt-in rounding reaches the player's own elements, and its small buttons are small
+    await boss.evaluate(() => { for (const part of ['rows', 'icons', 'media']) document.documentElement.style.setProperty(`--r-${part}`, '5px'); });
+    const look = (what: string, prop: string) => boss.locator(what).first().evaluate((e, p) => getComputedStyle(e).getPropertyValue(p), prop);
+    for (const what of ['.media-row .line', '.channel-player .skip', '.channel-player .top > :first-child']) assert.equal(await look(what, 'border-top-left-radius'), '5px', what);
+    assert.equal(await look('.channel-player .btn.small', 'font-size'), '12px');
+    const film90 = player(boss).getByLabel('Position');
+    const [part, value] = await film90.evaluate((e: HTMLInputElement) => [Number(getComputedStyle(e).getPropertyValue('--part')), Number(e.value)]);
+    assert.ok(Math.abs(part! - value! / 90) < 0.02, `the played part is colored: ${part} at ${value} s`);
+    if (process.env.SHOTS_DIR) await boss.screenshot({ path: path.join(process.env.SHOTS_DIR, 'media-tree.png') });
+    await boss.evaluate(() => { for (const part of ['rows', 'icons', 'media']) document.documentElement.style.setProperty(`--r-${part}`, '0px'); });
+  }
+
   // The edge above the chat sizes the chat in every layout, whatever the player shows
   {
     const layout = (name: string) => setting(boss, 'Appearance', d => d.getByRole('radio', { name }).click());

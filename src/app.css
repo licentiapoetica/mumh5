@@ -91,6 +91,15 @@ input:focus, textarea:focus, select:focus { border-color: var(--accent); box-sha
 input[type=checkbox], input[type=radio], input[type=range] { accent-color: var(--accent); }
 input[type=checkbox], input[type=radio] { width: 16px; height: 16px; margin: 0; flex: none; }
 input[type=range] { padding: 0; border: 0; background: transparent; box-shadow: none; }
+/* The media players' thin slider. --part (0 to 1) colors the part before the thumb, up to its middle */
+input[type=range].slim {
+  --track: linear-gradient(to right, var(--accent) calc(6px + var(--part, 0) * (100% - 12px)), var(--line-strong) 0);
+  display: block; height: 16px; appearance: none; cursor: pointer;
+}
+input[type=range].slim::-webkit-slider-runnable-track { height: 3px; background: var(--track); }
+input[type=range].slim::-webkit-slider-thumb { appearance: none; width: 12px; height: 12px; margin-top: -4.5px; border-radius: 50% !important; background: var(--accent); }
+input[type=range].slim::-moz-range-track { height: 3px; background: var(--track); }
+input[type=range].slim::-moz-range-thumb { width: 12px; height: 12px; border: 0; border-radius: 50% !important; background: var(--accent); }
 
 /* A flat select with its own arrow; Windows 95 keeps the native one */
 :root:not([data-theme="win95"]) select {
@@ -112,6 +121,7 @@ label { display: block; font-size: 13px; font-weight: 600; color: var(--text-dim
 }
 .btn:hover:not(:disabled) { background: var(--bg-hover); border-color: color-mix(in srgb, var(--line), var(--text) 22%); }
 .btn:active:not(:disabled) { background: var(--bg-active); }
+.btn.small { flex: none; padding: 4px 10px; font-size: 12px; }
 .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
 /* A custom theme can have a hover color the usual label cannot be read on */
 .btn.primary:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); color: var(--accent-hover-text, var(--accent-text)); }
