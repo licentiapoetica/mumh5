@@ -1,3 +1,4 @@
+import type { Addon } from '../core/addon.ts';
 import type { LocalTurn, RelayEndpoint } from '../core/mumpeer-signal.ts';
 import { HeldData, type Transport, type ServerCertInfo, type CertDetails, type UdpChannel, type RelayTransport } from '../core/transport.ts';
 import type { LoadedSoundSettings, SoundSettings } from '../core/sound-events.ts';
@@ -72,6 +73,12 @@ interface NativeApi extends PlatformApi {
   showWindow(): void;
   // Bring one of the app's pop-up windows forward, by its frame name
   raiseWindow(name: string): void;
+  // The player add-ons imported on this device (electron/addons.ts)
+  addons: {
+    list(): Promise<Addon[]>;
+    add(source: string): Promise<Addon | null>;
+    remove(id: string): Promise<void>;
+  };
   windowFrame: {
     setMode(mode: DesktopFrame): void;
     control(action: 'minimize' | 'maximize' | 'close', popup?: string): void;

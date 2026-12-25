@@ -7,6 +7,7 @@
   import ChatTabs from './ChatTabs.svelte';
   import Composer from './Composer.svelte';
   import VoiceStage from './VoiceStage.svelte';
+  import ChannelPlayer from './ChannelPlayer.svelte';
   import ResizeHandle from './ResizeHandle.svelte';
   import { share } from '../lib/share.svelte.ts';
   import { session } from '../lib/session.svelte.ts';
@@ -50,6 +51,10 @@
   // Not while the picture is in a window of its own: then only a bar is left above the chat
   const streamAbove = $derived(videoOnly && session.status === 'connected' && !share.poppedOut && ((!!share.stream && here(share.host)) || share.watches.some(w => here(w.host))));
   let logHeight = $state(Number((() => { try { return localStorage.getItem('mumh5.stackedChatHeight'); } catch { return null; } })()) || 0);
+  // The media player of the channel you are in. A question about an add-on brings it back: it waits for you
+  const mediaPlayer = $derived(session.status === 'connected' && session.self ? session.media.channels[session.self.channelId] : undefined);
+  const playerShown = $derived(!store.settings.mediaPlayerHidden || (!!session.media.addon && !session.media.addonAllowed));
+  let playerMin = $state(0);
   const logFixed = $derived(streamAbove && logHeight >= LOG_MIN);
 
   const isDm = $derived(session.view.startsWith('dm:'));
@@ -73,7 +78,7 @@
   });
 </script>
 
-<section data-background class="chat" class:video-only={videoOnly} class:log-fixed={logFixed} aria-label={t('sound.group.chat')} bind:this={chatEl} style:--composer-h="{composerH}px">
+<section data-background class="chat" class:video-only={videoOnly} class:log-fixed={logFixed} aria-label={t('sound.group.chat')} bind:this={chatEl} style:--composer-h="{composerH}px" style:--player-min="{playerMin}px">
   <Background />
   <!-- Stacked layout: no title bar; the channel list above already names the channel -->
   {#if !videoOnly}
@@ -87,10 +92,12 @@
     <h1>{title}</h1>
     {#if topic}<span class="topic" title={topic}>{topic}</span>{/if}
     <span class="grow"></span>
+    {#if mediaPlayer && !playerShown}<button class="icon-btn" onclick={() => session.media.showPlayer(true)} title={t('cm.showPlayer')} aria-label={t('cm.showPlayer')}><Icon name="note" /></button>{/if}
     <button class="icon-btn" onclick={onpanel} title={t('roles.members')}><Icon name="users" /></button>
   </header>
   {/if}
 
+  {#if mediaPlayer && playerShown}{#key mediaPlayer.id}<ChannelPlayer id={mediaPlayer.id} bind:minHeight={playerMin} />{/key}{/if}
   {#if session.status === 'connected'}<VoiceStage always={showStage} {videoOnly} />{/if}
 
 
@@ -124,9 +131,9 @@
   .chat.video-only .logbox { min-height: 124px; flex-shrink: 0; }
   /* Stacked layout: the shortest chat plus the message box (as tall as it is now) always fit, and
      the picture's bar and minimum too when one is shown; the channel list gives way instead */
-  .chat.video-only { --tabs-h: calc(var(--control-h) + 3px); min-height: calc(124px + var(--composer-h, 64px) + var(--tabs-h)); }
-  .chat.video-only:has(:global(.stage.solo .spot:not(.popped))) { min-height: calc(36px + 120px + 124px + var(--composer-h, 64px) + var(--tabs-h)); }
-  .chat.video-only:has(:global(.stage.solo .spot:not(.popped))):has(:global(.stage.solo .tiles.strip)) { min-height: calc(36px + 120px + 92px + 124px + var(--composer-h, 64px) + var(--tabs-h)); }
+  .chat.video-only { --tabs-h: calc(var(--control-h) + 3px); min-height: calc(124px + var(--composer-h, 64px) + var(--tabs-h) + var(--player-min, 0px)); }
+  .chat.video-only:has(:global(.stage.solo .spot:not(.popped))) { min-height: calc(36px + 120px + 124px + var(--composer-h, 64px) + var(--tabs-h) + var(--player-min, 0px)); }
+  .chat.video-only:has(:global(.stage.solo .spot:not(.popped))):has(:global(.stage.solo .tiles.strip)) { min-height: calc(36px + 120px + 92px + 124px + var(--composer-h, 64px) + var(--tabs-h) + var(--player-min, 0px)); }
   .logbox { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
   /* Dragged to a height of its own: the stream above takes what is left */
   /* Its own height, but it gives way (down to its minimum) when the window gets shorter */

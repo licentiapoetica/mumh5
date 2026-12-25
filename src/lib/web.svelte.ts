@@ -152,6 +152,8 @@ class ProxyInfo {
   stun = $state<number | null>(null);
   // The proxy keeps mumpeer links for browsers (needs its relay on)
   mumpeer = $state(false);
+  // Player add-ons the operator offers, and the address of their pages, which is not this site's
+  addons = $state.raw<{ url: string; list: unknown[] } | null>(null);
   loaded = $state(false);
   error = $state('');
   audioPackLimits = DEFAULT_AUDIO_PACK_LIMITS;
@@ -163,7 +165,8 @@ class ProxyInfo {
 
   private async fetchConfig(): Promise<void> {
     try {
-      const c = await call<{ servers: ProxyServer[]; default?: ProxyServer | null; any: boolean; stun?: number | null; turn?: boolean; mumpeer?: boolean; audioPackLimits?: unknown }>('config');
+      const c = await call<{ servers: ProxyServer[]; default?: ProxyServer | null; any: boolean; stun?: number | null; turn?: boolean; mumpeer?: boolean; addons?: { url: string; list: unknown[] } | null; audioPackLimits?: unknown }>('config');
+      this.addons = c.addons ?? null;
       this.audioPackLimits = parseAudioPackLimits(c.audioPackLimits);
       this.servers = c.servers;
       this.defaultServer = c.default ?? null;

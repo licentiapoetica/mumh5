@@ -104,6 +104,9 @@ export function channelMenu(c: Channel): MenuItem[] {
     { label: t('menu.createChannel'), disabled: no(PERM.MakeChannel) && no(PERM.MakeTempChannel), action: () => (ui.channelDialog = { mode: 'create', parent: c.id }) },
     { label: t('menu.editChannel'), disabled: no(PERM.Write), action: () => (ui.channelDialog = { mode: 'edit', id: c.id }) },
     { label: t('menu.permissions'), disabled: no(PERM.Write), action: () => (ui.channelDialog = { mode: 'edit', id: c.id, tab: 'permissions' }) },
+    // Only with a media server; it checks the right itself
+    ...(session.media.available && !session.isText(c.id) && (session.media.channels[c.id]?.rights.manage || !no(PERM.Write))
+      ? [{ label: t('cm.settings'), action: () => { ui.channelDialog = { mode: 'edit', id: c.id, tab: 'media' }; } }] : []),
     { label: t('menu.roles'), disabled: session.can(0, PERM.Write) !== true, action: () => (ui.rolesDialog = {}) }
   ];
   // Links carry voice, so text channels have none. Linking needs Link on both channels; a link can be

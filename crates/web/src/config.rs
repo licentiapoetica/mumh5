@@ -41,6 +41,12 @@ pub struct Options {
         default_value = "frontend/dist"
     )]
     pub static_dir: PathBuf,
+    /// Folder with player add-ons (*.mumh5-addon.js) to offer
+    #[arg(long, env = "MUMH5_ADDONS")]
+    pub addons: Option<PathBuf>,
+    /// Address of the add-ons' pages: another host name that leads to this gateway too
+    #[arg(long, env = "MUMH5_ADDONS_URL")]
+    pub addons_url: Option<String>,
     /// Allowed Origin headers, comma separated; empty means the page's own host, * allows all
     #[arg(long, env = "MUMH5_ORIGINS", default_value = "")]
     pub origins: String,
@@ -163,6 +169,8 @@ pub struct Config {
     pub trust_proxy: bool,
     pub send_proxy: bool,
     pub assets: PathBuf,
+    pub addons: Option<PathBuf>,
+    pub addons_url: Option<String>,
     pub turn: Option<turn::Options>,
     pub turn_urls: Vec<String>,
     pub max_connections: usize,
@@ -216,6 +224,8 @@ impl Config {
             trust_proxy: o.trust_proxy,
             send_proxy: o.send_proxy,
             assets: o.static_dir,
+            addons: o.addons,
+            addons_url: o.addons_url,
             turn,
             turn_urls: list(&o.turn_urls),
             max_connections: o.max_connections,

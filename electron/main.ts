@@ -1,4 +1,4 @@
-import { app, BaseWindow, BrowserWindow, WebContentsView, desktopCapturer, dialog, ipcMain, net, screen, shell, session, systemPreferences, type BrowserWindowConstructorOptions, type Rectangle, type WebContents } from 'electron';
+import { app, BaseWindow, BrowserWindow, WebContentsView, desktopCapturer, dialog, ipcMain, net, protocol, screen, shell, session, systemPreferences, type BrowserWindowConstructorOptions, type Rectangle, type WebContents } from 'electron';
 import { promises as fs, readFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -21,6 +21,8 @@ import type { DesktopFrame } from '../src/lib/theme-plugin.ts';
 import type { WindowFrameState } from '../src/lib/native.ts';
 import { watchKWinSnap } from './kwin-snap.ts';
 import { watchX11Snap } from './x11-snap.ts';
+import { AddonStore } from './addons.ts';
+import { ADDON_SCHEME } from '../src/core/addon.ts';
 
 const devUrl = process.env.VITE_DEV_SERVER_URL;
 
@@ -416,6 +418,7 @@ function isMaximized(win: BaseWindow, mode: DesktopFrame) {
 
 const popupOptions = new Map<string, BrowserWindowConstructorOptions>([
   ['mumh5-stream', { width: 960, height: 600, minWidth: 320, minHeight: 200, backgroundColor: '#000000', title: 'mumh5' }],
+  ['mumh5-media', { width: 960, height: 600, minWidth: 320, minHeight: 200, backgroundColor: '#000000', title: 'mumh5' }],
   ['mumh5-settings', { width: 920, height: 820, minWidth: 360, minHeight: 420, backgroundColor: '#141518', title: 'Settings' }],
   ['mumh5-themes', { width: 460, height: 820, minWidth: 360, minHeight: 420, backgroundColor: '#141518', title: 'Theme creator' }],
   ['mumh5-roles', { width: 980, height: 760, minWidth: 360, minHeight: 420, backgroundColor: '#141518', title: 'Roles and members' }]
@@ -713,6 +716,15 @@ function switchPopups() {
   }
 }
 
+// Player add-ons run under a scheme of their own, which has to be known before the app is ready
+protocol.registerSchemesAsPrivileged([{ scheme: ADDON_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } }]);
+let addonStore: AddonStore | undefined;
+const addons = () => (addonStore ??= new AddonStore(app.getPath('userData')));
+const fromApp = (e: Electron.IpcMainInvokeEvent) => e.sender === mainView?.webContents && e.senderFrame === e.sender.mainFrame;
+ipcMain.handle('addons:list', e => (fromApp(e) ? addons().list() : []));
+ipcMain.handle('addons:add', (e, source: unknown) => (fromApp(e) && typeof source === 'string' ? addons().add(source) : null));
+ipcMain.handle('addons:remove', (e, id: unknown) => (fromApp(e) && typeof id === 'string' ? addons().remove(id) : undefined));
+
 function createWindow() {
   const view = new WebContentsView({
     webPreferences: {
@@ -779,6 +791,8 @@ app.whenReady().then(async () => {
     if (!details.requestHeaders.Referer) details.requestHeaders.Referer = 'https://mumh5.app/';
     cb({ requestHeaders: details.requestHeaders });
   });
+
+  protocol.handle(ADDON_SCHEME, request => addons().serve(request.url));
 
   session.defaultSession.setDisplayMediaRequestHandler((request, callback) => {
     const source = screenSources.find(s => s.id === pickedSource);

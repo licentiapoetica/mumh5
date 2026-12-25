@@ -1,3 +1,4 @@
+mod addons;
 mod config;
 mod relay;
 // Browser frontend and Mumble WebSocket gateway, implemented entirely in Rust.
@@ -36,6 +37,7 @@ use tokio::{
 use tower_http::services::{ServeDir, ServeFile};
 use tracing_subscriber::EnvFilter;
 struct App {
+    addons: Option<addons::Addons>,
     config: Arc<config::Config>,
     turn: Option<TurnServer>,
     crypto: Arc<Semaphore>,
@@ -229,7 +231,7 @@ fn reqwest_url(s: &str) -> Option<String> {
 }
 async fn config(State(app): State<Shared>) -> Json<Value> {
     Json(
-        json!({"servers":app.config.servers,"default":app.config.default,"any":app.config.allow_any,"stun":app.turn.as_ref().map(|t|t.port),"turn":app.turn.is_some()&&app.config.turn.as_ref().is_some_and(|o|o.relay),"mumpeer":mumpeer_issuer(&app).is_some(),"audioPackLimits":app.config.audio_limits}),
+        json!({"servers":app.config.servers,"default":app.config.default,"any":app.config.allow_any,"stun":app.turn.as_ref().map(|t|t.port),"turn":app.turn.is_some()&&app.config.turn.as_ref().is_some_and(|o|o.relay),"mumpeer":mumpeer_issuer(&app).is_some(),"addons":app.addons.as_ref().map(|a|a.describe()),"audioPackLimits":app.config.audio_limits}),
     )
 }
 /// The gateway keeps mumpeer links for browsers when its relay is on and relay ports are listed.
@@ -486,6 +488,11 @@ async fn run(cfg: config::Config) -> Result<()> {
         None
     };
     let assets_path = cfg.assets.clone();
+    let addons = addons::Addons::load(
+        cfg.addons.as_deref(),
+        cfg.addons_url.as_deref(),
+        &assets_path,
+    )?;
     let bind = cfg.bind;
     let shards = cfg.threads;
     tracing::info!(
@@ -494,6 +501,7 @@ async fn run(cfg: config::Config) -> Result<()> {
         "gateway configured"
     );
     let app = Arc::new(App {
+        addons,
         crypto: Arc::new(Semaphore::new(4)),
         connections: Arc::new(Semaphore::new(cfg.max_connections)),
         addresses: Default::default(),
@@ -522,10 +530,12 @@ async fn run(cfg: config::Config) -> Result<()> {
         );
     let static_files = Router::new()
         .fallback_service(assets)
+        .layer(middleware::from_fn_with_state(app.clone(), app_page))
         .layer(middleware::from_fn(cache_headers));
     let router = Router::new()
         .nest("/api", api)
         .fallback_service(static_files)
+        .layer(middleware::from_fn_with_state(app.clone(), addon_pages))
         .with_state(app);
     let service = router.into_make_service_with_connect_info::<SocketAddr>();
     let stop = tokio_util::sync::CancellationToken::new();
@@ -642,6 +652,34 @@ async fn serve(
     Ok(result?)
 }
 
+/// The add-ons' address serves their pages and nothing else.
+async fn addon_pages(State(app): State<Shared>, req: Request, next: Next) -> Response {
+    match &app.addons {
+        Some(addons) if addons.asked(req.headers()) => addons.serve(&req),
+        _ => next.run(req).await,
+    }
+}
+/// With add-ons, the app's page is one that allows their frames.
+async fn app_page(State(app): State<Shared>, mut req: Request, next: Next) -> Response {
+    let Some(addons) = &app.addons else {
+        return next.run(req).await;
+    };
+    if !req.uri().path().starts_with("/assets/") {
+        for name in [
+            header::IF_MODIFIED_SINCE,
+            header::IF_NONE_MATCH,
+            header::RANGE,
+        ] {
+            req.headers_mut().remove(name);
+        }
+    }
+    let res = next.run(req).await;
+    let page = res
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .is_some_and(|v| v.as_bytes().starts_with(b"text/html"));
+    if page { addons.app_page(res) } else { res }
+}
 /// Only files under `assets/` carry a content hash in their name. The page, the service worker,
 /// `version.json`, the manifest and the icons keep theirs across deploys and must stay fresh.
 async fn cache_headers(req: Request, next: Next) -> Response {

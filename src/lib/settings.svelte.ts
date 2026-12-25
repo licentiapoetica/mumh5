@@ -65,6 +65,11 @@ export interface Settings {
   cameraMirror: boolean;  // show our own camera mirrored to ourselves, never to others
   shareVolume: number;    // volume of streams we watch, 0 to 1
   mediaVolume: number;    // volume of videos and sounds in the chat, 0 to 1
+  mediaServer: boolean;   // use the media server a Mumble server names (shared music and video in channels)
+  mediaPlayerHidden: boolean; // the channel's media player above the chat is hidden
+  channelAddons: 'ask' | 'always'; // stations and titles for a player add-on: ask after each Listen, or play all of them
+  agreedPlayers: string[]; // the ones that play without asking: 'radio <host>' or '<add-on> <its hosts>'
+  channelMediaVolume: number; // our own volume of a channel's media player, 0 to 1
   screenShareRoute: ScreenShareRoute;
   relayServer: string;    // a mumh5 web proxy whose STUN and relay to use for screen sharing
   stunServer: string;     // helps screen sharing connect through routers; empty contacts nobody
@@ -148,6 +153,11 @@ const defaults: Settings = {
   cameraMirror: true,
   shareVolume: 1,
   mediaVolume: 1,
+  mediaServer: true,
+  mediaPlayerHidden: false,
+  channelMediaVolume: 0.7,
+  channelAddons: 'ask',
+  agreedPlayers: [],
   screenShareRoute: 'automatic',
   relayServer: '',
   stunServer: '',
@@ -186,6 +196,8 @@ const PARTS: Record<keyof Settings, SettingsPart> = {
   shareQuality: 'sharing', shareResolution: 'sharing', shareContent: 'sharing', shareVolume: 'sharing', screenShareRoute: 'sharing', relayServer: 'sharing', stunServer: 'sharing',
   shareNoticeSeen: 'kept',
   mediaVolume: 'files',
+  mediaPlayerHidden: 'kept',
+  mediaServer: 'files', channelMediaVolume: 'files', channelAddons: 'files', agreedPlayers: 'files',
   hints: 'accessibility',
   language: 'accessibility',
   updateCheck: 'about',

@@ -20,6 +20,8 @@
   import ToolbarEditor from './ui/ToolbarEditor.svelte';
   import UserInfoDialog from './ui/UserInfoDialog.svelte';
   import ChannelDialog from './ui/ChannelDialog.svelte';
+  import AddonPlayer from './ui/AddonPlayer.svelte';
+  import MediaDialog from './ui/MediaDialog.svelte';
   import PublicServers from './ui/PublicServers.svelte';
   import ServerInfoDialog from './ui/ServerInfoDialog.svelte';
   import RolesDialog from './ui/RolesDialog.svelte';
@@ -35,6 +37,7 @@
   import { updates } from './lib/updates.svelte.ts';
   import { identities } from './lib/identities.svelte.ts';
   import { session, sessions } from './lib/session.svelte.ts';
+  import { voice } from './lib/audio/voice.svelte.ts';
   import { ui } from './lib/ui.svelte.ts';
   import { menu } from './lib/menu.svelte.ts';
   import { desktop, mumpeerSupported, windowState, type WindowFrameState } from './lib/native.ts';
@@ -68,6 +71,20 @@
       share.screenPolicyChanged();
       for (const server of sessions.list) server.mumpeer.policyChanged();
     });
+  });
+
+  // Media players follow the same choice, also where there is no mumpeer
+  let lastMediaRoute = store.settings.screenShareRoute;
+  $effect(() => {
+    const route = store.settings.screenShareRoute;
+    if (route === lastMediaRoute) return;
+    lastMediaRoute = route;
+    untrack(() => { for (const server of sessions.list) server.media.policyChanged(); });
+  });
+  // Here, since the sound goes on while no player is shown
+  $effect(() => {
+    void voice.settings.outputDevice;
+    untrack(() => { for (const server of sessions.list) server.media.applyDevice(); });
   });
 
   // Mumpeer discovery also serves files sent through the relay
@@ -357,6 +374,10 @@
 {:else if ui.wizard}<IdentityWizard mode={ui.wizard} onclose={() => (ui.wizard = null)} />{/if}
 {#if ui.channelDialog && session.status === 'connected'}
   {#key ui.channelDialog}<ChannelDialog {...ui.channelDialog} onclose={() => (ui.channelDialog = null)} />{/key}
+{/if}
+<AddonPlayer />
+{#if ui.mediaDialog != null && session.media.channels[ui.mediaDialog]}
+  {#key ui.mediaDialog}<MediaDialog id={ui.mediaDialog} onclose={() => (ui.mediaDialog = null)} />{/key}
 {/if}
 {#if ui.rolesDialog && session.status === 'connected'}
   {#key ui.rolesDialog}<RolesDialog {...ui.rolesDialog} onclose={() => (ui.rolesDialog = null)} />{/key}

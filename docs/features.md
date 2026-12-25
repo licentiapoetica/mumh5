@@ -66,6 +66,10 @@
 - Direct connections across routers may need STUN; restrictive networks may need a TURN relay. The browser build uses its proxy's STUN and TURN service. Desktop clients can configure a STUN server or relay in Settings > Screen sharing
 - The screenshot runner exercises sharing between clients on one machine with a simulated canvas stream. This does not verify real display or system-audio capture, Windows, or connections across the internet
 
+## Media player in channels
+
+With a [media server](media-server.md) beside the Mumble server: internet radio and, if it takes files, music and video per channel with queue, library, playlists and uploads, run by the media server without a bot. Rights go by Mumble groups and permissions, volume and picture are your own, and voice is not involved. [Player add-ons](addons.md) play titles in step that the media server cannot send, each in a page of its own; none are included.
+
 ## Interfaces and look
 
 - Three layouts: channels on top (the default), channels left of the chat (Modern), or channels right or left of it (Classic); Modern shows the member list beside the chat on wide windows, Classic as a drawer over the chat, and narrower windows show the voice tiles above it

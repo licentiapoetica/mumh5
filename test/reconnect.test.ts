@@ -22,6 +22,8 @@ const stubs = `
   export class ElectronTransport {}
   export const relayTransport = () => null;
   export class MumpeerSession { attach() {} close() {} hello() {} receive() {} userChanged() {} userLeft() {} }
+  export class MediaSession { channels = {}; attach() {} close() {} start() {} ticket() {} }
+  export const isMediaTicket = () => false;
   export const desktop = null, ui = { pokes: [] }, notifyPoke = () => {};
   export async function openTransport() {
     control.opens++;

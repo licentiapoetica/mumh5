@@ -6,12 +6,19 @@ use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 
 /// The gateway on a free port serving `assets`; killed when the child is dropped.
 async fn gateway(assets: &Path) -> Result<(tokio::process::Child, String)> {
+    gateway_with(assets, &[]).await
+}
+async fn gateway_with(
+    assets: &Path,
+    more: &[(&str, &str)],
+) -> Result<(tokio::process::Child, String)> {
     let mut gateway = tokio::process::Command::new(env!("CARGO_BIN_EXE_mumh5-web"))
         .env_clear()
         .env("MUMH5_PORT", "0")
         .env("MUMH5_SERVERS", "127.0.0.1:1")
         .env("MUMH5_STUN_PORT", "0")
         .env("MUMH5_STATIC", assets)
+        .envs(more.iter().copied())
         .stdout(Stdio::piped())
         .kill_on_drop(true)
         .spawn()?;
@@ -196,5 +203,80 @@ async fn precompressed_variants_are_negotiated() -> Result<()> {
     assert_eq!(header(&res, "content-range"), "bytes 2-4/8");
     assert_eq!(res.text().await?, "ain");
     let _ = std::fs::remove_dir_all(&assets);
+    Ok(())
+}
+
+#[tokio::test]
+async fn addons_have_an_address_of_their_own() -> Result<()> {
+    let assets = std::env::temp_dir().join(format!("mumh5-static-{}", uuid::Uuid::new_v4()));
+    let dir = assets.join("offered");
+    std::fs::create_dir_all(&dir)?;
+    std::fs::write(
+        assets.join("index.html"),
+        "<!doctype html><meta content=\"frame-src https://a.example mumh5-addon:\">",
+    )?;
+    let source = r#"/* mumh5-addon {"api":1,"id":"example","name":"Example","hosts":["www.example.com"]} */ 1"#;
+    std::fs::write(dir.join("example.mumh5-addon.js"), source)?;
+    std::fs::write(dir.join("broken.mumh5-addon.js"), "nothing")?;
+    std::fs::write(dir.join("other.js"), source.replace("example", "other"))?;
+    let (_gateway, base) = gateway_with(
+        &assets,
+        &[
+            ("MUMH5_ADDONS", dir.to_str().context("path")?),
+            ("MUMH5_ADDONS_URL", "https://addons.example.com"),
+        ],
+    )
+    .await?;
+    let client = reqwest::Client::new();
+    let app = |path: &str| client.get(format!("{base}{path}"));
+    let addon = |path: &str| app(path).header("host", "addons.example.com");
+
+    let config: serde_json::Value =
+        serde_json::from_str(&app("/api/config").send().await?.text().await?)?;
+    assert_eq!(config["addons"]["url"], "https://addons.example.com");
+    assert_eq!(config["addons"]["list"].as_array().map(Vec::len), Some(1));
+    // Also for a browser that kept the page from before
+    let page = app("/")
+        .header("if-modified-since", "Fri, 31 Dec 2100 00:00:00 GMT")
+        .header("accept-encoding", "br")
+        .send()
+        .await?;
+    assert_eq!(header(&page, "x-frame-options"), "DENY");
+    assert!(
+        page.text()
+            .await?
+            .contains("frame-src https://a.example https://addons.example.com")
+    );
+
+    let page = addon("/example/?v=1").send().await?;
+    assert_eq!(page.status(), 200);
+    assert!(
+        header(&page, "content-security-policy").contains("frame-src https://www.example.com;")
+    );
+    assert_eq!(header(&page, "x-frame-options"), "", "the app frames it");
+    assert_eq!(
+        addon("/example/addon.js").send().await?.text().await?,
+        source
+    );
+    for path in [
+        "/",
+        "/example",
+        "/other/",
+        "/index.html",
+        "/api/config",
+        "/example/../",
+    ] {
+        assert_eq!(addon(path).send().await?.status(), 404, "{path}");
+    }
+    // And the app's address has none of their pages
+    assert!(
+        !app("/example/addon.js")
+            .send()
+            .await?
+            .text()
+            .await?
+            .contains("mumh5-addon {")
+    );
+    std::fs::remove_dir_all(&assets)?;
     Ok(())
 }

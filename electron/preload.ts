@@ -40,6 +40,11 @@ contextBridge.exposeInMainWorld('mumh5Native', {
   updateTray: (state: unknown) => ipcRenderer.send('tray:update', state),
   attention: () => ipcRenderer.send('window:attention'),
   showWindow: () => ipcRenderer.send('window:show'),
+  addons: {
+    list: () => ipcRenderer.invoke('addons:list'),
+    add: (source: string) => ipcRenderer.invoke('addons:add', source),
+    remove: (id: string): Promise<void> => ipcRenderer.invoke('addons:remove', id)
+  },
   raiseWindow: (name: string) => ipcRenderer.send('window:raise', name),
   windowFrame: {
     setMode: (mode: DesktopFrame) => ipcRenderer.send('window:setFrameMode', mode),
