@@ -557,7 +557,18 @@ try {
     await player(boss).getByTitle('(1 in the queue)').waitFor();
     await dialog.getByRole('button', { name: 'Close' }).last().click();
   }
-  ok('an address added right in the player');
+  // And the address of what plays now can be copied there
+  assert.equal(await player(bob).getByRole('button', { name: /^Copy address/ }).count(), 0, 'no address without the right');
+  await player(boss).getByRole('button', { name: 'Copy address of Test film' }).click();
+  await player(boss).getByRole('button', { name: 'Copied', exact: true }).waitFor();
+  if (process.env.SHOTS_DIR) await boss.screenshot({ path: path.join(process.env.SHOTS_DIR, 'media-copy.png') });
+  await player(boss).getByRole('button', { name: 'Copy address of Test film' }).waitFor();
+  await player(boss).getByRole('button', { name: 'Add to queue' }).click();
+  await player(boss).getByLabel('Address', { exact: true }).press('ControlOrMeta+v');
+  assert.equal(await player(boss).getByLabel('Address', { exact: true }).inputValue(), film);
+  await player(boss).getByLabel('Address', { exact: true }).fill('');
+  await player(boss).getByLabel('Address', { exact: true }).press('Escape');
+  ok('an address added right in the player, and copied from it');
 
   // Right-clicking the buttons customizes them, for yourself only
   {

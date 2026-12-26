@@ -1,12 +1,11 @@
 <script lang="ts">
   import { tick } from 'svelte';
+  import CopyAddress from './CopyAddress.svelte';
   import Icon from './Icon.svelte';
   import Modal from './Modal.svelte';
   import { clockTime } from '../core/clock-time.ts';
   import type { MediaItem, MediaLibrary } from '../core/media-signal.ts';
-  import { titleAddress } from '../core/addon.ts';
   import { mediaAdder } from '../lib/actions.ts';
-  import { addons } from '../lib/addons.svelte.ts';
   import { t } from '../lib/i18n.svelte.ts';
   import { mediaErrorText } from '../lib/media-server.svelte.ts';
   import { session, type Session } from '../lib/session.svelte.ts';
@@ -184,17 +183,6 @@
     if (picker) picker.value = '';
   }
 
-  // The media server names addresses only to people who may add sources, since they can carry private keys
-  const sourceOf = (i: MediaItem) => i.url ?? (i.addon && titleAddress(addons.get(i.addon.id), i.addon.key));
-  let copied = $state('');
-  async function copySource(e: MouseEvent, i: MediaItem, address: string) {
-    error = '';
-    // The clipboard of the window the button is in, which may be the player's own
-    const clipboard = (e.currentTarget as HTMLElement).ownerDocument.defaultView!.navigator.clipboard;
-    try { await clipboard.writeText(address); copied = i.id; }
-    catch { copied = ''; error = t('common.couldNotCopy'); }
-  }
-
   const shown = $derived(library.items.filter(i => (!favorites || i.favorite) && `${i.title} ${i.artist}`.toLowerCase().includes(find.trim().toLowerCase())));
 
   function rename(i: MediaItem) {
@@ -229,13 +217,6 @@
 {#snippet pin(i: MediaItem)}
   <button class="icon-btn" class:on={i.favorite} title={t('cm.pin')} aria-label={t('cm.pinNamed', { name: i.title })} aria-pressed={!!i.favorite} disabled={busy}
     onclick={() => run('library.edit', { item: i.id, favorite: !i.favorite })}><Icon name="star" size={15} /></button>
-{/snippet}
-{#snippet copy(i: MediaItem)}
-  {@const address = sourceOf(i)}
-  {#if address}
-    <button class="icon-btn" class:on={copied === i.id} title={copied === i.id ? t('common.copied') : t('cm.copySource')} aria-label={copied === i.id ? t('common.copied') : t('cm.copySourceNamed', { name: i.title })}
-      onclick={e => copySource(e, i, address)}><Icon name={copied === i.id ? 'check' : 'copy'} size={15} /></button>
-  {/if}
 {/snippet}
 {#snippet fromLibrary(i: MediaItem)}
   {#if may?.queue && may.control}{@render tool('play', t('cm.playNamed', { name: i.title }), () => run('queue.add', { media: i.id, play: true }))}{/if}
@@ -289,7 +270,7 @@
           {#each pins as i (i.id)}
             <li>
               {@render names(i)}
-              {@render copy(i)}
+              <CopyAddress item={i} onerror={text => (error = text)} />
               {#if may?.source}{@render pin(i)}{/if}
               {@render fromLibrary(i)}
             </li>
@@ -303,7 +284,7 @@
         <li data-list="" data-drop={mark('', n)} class:current={n === currentAt} class:played={currentAt >= 0 && n > currentAt && !player?.shuffle} class:dragged={drag?.item === i.id && !drag.list}>
           {#if may?.queue}{@render grip('', i)}{/if}
           {@render names(i)}
-          {@render copy(i)}
+          <CopyAddress item={i} onerror={text => (error = text)} />
           {#if may?.control}{@render tool('play', t('cm.playNamed', { name: i.title }), () => control('jump', { item: i.id }))}{/if}
           {#if may?.queue}
             {@render tool('x', t('cm.removeNamed', { name: i.title }), () => run('queue.remove', { item: i.id }))}
@@ -326,7 +307,7 @@
       {#each shown as i (i.id)}
         <li>
           {@render names(i)}
-          {@render copy(i)}
+          <CopyAddress item={i} onerror={text => (error = text)} />
           {#if may?.source}{@render pin(i)}{/if}
           {@render fromLibrary(i)}
           {#if may?.queue}
@@ -364,7 +345,7 @@
             <li class="inner" data-list={p.id} data-drop={mark(p.id, n)} class:dragged={drag?.item === i.id && drag.list === p.id}>
               {#if may?.queue}{@render grip(p.id, i)}{/if}
               {@render names(i)}
-              {@render copy(i)}
+              <CopyAddress item={i} onerror={text => (error = text)} />
               {#if may?.queue}
                 {@render tool('x', t('cm.removeNamed', { name: i.title }), () => run('playlist.take', { playlist: p.id, item: i.id }))}
               {/if}
