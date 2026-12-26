@@ -318,9 +318,10 @@ try {
     await picture.waitFor({ state: 'detached' });
     await until(async () => Math.abs((await box(list)).y - (await log()).y + 1) <= 2, 'the list\'s handle at the chat');
     const small = [(await tree()).height, (await log()).height];
-    await drag(list, 60);
-    near((await tree()).height, small[0]! + 60, 'the list gets it');
-    near((await log()).height, small[1]! - 60, 'the chat gives');
+    // The list has the picture's room now, so it is the one that can give
+    await drag(list, -60);
+    near((await tree()).height, small[0]! - 60, 'the list gives');
+    near((await log()).height, small[1]! + 60, 'the chat gets it');
     await list.dblclick();
     await player(boss).getByRole('button', { name: 'Show the picture' }).click();
     await until(async () => Math.abs((await box(list)).y - (await stage()).y) < 8, 'the list\'s handle back at the list');
@@ -338,6 +339,20 @@ try {
       await boss.locator('.media-stage video').waitFor();
       await until(async () => Math.abs((await log()).y - chat.y) <= 2, `the chat in its place with the player back at ${height}`);
       near((await tree()).height, list.height, 'the list gives it back');
+      // Only the picture, and then the rest: each part comes back on its own
+      await player(boss).getByRole('button', { name: 'Hide the picture' }).click();
+      await boss.locator('.media-stage').waitFor({ state: 'detached' });
+      near((await log()).y, chat.y, `the chat stays without the picture at ${height}`);
+      await player(boss).getByRole('button', { name: /^Hide the media player/ }).click();
+      await player(boss).waitFor({ state: 'detached' });
+      near((await log()).y, chat.y, `the chat stays without both at ${height}`);
+      await boss.locator('.sidebar').getByTitle('Show the media player').click();
+      await player(boss).waitFor();
+      await until(async () => Math.abs((await log()).y - chat.y) <= 2, `the chat in its place with the controls back at ${height}`);
+      await player(boss).getByRole('button', { name: 'Show the picture' }).click();
+      await boss.locator('.media-stage video').waitFor();
+      await until(async () => Math.abs((await log()).y - chat.y) <= 2, `the chat in its place with the picture back at ${height}`);
+      near((await tree()).height, list.height, 'the list as before');
     }
     await boss.setViewportSize({ width: 1280, height: 900 });
     // Voice tiles, player and chat share a small window
@@ -877,10 +892,18 @@ try {
   ok('a reset of the settings applies at once');
 
   // Leaving the channel ends it for the one who leaves only
+  await player(boss).waitFor();
+  const chatTop = (await box(boss.locator('.logbox'))).y;
   await boss.locator('.sidebar .channel, .sidebar').getByText('Root', { exact: true }).first().dblclick();
   await until(async () => (await received(boss)).audio === 0, 'the sound to end at boss');
+  await player(boss).waitFor({ state: 'detached' });
+  // The chat stays where it is in a channel without a player too, and on the way back
+  const chatSteady = (where: string) => until(async () => Math.abs((await box(boss.locator('.logbox'))).y - chatTop) <= 2, `the chat in its place ${where}`);
+  await chatSteady('without a player');
   await flows(bob, 'audio');
   await row(boss).dblclick();
+  await player(boss).waitFor();
+  await chatSteady('back at the player');
   ok('goes on after the initiator left the channel');
 
   // The media server goes away: only the player does. A channel dialog open meanwhile holds on to
