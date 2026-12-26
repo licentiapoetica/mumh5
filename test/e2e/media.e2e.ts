@@ -214,6 +214,16 @@ try {
   // A new number makes it answer; the app sends one when the setting goes on
   await settings(boss);
   const dialog = boss.getByRole('dialog');
+  /** Copies a title's address with its button and pastes it, which shows what the clipboard holds. */
+  const copyAddress = async (title: string, want: string) => {
+    await dialog.getByRole('button', { name: `Copy address of ${title}` }).first().click();
+    await dialog.getByRole('button', { name: 'Copied', exact: true }).first().waitFor();
+    const field = dialog.getByLabel('Address', { exact: true });
+    await field.fill('');
+    await field.press('ControlOrMeta+v');
+    assert.equal(await field.inputValue(), want, `the address of ${title}`);
+    await field.fill('');
+  };
   await dialog.getByLabel('Media player in this channel').check();
   assert.equal(await player(bob).count(), 0, 'no player before it is on');
   // Another tab in between keeps the change, and Save there takes it along
@@ -595,6 +605,13 @@ try {
     await pinned.getByText('Short song').waitFor();
     await order('Short song', 'Test film');
     await queue.locator('li.current').getByText('Test film').waitFor();
+    await copyAddress('Test film', film);
+    assert.equal(await dialog.getByRole('button', { name: 'Copy address of Short song' }).count(), 0, 'an upload has no address');
+    // Who may not add sources does not get the address of a file
+    await player(bob).getByRole('button', { name: 'Queue', exact: true }).click();
+    await bob.getByRole('dialog').getByText('Test film').waitFor();
+    assert.equal(await bob.getByRole('dialog').getByRole('button', { name: /^Copy address/ }).count(), 0);
+    await bob.getByRole('dialog').getByRole('button', { name: 'Close' }).last().click();
     // A long queue opens at what plays now
     for (let i = 0; i < 14; i++) await pinned.getByRole('button', { name: 'Add Short song to the queue' }).click();
     await until(async () => (await titles()).length === 16, 'the long queue');
@@ -663,6 +680,8 @@ try {
     const popup = await popOut(boss), lists = popup.getByRole('dialog');
     await player(popup).getByRole('button', { name: 'Queue', exact: true }).click();
     await grips(lists).nth(1).waitFor();
+    await lists.getByRole('button', { name: 'Copy address of Test film' }).click();
+    await lists.getByRole('button', { name: 'Copied', exact: true }).waitFor();
     await dragTo(0, 1, false, popup, lists);
     await lists.locator('li[data-drop=after]').waitFor();
     await popup.keyboard.press('Escape');
@@ -728,6 +747,7 @@ try {
     await dialog.getByText('The add-on Test tone looks up this link.').waitFor();
     await dialog.getByRole('button', { name: 'Play now' }).click();
     await dialog.getByText('Low tone').waitFor();
+    await copyAddress('Low tone', 'https://tone.example/?tone=220%2F300');
     await dialog.getByRole('button', { name: 'Close' }).last().click();
     // Nothing of an add-on runs before the person agrees, and without it only the title shows
     await boss.getByRole('button', { name: 'Play with the add-on' }).waitFor();
@@ -909,6 +929,7 @@ try {
   await dialog.getByLabel('Address', { exact: true }).fill(film.replace('film.mp4', 'station'));
   await dialog.getByRole('button', { name: 'Play now' }).click();
   await dialog.getByText('Test station').waitFor();
+  await copyAddress('Test station', film.replace('film.mp4', 'station'));
   await dialog.getByRole('button', { name: 'Close' }).last().click();
   for (const page of [boss, bob]) await page.evaluate(() => { const A = Audio; (window as any).Audio = function () { return ((window as any).radio = new A()); }; });
   await player(boss).getByRole('button', { name: 'Listen', exact: true }).click();

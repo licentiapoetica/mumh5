@@ -2270,6 +2270,8 @@ export const de: Partial<Record<Key, string>> = {
   'cm.toPlaylist': 'In Playlist',
   'cm.rename': 'Umbenennen',
   'cm.changeAddress': 'Adresse ändern',
+  'cm.copySource': 'Adresse kopieren',
+  'cm.copySourceNamed': 'Adresse von {name} kopieren',
   'cm.deleteFile': 'Die Datei wird vom Medienserver gelöscht, auch aus der Warteschlange und allen Playlists.',
   'cm.libraryEmpty': 'Hier ist nichts.',
   'cm.newPlaylist': 'Neue Playlist',

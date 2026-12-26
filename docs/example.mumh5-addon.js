@@ -6,7 +6,8 @@
   "version": "1.0.0",
   "description": "Plays links like https://tone.example/440?seconds=60&title=Concert+pitch",
   "hosts": [],
-  "accepts": ["tone.example"]
+  "accepts": ["tone.example"],
+  "address": "https://tone.example/?tone={key}"
 }
 */
 // An example of a player add-on for mumh5, see addons.md. A tone and a clock, so nothing is loaded.
@@ -44,7 +45,8 @@ window.addEventListener('message', e => {
     case 'hello': tell({ type: 'ready' }); break;
     // The key of a title is ours: here "<pitch>/<seconds>"
     case 'find': {
-      const u = new URL(m.url), hertz = Number(u.pathname.slice(1)), seconds = Number(u.searchParams.get('seconds') ?? 60);
+      const u = new URL(m.url), key = u.searchParams.get('tone') ?? `${u.pathname.slice(1)}/${u.searchParams.get('seconds') ?? 60}`;
+      const [hertz, seconds] = key.split('/').map(Number);
       if (hertz > 0 && seconds >= 1) tell({ type: 'found', n: m.n, titles: [{ key: `${hertz}/${seconds}`, title: u.searchParams.get('title') || `${hertz} Hz`, duration: seconds }] });
       else tell({ type: 'found', n: m.n, titles: [], error: 'unsupported' });
       break;

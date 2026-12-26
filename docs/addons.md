@@ -28,7 +28,8 @@ A UTF-8 JavaScript file of up to 512 KiB that starts with a manifest comment. [e
   "hosts": ["media.example.com"],
   "accepts": ["example.com"],
   "links": [{ "text": "Terms of use", "url": "https://example.com/terms" }],
-  "visible": false
+  "visible": false,
+  "address": "https://example.com/watch?v={key}"
 }
 */
 ```
@@ -38,6 +39,7 @@ A UTF-8 JavaScript file of up to 512 KiB that starts with a manifest comment. [e
 - `accepts`: sites whose links the add-on takes, with their subdomains.
 - `links`: up to 5, shown beside the question before playing and in Settings, for example terms and a privacy policy.
 - `visible`: `true` when the picture has to stay in sight while a title plays. mumh5 then offers no button to hide it, and with the media player hidden it sits small in the corner.
+- `address`: optional, the web address of a title, for the copy button in the queue. `{key}`, after the host, stands for the title's key, percent-encoded. It has to be an HTTPS link that the add-on takes itself (`accepts`), so a copied address can be added again.
 
 The script runs once in an empty page. `import` and `export` do not work, and a file that does not compile is refused.
 
