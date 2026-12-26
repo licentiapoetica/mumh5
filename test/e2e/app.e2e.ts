@@ -26,6 +26,7 @@ import { byOrder } from '../../src/core/channel-order.ts';
 import { encodePoke, decodePoke } from '../../src/core/poke.ts';
 import { REACT_DATA_ID, decodeReact, encodeReact, messageRef, type ReactSignal } from '../../src/core/reactions.ts';
 import { TEXT, TEXT_DATA_ID, TEXT_MARK, TextAssembler, encodeText, parseMsg, parseHistory } from '../../src/core/text-signal.ts';
+import { attach } from './attach.ts';
 import {
   FILE, FILE_DATA_ID, FileAssembler, Sender, pump as pumpPieces, announce, takeFiles, encodeFileSignal, isPiece, parsePiece, decode15, encode15,
   pieceBytes, pieceCount, pieceSize, pieceForm, pieceMessage, fromRanges, sha256, rootHash
@@ -1360,7 +1361,7 @@ try {
     const bin = path.join(userData, 'clip.bin');
     writeFileSync(bin, data);
     const announced = new Promise<string>(res => bob.on('text', m => { if (m.html.includes('<!--mumh5:file:')) res(m.html); }));
-    await page.locator('.chat .composer input[type=file]').first().setInputFiles(bin);
+    await attach(page.locator('.chat .composer input[type=file]').first(), bin);
     const html = await within(announced, 'file announcement', 15000);
     assert.match(html, /<b>clip\.bin<\/b> \(585\.9 KB, file shared with mumh5\)/);
     const [f] = takeFiles(html).files;
@@ -2008,7 +2009,7 @@ try {
       const gotPicture = new Promise<number[]>(res => admin.on('text', m => { if (/<img/.test(m.html)) res(m.channels); }));
       await page.locator('.channel .name', { hasText: 'Games' }).click({ button: 'right' });
       await page.getByRole('menuitem', { name: 'Send message to channel...' }).click();
-      await page.getByRole('dialog').locator('.composer input[type=file]').first().setInputFiles(smallPng);
+      await attach(page.getByRole('dialog').locator('.composer input[type=file]').first(), smallPng);
       assert.deepEqual(await within(gotPicture, 'picture to a channel you are not in'), [gamesId]);
       await page.getByRole('dialog').waitFor({ state: 'detached' });
       // Your own channel has no such entry: its chat is the chat
@@ -2863,7 +2864,7 @@ try {
     const notePng = path.join(userData, 'note.png');
     writeFileSync(notePng, testPng(800, 600));
     const sentFile = bobGets('file in a text channel', m => m.type === TEXT.msg && !!parseMsg(m.text)?.h.includes('note.png'));
-    await page.locator('.chat .composer input[type=file]').first().setInputFiles(notePng);
+    await attach(page.locator('.chat .composer input[type=file]').first(), notePng);
     const fileMsg = parseMsg((await sentFile).text)!;
     assert.equal(fileMsg.c, notesId);
     const [noteFile] = takeFiles(fileMsg.h).files;
@@ -2915,7 +2916,7 @@ try {
   const big = path.join(userData, 'big.png');
   writeFileSync(big, testPng(1600, 1200));
   const gotBig = new Promise<string>(res => bob.on('text', m => { if (m.html.includes('big.png')) res(m.html); }));
-  await page.locator('.chat .composer input[type=file]').first().setInputFiles(big);
+  await attach(page.locator('.chat .composer input[type=file]').first(), big);
   const announcedBig = await within(gotBig, 'large picture', 15000);
   assert.match(announcedBig, /<b>big\.png<\/b> \([\d.]+ MB, file shared with mumh5\)<br\/><img src="data:image\/jpeg;base64,[^"]+"\/><!--\/mumh5:file-->$/);
   assert.ok(announcedBig.length <= 131072, `within the server limit (${announcedBig.length})`);
@@ -2923,9 +2924,53 @@ try {
   const small = path.join(userData, 'small.png');
   writeFileSync(small, testPng(60, 40));
   const gotSmall = new Promise<string>(res => bob.on('text', m => { if (m.html.startsWith('<img')) res(m.html); }));
-  await page.locator('.chat .composer input[type=file]').first().setInputFiles(small);
+  await attach(page.locator('.chat .composer input[type=file]').first(), small);
   assert.match(await within(gotSmall, 'small picture'), /^<img src="data:image\/png;base64,[^"]+" alt="small\.png"\/>$/);
   console.log(`ok: large picture sent as a file with a preview (${announcedBig.length} chars), small one inline`);
+
+  // A pasted picture waits for a confirmation: nothing goes out before it, or after Cancel or Escape
+  {
+    const sent: string[] = [];
+    const collect = (m: { html: string }) => { if (m.html.includes('<img')) sent.push(m.html); };
+    const stop = bob.on('text', collect);
+    const field = page.locator('.chat .composer [contenteditable]');
+    const paste = (names: string[]) => field.evaluate((el: HTMLElement, { names, png }) => {
+      el.focus();
+      const data = new DataTransfer();
+      for (const n of names) data.items.add(new File([Uint8Array.from(atob(png), c => c.charCodeAt(0))], n, { type: 'image/png' }));
+      el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+    }, { names, png: testPng(60, 40).toString('base64') });
+    const ask = page.getByRole('dialog', { name: 'Send to #Root' });
+    await paste(['oops.png']);
+    await ask.locator('li', { hasText: 'oops.png' }).waitFor();
+    await ask.locator('li img').evaluate((i: HTMLImageElement) => i.decode());
+    if (shots) await page.screenshot({ path: path.join(shots, 'send-files.png') });
+    await ask.getByRole('button', { name: 'Cancel' }).click();
+    await ask.waitFor({ state: 'detached' });
+    assert.ok(await field.evaluate(el => el === document.activeElement), 'back in the message field');
+    await paste(['oops.png']);
+    await ask.waitFor();
+    await page.keyboard.press('Escape');
+    await ask.waitFor({ state: 'detached' });
+    // One of two taken out again, and a caption; the focus is there already, so typing and Enter are enough
+    await paste(['oops.png', 'wanted.png']);
+    await ask.getByRole('button', { name: 'Remove oops.png' }).click();
+    if (shots) await page.screenshot({ path: path.join(shots, 'send-files-caption.png') });
+    await page.keyboard.type('look <here>');
+    await page.keyboard.press('Shift+Enter');
+    await page.keyboard.type('second line');
+    await page.waitForTimeout(1000);
+    assert.deepEqual(sent, [], 'nothing sent before the confirmation');
+    await page.keyboard.press('Enter');
+    await ask.waitFor({ state: 'detached' });
+    const mine = page.locator('.chat .msg', { hasText: 'look <here>' });
+    await mine.locator('.embed img').waitFor();
+    await page.waitForTimeout(1500);
+    stop();
+    assert.equal(sent.length, 1, 'only the confirmed picture');
+    assert.match(sent[0], /^look &lt;here&gt;<br\/>second line<br\/><img src="data:image\/png;base64,[^"]+" alt="wanted\.png"\/>$/);
+    console.log('ok: a pasted picture is sent only after confirming, with its caption');
+  }
 
   // A click on an image in the chat shows it large; Escape or a click closes it
   await page.locator('.chat .msg .file img[alt="big.png"]').click();

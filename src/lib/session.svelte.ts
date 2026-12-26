@@ -1729,27 +1729,41 @@ export class Session {
   // Pictures that fit as they are go inline, like a pasted picture in the desktop client, and
   // everyone sees them. Everything else is announced in the chat and sent to mumh5 users who
   // ask for it, through the server (see files.svelte.ts); other clients get a preview picture.
-  async sendFiles(list: File[], key: string = this.view): Promise<void> {
+  // The caption (plain text) goes above the first file that is sent, in the same message.
+  async sendFiles(list: File[], key: string = this.view, caption = ''): Promise<void> {
     const client = this.client;
     if (!client || (key.startsWith('dm:') && !this.user(Number(key.slice(3))))) return;
     const textKey = key.startsWith('ch:') && this.isText(Number(key.slice(3)));
     const cfg = client.config;
     // 0 means no limit; stay reasonable anyway
     const limit = textKey ? MAX_HTML : cfg.imageMessageLength || 1024 * 1024;
+    let lead = caption.trim() ? textToHtml(caption.trim()) : '';
+    // A message of its own when it is long (what remains without the picture must fit the text limit),
+    // or links to media: a picture beside a link to a trusted host counts as its thumbnail and is hidden
+    const textLimit = this.messageLimit(key);
+    const apart = (textLimit > 0 && lead.length > textLimit / 2)
+      || renderIncoming(lead, []).embeds.some(e => e.kind === 'image' || e.kind === 'video' || e.kind === 'audio');
+    if (lead && !apart) lead += '<br/>';
+    const post = (html: string) => {
+      if (lead && apart) this.sendHtml(lead, key);
+      this.sendHtml(apart ? html : lead + html, key);
+      lead = '';
+    };
     for (const file of list) {
+      const room = limit - 64 - (apart ? 0 : lead.length);
       const alt = escapeHtml(file.name);
       if (!textKey && cfg.allowHtml === false) {
         this.system(key, t('system.noFiles'));
         return;
       }
       if (file.type.startsWith('image/')) {
-        const uri = await originalImage(file, limit - 64 - alt.length);
-        if (uri) { this.sendHtml(`<img src="${uri}" alt="${alt}"/>`, key); continue; }
+        const uri = await originalImage(file, room - alt.length);
+        if (uri) { post(`<img src="${uri}" alt="${alt}"/>`); continue; }
       }
       if (!files.supported(this)) {
         // Old servers: no requests between clients, so pictures go scaled and other files not at all
-        const uri = file.type.startsWith('image/') ? await makeInlineImage(file, limit - 64 - alt.length) : null;
-        if (uri) this.sendHtml(`<img src="${uri}" alt="${alt}"/>`, key);
+        const uri = file.type.startsWith('image/') ? await makeInlineImage(file, room - alt.length) : null;
+        if (uri) post(`<img src="${uri}" alt="${alt}"/>`);
         else this.system(key, t('system.oldServer', { name: escapeHtml(file.name) }));
         continue;
       }
@@ -1770,13 +1784,13 @@ export class Session {
       const plain = announce(meta, visible);
       let preview: string | null = null;
       if (store.settings.sendThumbnails) {
-        const budget = Math.min(limit, 100000) - plain.length - 64;
+        const budget = Math.min(room, 100000) - plain.length;
         const kind = fileKind(meta);
         preview = kind === 'image' ? await makeInlineImage(file, budget) : kind === 'video' ? await videoPoster(file, budget) : null;
       }
       const html = preview ? announce(meta, `${visible}<br/><img src="${preview}"/>`) : plain;
-      if (preview) this.lastImageSend = { key, fallback: plain, at: Date.now() };
-      this.sendHtml(html, key);
+      if (preview) this.lastImageSend = { key, fallback: apart ? plain : lead + plain, at: Date.now() };
+      post(html);
     }
   }
 

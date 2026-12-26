@@ -15,6 +15,15 @@ export interface PromptRequest {
   oncancel?: () => void;
 }
 
+// Files on their way into a chat, waiting for a confirmation (SendFilesDialog.svelte)
+export interface SendFilesRequest {
+  files: File[];
+  // The chat ("ch:<id>" or "dm:<session>") and the saved server it is on
+  key: string;
+  server: string | undefined;
+  onsent?: () => void;
+}
+
 export interface CertRequest {
   title: string;
   chain: CertDetails[];
@@ -43,6 +52,7 @@ class Ui {
   prompt = $state<PromptRequest | null>(null);
   // Write to a voice channel you are not in (it has no chat of its own)
   channelMessage = $state<{ id: number; server: string } | null>(null);
+  sendFiles = $state.raw<SendFilesRequest | null>(null);
   cert = $state<CertRequest | null>(null);
   settingsOpen = $state(false);
   wizard = $state<'setup' | 'add' | null>(null);

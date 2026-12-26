@@ -18,6 +18,7 @@ import type { Transport } from '../../src/core/transport.ts';
 import { openTls } from '../../electron/tls-transport.ts';
 import { generateIdentity } from '../../electron/identity.ts';
 import { FILE, FILE_DATA_ID, takeFiles, encodeFileSignal, isPiece, parsePiece, decode15, pieceCount, pieceSize } from '../../src/core/file-transfer.ts';
+import { attach } from './attach.ts';
 
 const target = process.env.MUMBLE_TEST_HOST;
 if (!target) {
@@ -139,7 +140,7 @@ try {
   const data = Buffer.alloc(400_000);
   for (let i = 0; i < data.length; i += 65536) crypto.getRandomValues(data.subarray(i, i + 65536));
   const announced = new Promise<string>(res => bob.on('text', m => { if (m.html.includes('<!--mumh5:file:')) res(m.html); }));
-  await page.locator('.chat .composer input[type=file]').first().setInputFiles({ name: 'page.bin', mimeType: 'application/octet-stream', buffer: data });
+  await attach(page.locator('.chat .composer input[type=file]').first(), { name: 'page.bin', mimeType: 'application/octet-stream', buffer: data });
   const [f] = takeFiles(await within(announced, 'file announcement')).files;
   const count = pieceCount(f.meta);
   const parts: Buffer[] = [];

@@ -13,6 +13,10 @@ export const de: Partial<Record<Key, string>> = {
   'composer.emoji': 'Emoji',
   'composer.formatting': 'Textformatierung',
   'composer.send': 'Senden',
+  'sendFiles.title': 'An {target} senden',
+  'sendFiles.caption': 'Beschriftung',
+  'sendFiles.optional': 'Optional',
+  'sendFiles.hint': 'Enter sendet, Umschalt+Enter beginnt eine neue Zeile',
   // home
   'home.servers': 'Server',
   'home.pickOne': 'Wähle einen zum Verbinden.',

@@ -22,6 +22,7 @@ import { MumbleClient } from '../../src/core/client.ts';
 import type { Transport } from '../../src/core/transport.ts';
 import { openTls } from '../../electron/tls-transport.ts';
 import { generateIdentity } from '../../electron/identity.ts';
+import { attach } from './attach.ts';
 
 const target = process.env.MUMBLE_TEST_HOST;
 const superPw = process.env.MUMBLE_SUPERUSER_PASSWORD;
@@ -221,7 +222,7 @@ try {
   await wait(1200);
   v0id.sendText({ channels: [lobby] }, '<b>Perfect.</b> Meet in Gaming when you are ready.');
   await page.locator('.msg', { hasText: 'Meet in Gaming' }).waitFor();
-  await page.locator('.chat .composer input[type=file]').first().setInputFiles({ name: 'session-notes.txt', mimeType: 'text/plain',
+  await attach(page.locator('.chat .composer input[type=file]').first(), { name: 'session-notes.txt', mimeType: 'text/plain',
     buffer: Buffer.from('Community game night\nMeet in Gaming at 8pm.\nBring the new modpack.\n') });
   await page.getByText('session-notes.txt', { exact: true }).first().waitFor();
   await page.evaluate(() => document.fonts.ready);
