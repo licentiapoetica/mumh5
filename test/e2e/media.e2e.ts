@@ -477,6 +477,37 @@ try {
   }
   ok('an address added right in the player');
 
+  // Right-clicking the buttons customizes them, for yourself only
+  {
+    const editor = boss.getByRole('dialog', { name: 'Customize player buttons' }), buttons = player(boss).locator('.buttons');
+    const stop = buttons.getByRole('button', { name: 'Stop', exact: true });
+    const names = () => buttons.locator('[data-tool]').evaluateAll(els => els.map(e => e.getAttribute('aria-label')));
+    const before = await names();
+    await stop.click({ button: 'right' });
+    await editor.waitFor();
+    if (process.env.SHOTS_DIR) await boss.screenshot({ path: path.join(process.env.SHOTS_DIR, 'media-buttons.png') });
+    await editor.getByRole('button', { name: 'Add spacer' }).click();
+    await buttons.locator('.sep').waitFor();
+    await editor.getByRole('checkbox', { name: 'Show Stop' }).uncheck();
+    await stop.waitFor({ state: 'detached' });
+    await editor.getByRole('button', { name: /^Move Queue \d+ up$/ }).click();
+    assert.ok((await names()).indexOf('Queue') < (await names()).indexOf('Repeat: off'), 'moved in front of repeat');
+    assert.equal(await boss.evaluate(() => JSON.parse(localStorage.getItem('mumh5.settings')!).toolbar), undefined, 'the other toolbar is left alone');
+    assert.equal(await player(bob).getByRole('button', { name: 'Queue', exact: true }).count(), 1);
+    // With every button hidden the row still opens the editor
+    for (const box of await editor.getByRole('checkbox').all()) await box.uncheck();
+    await boss.keyboard.press('Escape');
+    await editor.waitFor({ state: 'detached' });
+    assert.deepEqual((await names()).filter(Boolean), []);
+    await player(boss).getByLabel('Your volume').click({ button: 'right' });
+    await editor.getByRole('button', { name: 'Reset' }).click();
+    await stop.waitFor();
+    assert.deepEqual(await names(), before);
+    await boss.keyboard.press('Escape');
+    await editor.waitFor({ state: 'detached' });
+  }
+  ok('the player buttons can be reordered, hidden and set apart');
+
   await player(boss).getByRole('button', { name: 'Queue', exact: true }).click();
   await dialog.getByRole('tab', { name: 'Library' }).click();
   await dialog.locator('input[type=file]').setInputFiles(path.join(dir, 'song.mp3'));

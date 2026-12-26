@@ -1744,6 +1744,10 @@ export const de: Partial<Record<Key, string>> = {
   'toolbar.topOnly': 'Abstandhalter und dein Name erscheinen nur in der oberen Symbolleiste.',
   'toolbar.nameOnly': 'Dein Name erscheint in der oberen Symbolleiste nur bei bestehender Verbindung.',
   'toolbar.addSpacer': 'Abstandhalter hinzufügen',
+  'toolbar.playerTitle': 'Player-Tasten anpassen',
+  'toolbar.playPause': 'Wiedergabe oder Pause',
+  'toolbar.repeat': 'Wiederholen',
+  'toolbar.playerSome': 'Einige dieser Tasten erscheinen nur, wenn du sie verwenden kannst.',
   // layout
   'home.waiting': 'Warte auf erneutes Verbinden...',
   'home.onlineOf': '{n} von {total} online',
