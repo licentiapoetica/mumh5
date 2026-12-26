@@ -54,7 +54,8 @@
     play: { name: () => t('toolbar.playPause'), icon: 'play' }, stop: { name: () => t('cm.stop'), icon: 'stop' },
     forward: { name: () => t('cm.forward10'), text: '+10' }, next: { name: () => t('cm.next'), icon: 'next' },
     shuffle: { name: () => t('cm.shuffle'), icon: 'shuffle' }, repeat: { name: () => t('toolbar.repeat'), icon: 'repeat' },
-    queue: { name: () => t('cm.queue'), icon: 'list' }, add: { name: () => t('cm.toQueue'), icon: 'plus' }
+    queue: { name: () => t('cm.queue'), icon: 'list' }, add: { name: () => t('cm.toQueue'), icon: 'plus' },
+    copy: { name: () => t('cm.copySource'), icon: 'copy' }
   };
   function tool(item: string): { name: string; icon?: string; text?: string } | null {
     if (item === 'sep') return null;

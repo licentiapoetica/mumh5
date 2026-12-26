@@ -1,5 +1,6 @@
 <script lang="ts">
   import { tick } from 'svelte';
+  import CopyAddress from './CopyAddress.svelte';
   import Icon from './Icon.svelte';
   import Modal from './Modal.svelte';
   import { clockTime } from '../core/clock-time.ts';
@@ -269,6 +270,7 @@
           {#each pins as i (i.id)}
             <li>
               {@render names(i)}
+              <CopyAddress item={i} onerror={text => (error = text)} />
               {#if may?.source}{@render pin(i)}{/if}
               {@render fromLibrary(i)}
             </li>
@@ -282,6 +284,7 @@
         <li data-list="" data-drop={mark('', n)} class:current={n === currentAt} class:played={currentAt >= 0 && n > currentAt && !player?.shuffle} class:dragged={drag?.item === i.id && !drag.list}>
           {#if may?.queue}{@render grip('', i)}{/if}
           {@render names(i)}
+          <CopyAddress item={i} onerror={text => (error = text)} />
           {#if may?.control}{@render tool('play', t('cm.playNamed', { name: i.title }), () => control('jump', { item: i.id }))}{/if}
           {#if may?.queue}
             {@render tool('x', t('cm.removeNamed', { name: i.title }), () => run('queue.remove', { item: i.id }))}
@@ -300,10 +303,11 @@
       <input type="search" bind:value={find} placeholder={t('cm.search')} aria-label={t('cm.search')} />
       <label class="check"><input type="checkbox" bind:checked={favorites} /> {t('cm.pinnedOnly')}</label>
     </div>
-    <ul>
+    <ul class="library">
       {#each shown as i (i.id)}
         <li>
           {@render names(i)}
+          <CopyAddress item={i} onerror={text => (error = text)} />
           {#if may?.source}{@render pin(i)}{/if}
           {@render fromLibrary(i)}
           {#if may?.queue}
@@ -341,6 +345,7 @@
             <li class="inner" data-list={p.id} data-drop={mark(p.id, n)} class:dragged={drag?.item === i.id && drag.list === p.id}>
               {#if may?.queue}{@render grip(p.id, i)}{/if}
               {@render names(i)}
+              <CopyAddress item={i} onerror={text => (error = text)} />
               {#if may?.queue}
                 {@render tool('x', t('cm.removeNamed', { name: i.title }), () => run('playlist.take', { playlist: p.id, item: i.id }))}
               {/if}
@@ -388,5 +393,10 @@
   .icon-btn.on { color: var(--accent-hover); }
   .dim { font-size: 13px; color: var(--text-dim); }
   p.dim { margin: 4px 0; }
+  /* Up to eight controls, too many beside a name on a phone */
+  @media (max-width: 600px) {
+    .library li { flex-wrap: wrap; justify-content: flex-end; }
+    .library .names { flex-basis: 100%; }
+  }
   .error { margin: 6px 0; font-size: 13px; color: var(--danger); }
 </style>

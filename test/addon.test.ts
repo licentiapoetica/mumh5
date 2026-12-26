@@ -4,7 +4,7 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'n
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { AddonStore } from '../electron/addons.ts';
-import { accepts, ADDON_LIMIT, ADDON_PAGE, addonPolicy, parseAddon, readMessage } from '../src/core/addon.ts';
+import { accepts, ADDON_LIMIT, ADDON_PAGE, addonPolicy, parseAddon, readMessage, titleAddress } from '../src/core/addon.ts';
 
 const file = (fields: object = {}, body = 'run()') => `/* mumh5-addon\n${JSON.stringify({ api: 1, id: 'test', name: 'Test', version: '1.0', ...fields })}\n*/\n${body}`;
 
@@ -16,6 +16,14 @@ test('manifests', () => {
   assert.ok(parseAddon(readFileSync(new URL('../docs/example.mumh5-addon.js', import.meta.url), 'utf8')));
   for (const bad of ['', 'x()', '/* mumh5-addon null */', '/* mumh5-addon { */', `x();${file()}`, file({}, ' '.repeat(ADDON_LIMIT)), file({ api: 2 }), file({ id: '../a' }), file({ id: 'A' }), file({ id: 'radio' }), file({ name: '' }), file({ version: 1 }),
     file({ hosts: 'example.com' }), file({ hosts: ['*'] }), file({ hosts: ["a.example; script-src *"] }), file({ hosts: ['https://example.com'] }), file({ links: [{ text: 'x', url: 'javascript:alert(1)' }] }), file({ visible: 'yes' })]) assert.equal(parseAddon(bad), null, bad.slice(0, 120));
+});
+
+test('the address of a title', () => {
+  const read = (address: unknown) => parseAddon(file({ accepts: ['example.com'], address }));
+  assert.equal(titleAddress(read('https://www.example.com/watch?v={key}')!, 'a/b&c$&'), 'https://www.example.com/watch?v=a%2Fb%26c%24%26');
+  assert.equal(titleAddress(parseAddon(file())!, 'a'), undefined);
+  assert.equal(titleAddress(undefined, 'a'), undefined);
+  for (const bad of ['https://example.com/', 'http://example.com/{key}', 'https://{key}.example.com/', 'https://example.com{key}/', 'https://other.example/{key}', 'https://example.com@other.example/{key}', 'javascript:alert({key})', '', 1, null]) assert.equal(read(bad), null, String(bad));
 });
 
 test('the page may only reach what the manifest names', () => {

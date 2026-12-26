@@ -1,4 +1,5 @@
 <script lang="ts">
+  import CopyAddress from './CopyAddress.svelte';
   import Icon from './Icon.svelte';
   import ResizeHandle from './ResizeHandle.svelte';
   import ZoomView from './ZoomView.svelte';
@@ -88,6 +89,7 @@
   function usable(tool: PlayerToolId): boolean {
     if (tool === 'queue') return true;
     if (tool === 'add') return mayAdd;
+    if (tool === 'copy') return !!item && !!addons.addressOf(item);
     return !!may?.control && (!!player?.seekable || (tool !== 'back' && tool !== 'forward'));
   }
   const items = $derived(visibleToolbarItems(normalizeToolbar(store.settings.playerToolbar, DEFAULT_PLAYER_TOOLBAR), false, usable));
@@ -226,7 +228,7 @@
         </div>
         <div class="view">
           {#if hasPicture}
-            {#if visible && document.pictureInPictureEnabled}<button class="icon-btn" title={t('media.pip')} aria-label={t('media.pip')} onclick={pip}><Icon name="copy" size={16} /></button>{/if}
+            {#if visible && document.pictureInPictureEnabled}<button class="icon-btn" title={t('media.pip')} aria-label={t('media.pip')} onclick={pip}><Icon name="pip" size={16} /></button>{/if}
             {#if showsPicture}<button class="icon-btn" title={t('common.fullScreen')} aria-label={t('common.fullScreen')} onclick={fullscreen}><Icon name="expand" size={16} /></button>{/if}
             {#if mayHide}<button class="icon-btn" title={media.hidden ? t('cm.showPicture') : t('cm.hidePicture')} aria-label={media.hidden ? t('cm.showPicture') : t('cm.hidePicture')} onclick={() => media.showPicture(media.hidden)}><Icon name={media.hidden ? 'eye-off' : 'eye'} size={16} /></button>{/if}
           {/if}
@@ -272,6 +274,8 @@
               <button data-tool={index} class="icon-btn" title={t('cm.queueCount', { n: player.queueLength })} aria-label={t('cm.queue')} onclick={onlists}><Icon name="list" size={16} /></button>
             {:else if tool === 'add'}
               <button data-tool={index} class="icon-btn" class:on={adding} title={t('cm.toQueue')} aria-label={t('cm.toQueue')} aria-expanded={adding} bind:this={plus} onclick={() => (adding = !adding)}><Icon name="plus" size={16} /></button>
+            {:else if tool === 'copy' && item}
+              <CopyAddress {item} size={16} tool={index} onerror={text => (media.error = text)} />
             {/if}
           {/each}
         </div>
@@ -356,7 +360,7 @@
   .time { display: flex; align-items: center; gap: 6px; margin-top: 6px; font-size: 11px; color: var(--text-dim); font-variant-numeric: tabular-nums; }
   .time input { flex: 1; }
   .buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; }
-  .buttons .icon-btn, .view .icon-btn, .mine .icon-btn, .skip { width: 28px; height: 28px; }
+  .buttons :global(.icon-btn), .view .icon-btn, .mine .icon-btn, .skip { width: 28px; height: 28px; }
   .sep { width: 1px; height: 18px; margin: 0 6px; background: var(--line); }
   .skip { font-size: 11px; font-weight: 600; color: var(--text-dim); font-variant-numeric: tabular-nums; }
   .skip:hover { color: var(--text); background: var(--bg-hover); }

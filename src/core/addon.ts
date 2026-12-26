@@ -22,6 +22,8 @@ export interface Addon {
   links: { text: string; url: string }[];
   /** Its picture has to stay in sight while it plays */
   visible: boolean;
+  /** Where people find a title, with {key} in place of its key; a link the add-on takes itself */
+  address?: string;
 }
 
 const text = (v: unknown, max: number): v is string => typeof v === 'string' && v.trim() !== '' && v.length <= max;
@@ -33,13 +35,22 @@ function isLink(v: any): v is { text: string; url: string } {
   try { return new URL(v.url).protocol === 'https:'; } catch { return false; }
 }
 
+/** The address of a title, for copying; undefined when the add-on names none. */
+export const titleAddress = (addon: Pick<Addon, 'address'> | undefined, key: string): string | undefined =>
+  addon?.address?.replaceAll('{key}', () => encodeURIComponent(key));
+
+/** The key may not reach into the host, and what is copied has to work when it is pasted. */
+const isAddress = (v: unknown, sites: string[]): v is string =>
+  text(v, 300) && /^https:\/\/[^/?#{}\s]+\/\S*\{key\}\S*$/.test(v) && accepts({ accepts: sites }, titleAddress({ address: v }, 'x')!);
+
 /** A manifest that was read already; null when it is none of version 1. */
 export function readManifest(m: any): Addon | null {
   if (m?.api !== ADDON_API || !slug(m.id) || m.id === RADIO || !text(m.name, 60) || !text(m.version, 20)) return null;
-  const { description = '', hosts: may = [], accepts = [], links = [], visible = false } = m;
+  const { description = '', hosts: may = [], accepts = [], links = [], visible = false, address } = m;
   if (description !== '' && !text(description, 200)) return null;
   if (!hosts(may) || !hosts(accepts) || !Array.isArray(links) || links.length > 5 || !links.every(isLink) || typeof visible !== 'boolean') return null;
-  return { id: m.id, name: m.name.trim(), version: m.version.trim(), description: description.trim(), hosts: may, accepts, links: links.map(l => ({ text: l.text.trim(), url: l.url })), visible };
+  if (address !== undefined && !isAddress(address, accepts)) return null;
+  return { id: m.id, name: m.name.trim(), version: m.version.trim(), description: description.trim(), hosts: may, accepts, links: links.map(l => ({ text: l.text.trim(), url: l.url })), visible, ...(address && { address }) };
 }
 
 /** What a file says about itself, or null. */

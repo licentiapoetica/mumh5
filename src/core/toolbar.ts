@@ -3,7 +3,7 @@
 // Hidden buttons keep their place, so showing one again puts it back where it was.
 
 export type ToolId = 'info' | 'mic' | 'deafen' | 'camera' | 'screen' | 'profile' | 'settings' | 'tree' | 'you';
-export type PlayerToolId = 'previous' | 'back' | 'play' | 'stop' | 'forward' | 'next' | 'shuffle' | 'repeat' | 'queue' | 'add';
+export type PlayerToolId = 'previous' | 'back' | 'play' | 'stop' | 'forward' | 'next' | 'shuffle' | 'repeat' | 'queue' | 'add' | 'copy';
 export type ToolbarItem<T extends string = ToolId> = T | 'sep';
 export interface ToolbarLayout<T extends string = ToolId> { items: ToolbarItem<T>[]; hidden: T[] }
 
@@ -26,7 +26,7 @@ export const DEFAULT_TOOLBAR: ToolbarLayout = {
 };
 
 export const DEFAULT_PLAYER_TOOLBAR: ToolbarLayout<PlayerToolId> = {
-  items: ['previous', 'back', 'play', 'stop', 'forward', 'next', 'shuffle', 'repeat', 'queue', 'add'],
+  items: ['previous', 'back', 'play', 'stop', 'forward', 'next', 'shuffle', 'repeat', 'queue', 'add', 'copy'],
   hidden: []
 };
 
