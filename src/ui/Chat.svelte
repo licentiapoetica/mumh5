@@ -17,10 +17,10 @@
   import { channelTopic } from '../core/text-signal.ts';
   import { updates } from '../lib/updates.svelte.ts';
 
-  // showStage: voice tiles above the chat when the window is too narrow for the member list
+  // showStage: voice tiles above the chat on narrower windows, also while nobody shares anything
   // videoOnly: streams as a plain picture without the tiles (stacked layout)
   // tabs: private chats as tabs above the log (stacked and narrow; elsewhere the channel list has them)
-  let { onmenu, onpanel, showMenu, showStage = false, videoOnly = false, serverButton = false, tabs = false }: { onmenu: () => void; onpanel: () => void; showMenu: boolean; showStage?: boolean; videoOnly?: boolean; serverButton?: boolean; tabs?: boolean } = $props();
+  let { onmenu, showMenu, showStage = false, videoOnly = false, serverButton = false, tabs = false }: { onmenu: () => void; showMenu: boolean; showStage?: boolean; videoOnly?: boolean; serverButton?: boolean; tabs?: boolean } = $props();
 
   // Stacked layout with a stream above the chat: the chat's height can be dragged larger than
   // its minimum; the picture gets the rest. Unset until dragged, then the picture decides.
@@ -94,7 +94,6 @@
     {#if topic}<span class="topic" title={topic}>{topic}</span>{/if}
     <span class="grow"></span>
     {#if mediaPlayer && !playerShown}<button class="icon-btn" onclick={() => session.media.showPlayer(true)} title={t('cm.showPlayer')} aria-label={t('cm.showPlayer')}><Icon name="note" /></button>{/if}
-    <button class="icon-btn" onclick={onpanel} title={t('roles.members')}><Icon name="users" /></button>
   </header>
   {/if}
 

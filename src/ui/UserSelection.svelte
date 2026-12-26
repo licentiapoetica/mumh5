@@ -1,23 +1,12 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
   import { session } from '../lib/session.svelte.ts';
-  import { userLists } from '../lib/user-selection.svelte.ts';
   import { t, tn } from '../lib/i18n.svelte.ts';
 
-  let { list, visibleIds }: { list: string; visibleIds?: number[] } = $props();
+  let { visibleIds }: { visibleIds?: number[] } = $props();
   let destination = $state('');
   let panel = $state<HTMLDivElement>();
 
-  onMount(() => {
-    userLists.mounted.push(list);
-    return () => {
-      const i = userLists.mounted.indexOf(list);
-      if (i >= 0) userLists.mounted.splice(i, 1);
-    };
-  });
-
-  const shown = $derived((session.selectedUsers.length > 0 || session.selectingUsers || session.userMove)
-    && (userLists.mounted.includes(userLists.last) ? userLists.last === list : userLists.mounted[0] === list));
+  const shown = $derived(session.selectedUsers.length > 0 || session.selectingUsers || session.userMove);
   const selected = $derived(session.selectedUsers.flatMap(id => { const u = session.user(id); return u ? [u] : []; }));
   const includesSelf = $derived(selected.some(u => u.session === session.self?.session));
   const hidden = $derived(visibleIds ? selected.filter(u => !visibleIds.includes(u.session)).length : 0);

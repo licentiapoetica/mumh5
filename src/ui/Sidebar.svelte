@@ -131,7 +131,7 @@
   <!-- The background starts under the header with the connection wave -->
   <div class="tree-bg" data-background>
     <Background area="tree" />
-    <div class="scroll" data-user-list="tree" role="presentation" oncontextmenu={listMenu} onkeydown={channelKeys}>
+    <div class="scroll" role="presentation" oncontextmenu={listMenu} onkeydown={channelKeys}>
       {#if session.status === 'connected'}
         <ul class="tree">
           {#each roots as c (c.id)}<ChannelNode channel={c} {onnavigate} />{/each}
@@ -154,7 +154,7 @@
             {/each}
           </ul>
         {/if}
-        <UserSelection list="tree" visibleIds={visiblePeople} />
+        <UserSelection visibleIds={visiblePeople} />
       {/if}
     </div>
   </div>

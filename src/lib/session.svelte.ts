@@ -1,6 +1,5 @@
 import { createCodec } from '../core/proto.ts';
 import { denialText } from './error-text.ts';
-import { shownRoleName } from './role-labels.ts';
 import { MumbleClient, PERM, type Channel, type ChannelAcl, type User, type TextMessage } from '../core/client.ts';
 import { native, desktop, openTransport, relayTransport } from './native.ts';
 import { MumpeerSession } from './mumpeer.svelte.ts';
@@ -461,12 +460,6 @@ export class Session {
   roleColor(user: { userId: number | null }): string | undefined {
     if (store.settings.roleColors === false) return undefined;
     return roleTint(this.rolesFor(user).find(r => r.c)?.c ?? '');
-  }
-
-  roleLabel(user: { userId: number | null }): string {
-    const top = this.rolesFor(user)[0];
-    if (top) return shownRoleName(top.g, top.n);
-    return this.isAdmin(user) ? t('audience.admin') : user.userId != null ? t('audience.auth') : t('profile.guest');
   }
 
   roleName(group: string): string | undefined {

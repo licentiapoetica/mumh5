@@ -259,7 +259,7 @@ try {
   await page.screenshot({ path: path.join(out, 'voice-settings.png') });
   await page.getByRole('button', { name: 'Done', exact: true }).click();
 
-  // Every color scheme, main view with the member list
+  // Every color scheme, main view
   for (const t of ['light', 'midnight', 'frost', 'win95', 'dark']) {
     await page.getByTitle('Settings').click();
     await tab('Appearance');
@@ -280,11 +280,6 @@ try {
 
   // ─── Screen sharing: v0id streams a game from a window of their own, three people watch ──
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.getByRole('button', { name: 'You', exact: true }).click();
-  await page.getByRole('button', { name: /^Appearance Colors and interface$/ }).click();
-  await tab('Appearance');
-  await page.getByRole('radio', { name: 'Standard', exact: true }).click();
-  await page.getByRole('button', { name: 'Done', exact: true }).click();
   const work = mkdtempSync(path.join(tmpdir(), 'mumh5-e2e-shots-'));
   // The bots step aside so windows can use their names
   for (const c of [v0id, cipher, gl1tch]) c.disconnect();

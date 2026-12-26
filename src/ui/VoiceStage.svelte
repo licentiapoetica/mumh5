@@ -17,7 +17,7 @@
   import { t } from '../lib/i18n.svelte.ts';
   import { spare } from '../lib/spare.ts';
 
-  // People in your voice channel as tiles. Shown on windows too narrow for the member list
+  // People in your voice channel as tiles. Shown on narrower windows
   // (always), and on any window while someone in the channel shares something. A screen is shown
   // large above the tiles, which become a strip; cameras play in the tiles themselves, as many
   // as are on, and a click enlarges one.

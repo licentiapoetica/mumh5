@@ -41,7 +41,7 @@ The default **Stacked** layout puts channels above the conversation. **Modern** 
 
 | Modern layout | Stacked layout |
 | --- | --- |
-| ![Modern layout showing the channel tree, group chat, shared file, and member list](docs/screenshots/main.png) | ![Stacked layout showing the channel tree above the conversation](docs/screenshots/stacked.png) |
+| ![Modern layout showing the channel tree, group chat, and shared file](docs/screenshots/main.png) | ![Stacked layout showing the channel tree above the conversation](docs/screenshots/stacked.png) |
 
 | Profile cards | Voice settings |
 | --- | --- |

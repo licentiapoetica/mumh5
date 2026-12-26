@@ -79,7 +79,7 @@ export interface Settings {
   pokeNotify: boolean;    // a system notification for a poke while the window is not focused
   roleIcons: 'all' | 'top' | 'off'; // role icons next to names
   roleColors: boolean;   // names in the color of their top role
-  avatars: 'pictures' | 'spheres'; // spheres replace pictures and letters, except in chat, members, profiles and voice tiles
+  avatars: 'pictures' | 'spheres'; // spheres replace pictures and letters, except in chat, profiles and voice tiles
   toolbar: ToolbarLayout; // order of the toolbar's buttons and spacers, and the hidden buttons
   playerToolbar: ToolbarLayout<PlayerToolId>; // the same for the channel's media player
   treeLines: boolean;     // lines and a root node in the channel tree

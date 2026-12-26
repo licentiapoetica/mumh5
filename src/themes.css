@@ -310,8 +310,7 @@
 /* Title bars */
 :root[data-theme="win95"] .modal header,
 :root[data-theme="win95"] .sidebar header,
-:root[data-theme="win95"] .chat > header,
-:root[data-theme="win95"] .panel > header {
+:root[data-theme="win95"] .chat > header {
   background: linear-gradient(90deg, #000080, #1084d0);
   color: #fff;
   border: 0;
@@ -320,12 +319,10 @@
 :root[data-theme="win95"] .modal header h2 { font-size: 13px; font-weight: 700; color: #fff; }
 :root[data-theme="win95"] .modal header .icon-btn { width: 18px; height: 16px; }
 :root[data-theme="win95"] .chat > header h1,
-:root[data-theme="win95"] .panel > header h2,
 :root[data-theme="win95"] .sidebar header strong,
 :root[data-theme="win95"] .sidebar header .status,
 :root[data-theme="win95"] .chat > header .topic { color: #fff; }
 :root[data-theme="win95"] .chat > header .icon-btn,
-:root[data-theme="win95"] .panel > header .icon-btn,
 :root[data-theme="win95"] .sidebar header .icon-btn { width: 22px; height: 20px; }
 /* Disconnect is a toolbar-sized button, not a title bar control */
 :root[data-theme="win95"] .sidebar header > .icon-btn { width: 30px; height: 32px; }
@@ -349,11 +346,9 @@
 :root[data-theme="win95"] .rail .tile.active::before { background: #fff; }
 :root[data-theme="win95"] .rail .add,
 :root[data-theme="win95"] .rail .ghost { color: #000; }
-:root[data-theme="win95"] .sidebar,
-:root[data-theme="win95"] .panel { border-left: 0; box-shadow: inset 1px 0 #fff; }
+:root[data-theme="win95"] .sidebar { border-left: 0; box-shadow: inset 1px 0 #fff; }
 :root[data-theme="win95"] .sidebar .scroll,
-:root[data-theme="win95"] .chat .list,
-:root[data-theme="win95"] .members {
+:root[data-theme="win95"] .chat .list {
   background: #fff;
   box-shadow: var(--sunken);
   margin: 2px;
