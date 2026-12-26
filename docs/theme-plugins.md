@@ -1,6 +1,6 @@
 # Theme plugins
 
-Open **Settings → Appearance → Color scheme → Theme plugins** to import a `.mumh5-theme.css` file. Its variants appear in the color scheme picker. The download button saves the original plugin file. Importing a file with the same plugin ID replaces that plugin. Keep variant IDs stable across edits so selections and color overrides carry over.
+Open **Settings → Plugins → Theme plugins** to import a `.mumh5-theme.css` file. Its variants appear in the color scheme picker under **Appearance**. The download button saves the original plugin file. Importing a file with the same plugin ID replaces that plugin. Keep variant IDs stable across edits so selections and color overrides carry over.
 
 A plugin can also replace the system window frame in the desktop app: the main window and newly opened app windows then get a draggable title bar with window controls. Switching themes keeps the current app session open.
 

@@ -4,7 +4,6 @@
   import CornerSettings from './CornerSettings.svelte';
   import SectionHead from './SectionHead.svelte';
   import ThemeLibrary from './ThemeLibrary.svelte';
-  import ThemePluginSettings from './ThemePluginSettings.svelte';
   import { studio } from '../lib/theme-studio.svelte.ts';
   import { themeWindow } from '../lib/theme-window.svelte.ts';
   import { ui } from '../lib/ui.svelte.ts';
@@ -39,13 +38,6 @@
 
   // The full list is long, so it stays closed until asked for; closed, it shows only the scheme in use
   const open = $derived(ui.schemesOpen);
-  // A plugin just installed says "choose a scheme below", so its schemes must be there
-  let known = studio.schemes.length;
-  $effect(() => {
-    const n = studio.schemes.length;
-    if (n > known) ui.schemesOpen = true;
-    known = n;
-  });
   // With this many schemes the list can be narrowed by name and by dark or light
   let find = $state('');
   let shade = $state<'all' | 'dark' | 'light'>('all');
@@ -153,7 +145,6 @@
 
 <SectionHead title={t('appearance.scheme')} part="appearance.scheme" />
 <ThemeLibrary />
-<ThemePluginSettings />
 <div class="narrow">
   <button class="btn" aria-expanded={open} aria-controls="scheme-list" onclick={() => (ui.schemesOpen = !open)}>
     {open ? t('appearance.hideSchemes') : t('appearance.showSchemes', { n: studio.schemes.length })}

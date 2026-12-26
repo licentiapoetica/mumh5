@@ -543,12 +543,12 @@ try {
       const [a, b, at] = await Promise.all([clip(boss), clip(bob), position(boss)]);
       return a != null && b != null && Math.abs(a - b) <= 1 && Math.abs(a - at) <= 1;
     }, `both to be where the channel is after ${what}`, 20000);
-    const install = (page: Page, file: string) => setting(page, 'Chat and files', async d => {
+    const install = (page: Page, file: string) => setting(page, 'Plugins', async d => {
       await d.getByLabel('Import add-on file').setInputFiles(file);
       await d.getByText(/installed\.$/).waitFor();
     });
     writeFileSync(path.join(dir, 'broken.js'), 'nothing');
-    await setting(boss, 'Chat and files', async d => {
+    await setting(boss, 'Plugins', async d => {
       await d.getByLabel('Import add-on file').setInputFiles(path.join(dir, 'broken.js'));
       await d.getByText('not a working add-on').waitFor();
       await d.getByLabel('Import add-on file').setInputFiles(example);
@@ -775,7 +775,7 @@ try {
   await until(() => stations.size === 0, 'the first station to end');
   await delay(1500);
   assert.equal(stations.size, 0, 'another station asks first');
-  await setting(boss, 'Chat and files', async d => {
+  await setting(boss, 'Plugins', async d => {
     await d.getByRole('button', { name: 'Ask again for 127.0.0.1' }).scrollIntoViewIfNeeded();
     if (process.env.SHOTS_DIR) await boss.screenshot({ path: path.join(process.env.SHOTS_DIR, 'media-always.png') });
     await d.getByRole('button', { name: 'Ask again for 127.0.0.1' }).click();

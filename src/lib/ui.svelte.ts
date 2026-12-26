@@ -52,7 +52,7 @@ class Ui {
   toolbarEdit = $state<ToolbarEdit | null>(null);
   // The full list of color schemes in Appearance; kept while the dialog steps aside for the theme creator
   schemesOpen = $state(false);
-  settingsTab = $state<'voice' | 'video' | 'sharing' | 'sounds' | 'appearance' | 'accessibility' | 'files' | 'identities' | 'shortcuts' | 'about'>('voice');
+  settingsTab = $state<'voice' | 'video' | 'sharing' | 'sounds' | 'appearance' | 'accessibility' | 'files' | 'plugins' | 'identities' | 'shortcuts' | 'about'>('voice');
   shortcutHelp = $state(false);
   publicServers = $state(false);
   serverInfo = $state(false);

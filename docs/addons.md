@@ -2,7 +2,7 @@
 
 A [media server](media-server.md) keeps the queue of a channel, and can send files and streams to everyone. Some media it cannot send, because only a player of its own can play them. A player add-on is such a player: the media server keeps queue, position and rights as for every other title, and the add-on in each person's mumh5 plays it at that position. mumh5 ships none; only [internet radio](media-server.md#internet-radio) is built in, and works by the same messages.
 
-- **Desktop app**: import a `.mumh5-addon.js` file under **Settings → Chat and files → Media player → Player add-ons**. Importing a newer file with the same ID replaces the add-on.
+- **Desktop app**: import a `.mumh5-addon.js` file under **Settings → Plugins → Player add-ons**. Importing a newer file with the same ID replaces the add-on.
 - **Browser**: the operator of the site offers add-ons, see [below](#offering-add-ons-in-the-browser). Settings shows which.
 
 A link that an add-on takes goes into the queue like any other address: the add-on looks it up. People without the add-on see the title, the position and the name of the add-on they lack.

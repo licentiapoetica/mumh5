@@ -75,11 +75,15 @@ try {
   assert.equal(await caption.count(), 0);
   assert.equal(await appFrame.getAttribute('data-window-frame'), 'system');
   const [settings] = await Promise.all([app.waitForEvent('window'), configure.click()]);
-  await settings.getByRole('tab', { name: 'Appearance' }).click();
-  const pluginInput = settings.getByLabel('Import theme plugin file');
+  const importPlugin = async (file: ReturnType<typeof plugin>) => {
+    await settings.getByRole('tab', { name: 'Plugins', exact: true }).click();
+    await settings.getByLabel('Import theme plugin file').setInputFiles(file);
+    await settings.getByRole('status').filter({ hasText: /installed\./ }).waitFor();
+    await settings.getByRole('tab', { name: 'Appearance' }).click();
+  };
 
   // A frameless, transparent plugin: a new native window around the same app session
-  await pluginInput.setInputFiles(framePlugin);
+  await importPlugin(framePlugin);
   await settings.getByRole('radio', { name: 'Frame one', exact: true }).click();
   await caption.waitFor();
   assert.equal(await appFrame.getAttribute('data-window-frame'), 'transparent');
@@ -94,16 +98,16 @@ try {
   assert.equal((await frame()).contents, native.contents);
 
   // Without desktopFrame the system frame stays; custom draws the caption without transparency
-  await pluginInput.setInputFiles(guestPlugin());
+  await importPlugin(guestPlugin());
   await settings.getByRole('radio', { name: 'Guest ink', exact: true }).click();
   await page.waitForFunction(() => document.documentElement.dataset.theme === 'plugin:guest:ink');
   assert.equal(await caption.count(), 0);
-  await pluginInput.setInputFiles(guestPlugin('custom'));
+  await importPlugin(guestPlugin('custom'));
   await caption.waitFor();
   assert.equal(await appFrame.getAttribute('data-window-frame'), 'custom');
   assert.equal(await caption.evaluate(el => getComputedStyle(el).getPropertyValue('--guest-caption').trim()), '#123456');
   assert.equal((await frame()).contents, native.contents);
-  await pluginInput.setInputFiles(guestPlugin());
+  await importPlugin(guestPlugin());
   await caption.waitFor({ state: 'detached' });
 
   await settings.getByRole('radio', { name: 'Frame one', exact: true }).click();
