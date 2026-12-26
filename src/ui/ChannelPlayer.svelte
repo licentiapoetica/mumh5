@@ -41,7 +41,6 @@
   // While the slider is held it stays where the hand is
   let held = $state<number | null>(null);
   const position = $derived(held ?? media.position(id));
-  let shared = $state<number | null>(null);
   const part = (n: number, of: number) => of > 0 ? Math.min(1, Math.max(0, n / of)) : 0;
 
   const status = $derived.by(() => {
@@ -285,15 +284,6 @@
             <button class="btn small primary" title={t('cm.listenHint')} onclick={() => media.listen(id)}>{item?.kind === 'video' ? t('cm.watch') : t('cm.listen')}</button>
           {/if}
         </div>
-        {#if may?.control}
-          <label class="mine all" title={t('cm.sharedVolumeHint')}>
-            <span>{t('cm.sharedVolume')}</span>
-            <input class="slim" style:--part={part(shared ?? player.volume, player.maxVolume)} type="range" min="0" max={player.maxVolume} step="1" value={shared ?? player.volume}
-              oninput={e => (shared = Number(e.currentTarget.value))}
-              onchange={e => { void media.command(id, 'volume', { value: Number(e.currentTarget.value) }).finally(() => (shared = null)); }} />
-            <span class="n">{shared ?? player.volume}%</span>
-          </label>
-        {/if}
       </div>
       {#if adding && items.some(i => i.item === 'add')}
         <form class="add" onsubmit={e => { e.preventDefault(); void add(); }}>
@@ -366,8 +356,6 @@
   sup { position: absolute; right: 2px; top: 2px; font-size: 9px; font-weight: 700; line-height: 1; }
   .mine { flex: 1 1 160px; max-width: 230px; display: flex; align-items: center; gap: 6px; }
   .mine input { flex: 1; min-width: 60px; }
-  .all { margin: 0; font-size: 12px; font-weight: 400; color: var(--text-dim); }
-  .n { width: 34px; text-align: right; font-variant-numeric: tabular-nums; }
   input[type='range'] { min-width: 0; }
   /* Without the right to control it only shows the time */
   input:disabled { cursor: default; opacity: 0.5; }

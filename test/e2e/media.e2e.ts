@@ -493,13 +493,13 @@ try {
   await boss.locator('.sidebar').getByTitle('Show the media player').click();
   ok('the output device applies to a hidden player');
 
-  // Personal volume stays personal; the shared one reaches everyone
+  // Everyone has their own volume, and nobody one for the others
   await player(bob).getByLabel('Your volume').fill('0.2');
-  await player(boss).getByLabel('For everyone').fill('40');
+  assert.equal(await player(boss).getByRole('slider', { name: /volume|everyone/i }).count(), 1);
   assert.equal(await player(boss).getByLabel('Your volume').inputValue(), '0.7');
   await player(bob).getByRole('button', { name: 'Mute the media player for yourself' }).click();
   await player(boss).getByRole('button', { name: 'Mute the media player for yourself' }).waitFor();
-  ok('volumes: personal and shared');
+  ok('the volume is everyone\'s own');
 
   await player(boss).getByLabel('Position').fill('50');
   await until(async () => Number(await player(bob).getByLabel('Position').inputValue()) >= 50, 'the jump at bob');
@@ -934,12 +934,12 @@ try {
   await bob.locator('[data-media-status=playing]').waitFor();
   assert.equal(stations.size, 2, 'each has a connection of their own');
   assert.equal((await received(bob)).audio, 0, 'nothing comes from the media server');
-  await player(boss).getByLabel('For everyone').fill('20');
-  await until(async () => Math.abs((await radio(boss))!.volume - 0.7 * 0.2) < 0.01, 'the shared volume');
+  await player(boss).getByLabel('Your volume').fill('0.2');
+  await until(async () => Math.abs((await radio(boss))!.volume - 0.2) < 0.01, 'the own volume');
   // Bob muted the player for themselves long ago
   assert.equal((await radio(bob))!.volume, 0);
   await player(bob).getByRole('button', { name: 'Unmute the media player for yourself' }).click();
-  await until(async () => Math.abs((await radio(bob))!.volume - 0.7 * 0.2) < 0.01, 'the shared volume at bob');
+  await until(async () => Math.abs((await radio(bob))!.volume - 0.7) < 0.01, 'the volume of bob, which is their own');
   if (process.env.SHOTS_DIR) await boss.screenshot({ path: path.join(process.env.SHOTS_DIR, 'media-radio.png') });
   for (const s of stations) s.destroy();
   await until(() => stations.size === 2, 'both to connect again');
