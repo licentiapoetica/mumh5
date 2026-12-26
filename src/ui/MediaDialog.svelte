@@ -379,6 +379,8 @@
   li.dragged .grip { cursor: grabbing; }
   .names { flex: 1; min-width: 0; display: flex; flex-direction: column; text-align: left; }
   .t { display: flex; align-items: center; gap: 6px; font-size: 14px; color: var(--text); overflow: hidden; white-space: nowrap; }
+  /* A long title would squeeze the icon */
+  .t > :global(svg) { flex: none; }
   small { font-size: 12px; color: var(--text-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .to { flex: none; width: 92px; height: 28px; padding: 0 4px; font-size: 12px; }
   .icon-btn { flex: none; }

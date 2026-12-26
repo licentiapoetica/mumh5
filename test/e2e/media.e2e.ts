@@ -626,6 +626,15 @@ try {
       assert.equal(await order(), want, `${what}, kept`);
       assert.equal(await dialog.getByRole('alert').count(), 0);
     };
+    // A long title leaves the icon in front of it its size
+    const icon = await dialog.locator('.names .t').first().evaluate(row => {
+      const text = [...row.childNodes].find(n => n.nodeType === 3 && (n as Text).data.trim()) as Text, was = text.data;
+      text.data = 'A long title '.repeat(20);
+      const { width, height } = row.querySelector('svg')!.getBoundingClientRect();
+      text.data = was;
+      return [width, height];
+    });
+    assert.deepEqual(icon, [13, 13], 'the icon keeps its size');
     assert.equal(await order(), 'Short song, Test film');
     await dragTo(0, 1, false);
     await dialog.locator('li[data-drop=after]').waitFor();
