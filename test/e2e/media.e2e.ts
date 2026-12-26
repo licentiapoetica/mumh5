@@ -263,6 +263,15 @@ try {
       return [piece.top - stem.bottom, next.top - piece.bottom, piece.left - stem.left, next.left - piece.left];
     });
     assert.ok(line.every(gap => Math.abs(gap) < 1), `no gap in the tree line: ${line}`);
+    // A long title is cut off and leaves the icon its size
+    const icon = await boss.locator('.media-row .line').first().evaluate(row => {
+      const what = row.querySelector('.what')!, text = what.firstChild as Text, was = text.data;
+      text.data = 'A long title '.repeat(20);
+      const { width, height } = row.querySelector('svg')!.getBoundingClientRect();
+      text.data = was;
+      return [width, height];
+    });
+    assert.deepEqual(icon, [13, 13], 'the icon keeps its size');
     const hovered = async (what: string) => {
       const el = boss.locator(what).first();
       await el.hover();
@@ -729,6 +738,7 @@ try {
     await player(boss).getByRole('button', { name: 'Play', exact: true }).click();
     await together('a pause');
     if (process.env.SHOTS_DIR) await boss.screenshot({ path: path.join(process.env.SHOTS_DIR, 'media-addon.png') });
+    assert.equal(await player(boss).locator('.noart').count(), 0, 'no icon in front of a video without a thumbnail');
     // In the player's window the add-on starts anew and gets back in step, and again on the way back.
     // Bob had hidden the picture before
     await player(bob).getByRole('button', { name: 'Show the picture' }).click();
