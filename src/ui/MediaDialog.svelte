@@ -208,18 +208,25 @@
     onpointerdown={e => dragStart(e, list, i.id)} onpointermove={dragMove} onpointerup={drop} onpointercancel={() => (drag = null)}
     onkeydown={e => gripKey(e, list, i.id)}><Icon name="menu" size={14} /></button>
 {/snippet}
-{#snippet names(i: MediaItem)}
+{#snippet about(i: MediaItem, plays = false)}
+  <span class="t"><span class="kind"><Icon name={i.kind === 'video' ? 'video' : i.live ? 'globe' : 'note'} size={13} /></span>{#if plays}<span class="go"><Icon name="play" size={13} /></span>{/if}{i.title}</span>
+  <small>{[i.artist, i.live ? t('cm.live') : i.duration != null ? clockTime(i.duration) : '', i.by ? mediaAdder(i.by, source).text : ''].filter(Boolean).join(' · ')}</small>
+{/snippet}
+{#snippet names(i: MediaItem, play?: () => void)}
   <span class="names">
-    <span class="t"><Icon name={i.kind === 'video' ? 'video' : i.live ? 'globe' : 'note'} size={13} />{i.title}</span>
-    <small>{[i.artist, i.live ? t('cm.live') : i.duration != null ? clockTime(i.duration) : '', i.by ? mediaAdder(i.by, source).text : ''].filter(Boolean).join(' · ')}</small>
+    <!-- Only as wide as its text: a click beside a small button must not change the title for everyone -->
+    {#if play}<button class="plays" title={t('cm.playNamed', { name: i.title })} aria-label={t('cm.playNamed', { name: i.title })} disabled={busy} onclick={play}>{@render about(i, true)}</button>
+    {:else}{@render about(i)}{/if}
   </span>
 {/snippet}
 {#snippet pin(i: MediaItem)}
   <button class="icon-btn" class:on={i.favorite} title={t('cm.pin')} aria-label={t('cm.pinNamed', { name: i.title })} aria-pressed={!!i.favorite} disabled={busy}
     onclick={() => run('library.edit', { item: i.id, favorite: !i.favorite })}><Icon name="star" size={15} /></button>
 {/snippet}
+{#snippet libraryNames(i: MediaItem)}
+  {@render names(i, may?.queue && may.control ? () => run('queue.add', { media: i.id, play: true }) : undefined)}
+{/snippet}
 {#snippet fromLibrary(i: MediaItem)}
-  {#if may?.queue && may.control}{@render tool('play', t('cm.playNamed', { name: i.title }), () => run('queue.add', { media: i.id, play: true }))}{/if}
   {#if may?.queue}{@render tool('plus', t('cm.queueNamed', { name: i.title }), () => run('queue.add', { media: i.id }))}{/if}
 {/snippet}
 {#snippet tool(icon: string, label: string, action: () => void, off = false)}
@@ -269,7 +276,7 @@
         <ul aria-label={t('cm.pinned')}>
           {#each pins as i (i.id)}
             <li>
-              {@render names(i)}
+              {@render libraryNames(i)}
               <CopyAddress item={i} onerror={text => (error = text)} />
               {#if may?.source}{@render pin(i)}{/if}
               {@render fromLibrary(i)}
@@ -283,9 +290,8 @@
       {#each rows as i, n (i.id)}
         <li data-list="" data-drop={mark('', n)} class:current={n === currentAt} class:played={currentAt >= 0 && n > currentAt && !player?.shuffle} class:dragged={drag?.item === i.id && !drag.list}>
           {#if may?.queue}{@render grip('', i)}{/if}
-          {@render names(i)}
+          {@render names(i, may?.control ? () => control('jump', { item: i.id }) : undefined)}
           <CopyAddress item={i} onerror={text => (error = text)} />
-          {#if may?.control}{@render tool('play', t('cm.playNamed', { name: i.title }), () => control('jump', { item: i.id }))}{/if}
           {#if may?.queue}
             {@render tool('x', t('cm.removeNamed', { name: i.title }), () => run('queue.remove', { item: i.id }))}
           {/if}
@@ -306,7 +312,7 @@
     <ul class="library">
       {#each shown as i (i.id)}
         <li>
-          {@render names(i)}
+          {@render libraryNames(i)}
           <CopyAddress item={i} onerror={text => (error = text)} />
           {#if may?.source}{@render pin(i)}{/if}
           {@render fromLibrary(i)}
@@ -393,7 +399,20 @@
   .icon-btn.on { color: var(--accent-hover); }
   .dim { font-size: 13px; color: var(--text-dim); }
   p.dim { margin: 4px 0; }
-  /* Up to eight controls, too many beside a name on a phone */
+  .plays { align-self: flex-start; max-width: 100%; display: flex; flex-direction: column; text-align: left; }
+  /* The list would flicker with every request */
+  .plays:disabled { opacity: 1; }
+  .kind, .go { flex: none; display: inline-flex; }
+  .go { display: none; color: var(--accent-hover); }
+  .plays:is(:hover, :focus-visible) .go { display: inline-flex; }
+  .plays:is(:hover, :focus-visible) .kind { display: none; }
+  .plays:is(:hover, :focus-visible) .t { color: var(--accent-hover); }
+  /* Nothing to hover with, so the sign shows at once */
+  @media (hover: none) {
+    .plays .go { display: inline-flex; }
+    .plays .kind { display: none; }
+  }
+  /* Up to seven controls, too many beside a name on a phone */
   @media (max-width: 600px) {
     .library li { flex-wrap: wrap; justify-content: flex-end; }
     .library .names { flex-basis: 100%; }

@@ -622,6 +622,7 @@ try {
     await player(bob).getByRole('button', { name: 'Queue', exact: true }).click();
     await bob.getByRole('dialog').getByText('Test film').waitFor();
     assert.equal(await bob.getByRole('dialog').getByRole('button', { name: /^Copy address/ }).count(), 0);
+    assert.equal(await bob.getByRole('dialog').getByRole('button', { name: /^Play/ }).count(), 0, 'a title is plain text without the right to control');
     await bob.getByRole('dialog').getByRole('button', { name: 'Close' }).last().click();
     // A long queue opens at what plays now
     for (let i = 0; i < 14; i++) await pinned.getByRole('button', { name: 'Add Short song to the queue' }).click();
@@ -635,7 +636,35 @@ try {
     }
     await pinned.getByText('Short song').waitFor();
   }
-  ok('the queue with the newest on top and pinned titles above it');
+  // A click on a title plays it, for everyone
+  {
+    const queue = dialog.getByRole('list', { name: 'Queue' }), pinned = dialog.getByRole('list', { name: 'Pinned' });
+    const plays = async (title: string) => {
+      await queue.locator('li.current').getByText(title).waitFor();
+      await player(bob).getByText(title, { exact: true }).waitFor();
+    };
+    const song = queue.getByRole('button', { name: 'Play Short song' });
+    // Beside the text of a title nothing happens
+    const text = (await song.boundingBox())!, line = (await queue.locator('li', { hasText: 'Short song' }).boundingBox())!;
+    assert.ok(text.width < line.width / 2, 'only the text is the button');
+    await boss.mouse.click(text.x + text.width + 60, text.y + text.height / 2);
+    await delay(500);
+    await plays('Test film');
+    await song.hover();
+    if (process.env.SHOTS_DIR) await boss.screenshot({ path: path.join(process.env.SHOTS_DIR, 'media-title.png') });
+    await song.click();
+    await plays('Short song');
+    await queue.getByRole('button', { name: 'Play Test film' }).press('Enter');
+    await plays('Test film');
+    await pinned.getByRole('button', { name: 'Play Short song' }).click();
+    await until(async () => await queue.locator('li').count() === 3, 'a copy of the pinned title in the queue');
+    await plays('Short song');
+    await queue.getByRole('button', { name: 'Play Test film' }).click();
+    await plays('Test film');
+    await queue.getByRole('button', { name: 'Remove Short song' }).first().click();
+    await until(async () => await queue.locator('li').count() === 2, 'the copy to be gone');
+  }
+  ok('the queue with the newest on top and pinned titles above it, played by a click');
   // Sorting by the handle, with the pointer and the arrow keys
   {
     const grips = (d = dialog) => d.getByRole('button', { name: /^Move .*: drag/ });
