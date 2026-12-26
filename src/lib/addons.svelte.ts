@@ -80,6 +80,8 @@ export class AddonPage {
   private readonly frame: HTMLIFrameElement;
   private readonly origin: string;
   private readonly heard: (m: FromAddon) => void;
+  /** Messages go to the window the frame is in, which can be the player's own */
+  private readonly view: Window;
   private readonly hello: ReturnType<typeof setInterval>;
 
   constructor(frame: HTMLIFrameElement, address: URL, heard: (m: FromAddon) => void) {
@@ -87,12 +89,19 @@ export class AddonPage {
     // Addresses of our own scheme have no `origin` in every browser version
     this.origin = `${address.protocol}//${address.host}`;
     this.heard = heard;
-    window.addEventListener('message', this.message);
+    this.view = frame.ownerDocument.defaultView ?? window;
+    this.view.addEventListener('message', this.message);
     // Nobody knows when the page starts to listen
     this.hello = setInterval(() => { if (!this.ready) this.send({ type: 'hello', api: ADDON_API }); }, 200);
   }
 
-  send(m: ToAddon): void { this.frame.contentWindow?.postMessage(m, this.origin); }
+  send(m: ToAddon): void {
+    const target = this.frame.contentWindow;
+    if (!target) return;
+    // The player's own window sends with a script of its own; until that is there, `hello` repeats
+    if (this.view === window) target.postMessage(m, this.origin);
+    else (this.view as Window & { mumh5Post?: (target: Window, m: ToAddon, origin: string) => void }).mumh5Post?.(target, m, this.origin);
+  }
 
   private readonly message = (e: MessageEvent): void => {
     if (e.source !== this.frame.contentWindow || e.origin !== this.origin) return;
@@ -102,5 +111,5 @@ export class AddonPage {
     this.heard(m);
   };
 
-  close(): void { clearInterval(this.hello); window.removeEventListener('message', this.message); }
+  close(): void { clearInterval(this.hello); this.view.removeEventListener('message', this.message); }
 }

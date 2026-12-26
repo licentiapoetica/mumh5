@@ -32,8 +32,8 @@ export interface Poke {
 }
 
 // index: the toolbar item that was clicked. spacers, you: whether this toolbar draws them.
-// all: whether the player can show each of its buttons now
-export type ToolbarEdit = { x: number; y: number; index: number | null }
+// all: whether the player can show each of its buttons now. windowed: asked for in the player's own window
+export type ToolbarEdit = { x: number; y: number; index: number | null; windowed?: boolean }
   & ({ bar: 'main'; spacers: boolean; you: boolean } | { bar: 'player'; all: boolean });
 
 // App-wide dialogs that can be opened from anywhere (menus, panels)

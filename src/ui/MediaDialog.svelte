@@ -5,14 +5,15 @@
   import type { MediaItem, MediaLibrary } from '../core/media-signal.ts';
   import { t } from '../lib/i18n.svelte.ts';
   import { mediaErrorText } from '../lib/media-server.svelte.ts';
-  import { session } from '../lib/session.svelte.ts';
+  import { session, type Session } from '../lib/session.svelte.ts';
   import { ui } from '../lib/ui.svelte.ts';
 
   // Queue, library and playlists of a channel's media player. The media server keeps them; the
   // lists are fetched again whenever its numbers say that they changed.
-  let { id, onclose }: { id: number; onclose: () => void } = $props();
+  // source: the server, when it is not the one the app shows; ask: where its questions go
+  let { id, onclose, source = session, ask = q => (ui.prompt = q) }: { id: number; onclose: () => void; source?: Session; ask?: (question: NonNullable<typeof ui.prompt>) => void } = $props();
 
-  const media = $derived(session.media);
+  const media = $derived(source.media);
   const player = $derived(media.channels[id]);
   const may = $derived(player?.rights);
   let tab = $state<'queue' | 'library' | 'playlists'>('queue');
@@ -71,20 +72,20 @@
   const shown = $derived(library.items.filter(i => (!favorites || i.favorite) && `${i.title} ${i.artist}`.toLowerCase().includes(find.trim().toLowerCase())));
 
   function rename(i: MediaItem) {
-    ui.prompt = { title: t('cm.rename'), label: t('common.name'), confirm: t('common.save'), initial: i.title, maxlength: 200, onsubmit: title => { if (title.trim()) void run('library.edit', { item: i.id, title: title.trim() }); } };
+    ask({ title: t('cm.rename'), label: t('common.name'), confirm: t('common.save'), initial: i.title, maxlength: 200, onsubmit: title => { if (title.trim()) void run('library.edit', { item: i.id, title: title.trim() }); } });
   }
   function changeUrl(i: MediaItem) {
-    ui.prompt = { title: t('cm.changeAddress'), label: t('common.address'), confirm: t('common.save'), initial: i.url ?? '', maxlength: 2048, onsubmit: v => { if (v.trim()) void run('library.edit', { item: i.id, url: v.trim() }); } };
+    ask({ title: t('cm.changeAddress'), label: t('common.address'), confirm: t('common.save'), initial: i.url ?? '', maxlength: 2048, onsubmit: v => { if (v.trim()) void run('library.edit', { item: i.id, url: v.trim() }); } });
   }
   function remove(i: MediaItem) {
     if (!i.file) { void run('library.remove', { item: i.id }); return; }
-    ui.prompt = { title: t('common.deleteQuestion', { name: i.title }), label: '', confirm: t('common.delete'), danger: true, input: 'none', text: t('cm.deleteFile'), onsubmit: () => { void run('library.remove', { item: i.id }); } };
+    ask({ title: t('common.deleteQuestion', { name: i.title }), label: '', confirm: t('common.delete'), danger: true, input: 'none', text: t('cm.deleteFile'), onsubmit: () => { void run('library.remove', { item: i.id }); } });
   }
   function newPlaylist(fromQueue: boolean) {
-    ui.prompt = { title: t('cm.newPlaylist'), label: t('common.name'), confirm: t('common.save'), maxlength: 80, onsubmit: name => { if (name.trim()) void run('playlist.create', { name: name.trim(), fromQueue }); } };
+    ask({ title: t('cm.newPlaylist'), label: t('common.name'), confirm: t('common.save'), maxlength: 80, onsubmit: name => { if (name.trim()) void run('playlist.create', { name: name.trim(), fromQueue }); } });
   }
   function renamePlaylist(playlist: string, name: string) {
-    ui.prompt = { title: t('cm.rename'), label: t('common.name'), confirm: t('common.save'), initial: name, maxlength: 80, onsubmit: v => { if (v.trim()) void run('playlist.rename', { playlist, name: v.trim() }); } };
+    ask({ title: t('cm.rename'), label: t('common.name'), confirm: t('common.save'), initial: name, maxlength: 80, onsubmit: v => { if (v.trim()) void run('playlist.rename', { playlist, name: v.trim() }); } });
   }
 </script>
 
@@ -98,7 +99,7 @@
   <button class="icon-btn" title={label} aria-label={label} disabled={off || busy} onclick={action}><Icon name={icon} size={15} /></button>
 {/snippet}
 
-<Modal title={t('cm.dialog', { name: session.channel(id)?.name || t('userBar.root') })} {onclose} width={680} height={600}>
+<Modal title={t('cm.dialog', { name: source.channel(id)?.name || t('userBar.root') })} {onclose} width={680} height={600}>
   <div class="tabs" role="tablist">
     <button role="tab" aria-selected={tab === 'queue'} class:active={tab === 'queue'} onclick={() => (tab = 'queue')}>{t('cm.queue')}</button>
     <button role="tab" aria-selected={tab === 'library'} class:active={tab === 'library'} onclick={() => (tab = 'library')}>{t('cm.library')}</button>

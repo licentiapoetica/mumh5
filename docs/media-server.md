@@ -10,7 +10,8 @@ With a [mumble-media-application-gateway](https://github.com/lokoamigo/mumble-me
 - **Buttons**: right-click the row of buttons to reorder or hide them and to add spacers, like the toolbar with mute and deafen. Only for you, on this device.
 - **Queue, library, playlists**: the list button. The plus button beside it adds an address to the queue right in the player. Add the address of a radio station or a list of stations. When the media server takes files (`MEDIA_FILES=on` there, off by default), also files, videos, HLS and uploads.
 - **Hide**: the eye hides the picture and leaves sound and controls; the X hides the whole player. The sound goes on either way, and a hidden picture is not sent to you. The line under your channel in the channel list, or the note in the chat's title bar, brings the player back.
-- **Picture**: also in a window of its own (hiding the player closes it), full screen or picture in picture. Drag its lower edge for the height.
+- **Separate window**: the window button moves the whole player, picture, controls and lists, into a window of its own. It stays there while you look at another server and follows you between channels that have a player. Closing it, or **Bring back** above the chat, puts the player back; hiding the player closes it. An add-on's player starts anew when it changes windows and gets back in step; in a browser it waits there for a click on **Play here**, since browsers refuse its sound before.
+- **Picture**: also full screen or picture in picture. Drag its lower edge for the height.
 
 Other channels that play something show a line with its title. Voice is separate: media never goes through the voice engine or the microphone.
 
@@ -24,7 +25,7 @@ The relay link is the one of screen sharing (`RelayTransport`), with the media s
 
 ## Code
 
-`src/core/media-signal.ts` (ticket, routes, position; tested), `src/lib/media-server.svelte.ts` (`MediaSession`, one per server, at `session.media`), `ChannelPlayer.svelte` (picture and controls above the chat), `ChannelMedia.svelte` (the line in the channel list), `MediaDialog.svelte` (lists), `MediaSettings.svelte` (tab in the channel dialog), `src/lib/radio.ts` (stations). For add-ons see [addons.md](addons.md). The protocol is described in the media server's `docs/protocol.md`.
+`src/core/media-signal.ts` (ticket, routes, position; tested), `src/lib/media-server.svelte.ts` (`MediaSession`, one per server, at `session.media`), `ChannelPlayer.svelte` (picture and controls above the chat), `src/lib/player-window.svelte.ts` with `PlayerWindow.svelte` (the separate window), `ChannelMedia.svelte` (the line in the channel list), `MediaDialog.svelte` (lists), `MediaSettings.svelte` (tab in the channel dialog), `src/lib/radio.ts` (stations). For add-ons see [addons.md](addons.md). The protocol is described in the media server's `docs/protocol.md`.
 
 ## Test
 
