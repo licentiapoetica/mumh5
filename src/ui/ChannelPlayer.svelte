@@ -7,7 +7,7 @@
   import { t, tn } from '../lib/i18n.svelte.ts';
   import { mediaErrorText } from '../lib/media-server.svelte.ts';
   import { addons } from '../lib/addons.svelte.ts';
-  import { desktop } from '../lib/native.ts';
+  import { hasWindows } from '../lib/app-window.ts';
   import { playerWindow } from '../lib/player-window.svelte.ts';
   import { session, sessions, type Session } from '../lib/session.svelte.ts';
   import { store } from '../lib/settings.svelte.ts';
@@ -101,7 +101,7 @@
   const pip = () => { video?.requestPictureInPicture().catch(() => {}); };
 
   // Phones have no windows
-  const canPop = $derived(!windowed && (!!desktop || ui.appWidth >= 760));
+  const canPop = $derived(!windowed && hasWindows(ui.appWidth));
   function popOut() {
     // The window closes when the player is hidden, which it can be while it asks about an add-on
     if (store.settings.mediaPlayerHidden) media.showPlayer(true);
