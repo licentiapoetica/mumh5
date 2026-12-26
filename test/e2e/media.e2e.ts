@@ -782,6 +782,9 @@ try {
     await until(async () => (await clip(boss)) != null, 'the title at boss');
     await bob.getByRole('button', { name: 'Play with the add-on' }).click();
     await together('joining later');
+    // The add-on names this address, so it needs no right
+    await player(bob).getByRole('button', { name: 'Copy address of Low tone' }).click();
+    await player(bob).getByRole('button', { name: 'Copied', exact: true }).waitFor();
     // The add-on is a stranger to the app
     for (const page of [boss, bob]) {
       const seen = await frame(page)!.evaluate(async () => ({
@@ -836,7 +839,7 @@ try {
     // One that has to stay in sight does, also after that
     if (!process.env.E2E_WEB) {
       const stays = path.join(dir, 'stays.js');
-      writeFileSync(stays, readFileSync(example, 'utf8').replace('"hosts": []', '"visible": true, "hosts": []').replace('1.0.0', '1.0.1'));
+      writeFileSync(stays, readFileSync(example, 'utf8').replace('"hosts": []', '"visible": true, "hosts": []').replace('1.1.0', '1.1.1'));
       await install(bob, stays);
       await bob.locator('.addon:not(.docked):not(.unseen)').waitFor();
       assert.equal(await player(bob).getByRole('button', { name: /^(Hide|Show) the picture$/ }).count(), 0);

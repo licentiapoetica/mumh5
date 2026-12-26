@@ -3,7 +3,7 @@
   "api": 1,
   "id": "tone",
   "name": "Test tone",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Plays links like https://tone.example/440?seconds=60&title=Concert+pitch",
   "hosts": [],
   "accepts": ["tone.example"],
