@@ -80,8 +80,6 @@ export interface MediaState {
   item: MediaItem | null;
   position: number;
   seekable: boolean;
-  volume: number;
-  maxVolume: number;
   repeat: 'off' | 'one' | 'all';
   shuffle: boolean;
   queueLength: number;
@@ -99,8 +97,6 @@ export interface MediaSettings {
   video: boolean;
   external: boolean;
   addons?: boolean;
-  defaultVolume: number;
-  maxVolume: number;
   rules: Record<MediaRight, string[]>;
 }
 

@@ -29,7 +29,7 @@
 
   let box = $state<HTMLElement>();
   let frame = $state<HTMLIFrameElement>();
-  const loudness = $derived(media && current ? media.loudness(current.channel) : 0);
+  const loudness = $derived(media && current ? media.loudness : 0);
 
   let page: AddonPage | RadioPlayer | null = null;
   $effect(() => {

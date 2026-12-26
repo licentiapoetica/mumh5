@@ -4,9 +4,9 @@ With a [mumble-media-application-gateway](https://github.com/lokoamigo/mumble-me
 
 ## Use
 
-- **Turn it on**: right-click a channel > Media player, or Edit channel > Media player. Needs Mumble's Write permission in the channel. There you also choose whether audio, video and addresses are allowed, the volumes, and which groups may listen, control, queue, add sources and change these settings.
+- **Turn it on**: right-click a channel > Media player, or Edit channel > Media player. Needs Mumble's Write permission in the channel. There you also choose whether audio, video and addresses are allowed, and which groups may listen, control, queue, add sources and change these settings.
 - **Listen**: the player of your channel is above the chat, picture on top and controls under it; without a picture only the controls. Nothing plays before you click Listen or Watch. Your volume, mute, and showing the picture are only yours.
-- **Control**: play, pause, stop, previous, next, position, shuffle, repeat and the volume for everyone show only to people who may use them. The media server checks each command again.
+- **Control**: play, pause, stop, previous, next, position, shuffle and repeat show only to people who may use them. The media server checks each command again.
 - **Buttons**: right-click the row of buttons to reorder or hide them and to add spacers, like the toolbar with mute and deafen. Only for you, on this device.
 - **Queue, library, playlists**: the list button. The plus button beside it adds an address to the queue right in the player. Add the address of a radio station or a list of stations. When the media server takes files (`MEDIA_FILES=on` there, off by default), also files, videos, HLS and uploads. Drag the handle beside a title to sort the queue or a playlist, or press the up and down arrow keys on it.
 - **Order of the queue**: it plays from the bottom up, and a title added to the queue appears on top. What has played is dimmed, except with shuffle. **Play now** puts a title right after the current one, and the rest of the queue follows it. Playlists are listed in the order they play.

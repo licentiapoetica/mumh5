@@ -50,7 +50,7 @@ The page and mumh5 talk with `postMessage`; mumh5 is `parent`. Positions and len
 | `{type: 'hello', api}` | repeated until the add-on answers `{type: 'ready'}` |
 | `{type: 'load', item, key, position, duration, live, playing}` | the title to show now. `item` is its ID in this queue, `key` what the add-on found it by, `duration` may be `null` |
 | `{type: 'play'}`, `{type: 'pause'}`, `{type: 'seek', position}` | |
-| `{type: 'volume', value}` | 0 to 1, own and shared volume together |
+| `{type: 'volume', value}` | 0 to 1, this person's own volume |
 | `{type: 'find', n, url}` | a link to look up |
 
 | To mumh5 | |

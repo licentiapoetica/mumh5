@@ -56,10 +56,6 @@
     {#if session.media.features.includes('addons')}
       <label class="check"><input type="checkbox" bind:checked={s.addons} disabled={!s.external} /> {t('cm.allowAddons')}</label>
     {/if}
-    <div class="pair">
-      <label for="cm-default">{t('cm.defaultVolume')}<input id="cm-default" type="number" min="0" max={s.maxVolume} bind:value={s.defaultVolume} /></label>
-      <label for="cm-max">{t('cm.maxVolume')}<input id="cm-max" type="number" min="0" max="100" bind:value={s.maxVolume} /></label>
-    </div>
     <h4>{t('cm.rights')}</h4>
     <p class="help">{t('cm.rightsHelp')}</p>
     {#each MEDIA_RIGHTS as right (right)}
@@ -84,8 +80,6 @@
   fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
   fieldset:disabled { opacity: 0.5; }
   .help { margin: 4px 0 0; font-size: 12px; color: var(--text-dim); }
-  .pair { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 10px; }
-  .pair label { width: 180px; }
   h4 { margin: 16px 0 4px; font-size: 11px; font-weight: 650; text-transform: uppercase; letter-spacing: 0.07em; color: var(--text-dim); }
   .rule { display: grid; grid-template-columns: 170px 1fr 110px; align-items: center; gap: 8px; margin-top: 6px; }
   .rule label { margin: 0; }
