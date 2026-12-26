@@ -25,14 +25,24 @@
   $effect(() => {
     void layout.items.length;
     if (!el) return;
+    const view = el.ownerDocument.defaultView ?? window;
     const r = el.getBoundingClientRect();
     pos = {
-      x: Math.max(8, Math.min(q.x, window.innerWidth - r.width - 8)),
-      y: Math.max(captionHeight() + 8, Math.min(q.y, window.innerHeight - r.height - 8))
+      x: Math.max(8, Math.min(q.x, view.innerWidth - r.width - 8)),
+      y: Math.max(captionHeight(el.ownerDocument) + 8, Math.min(q.y, view.innerHeight - r.height - 8))
     };
   });
 
   const close = () => (ui.toolbarEdit = null);
+  // The window it is in, which can be the player's own
+  $effect(() => {
+    const view = el?.ownerDocument.defaultView;
+    if (!view) return;
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') close(); };
+    view.addEventListener('keydown', key);
+    view.addEventListener('resize', close);
+    return () => { view.removeEventListener('keydown', key); view.removeEventListener('resize', close); };
+  });
   const TOOL_NAMES: Record<ToolId, () => string> = {
     info: () => t('userBar.serverInfo'), mic: () => t('userBar.mute'), deafen: () => t('userBar.deafen'), camera: () => t('common.camera'),
     screen: () => t('toolbar.screen'), profile: () => t('profile.edit'), settings: () => t('userBar.configure'),
@@ -96,8 +106,6 @@
     dragging = selected = to;
   }
 </script>
-
-<svelte:window onkeydown={e => { if (e.key === 'Escape') close(); }} onresize={close} />
 
 <div class="catcher" role="presentation" onmousedown={close} oncontextmenu={e => { e.preventDefault(); close(); }}></div>
 <div class="pop" role="dialog" aria-label={title} bind:this={el} style:left="{pos.x}px" style:top="{pos.y}px">

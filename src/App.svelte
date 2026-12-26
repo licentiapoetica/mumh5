@@ -364,7 +364,7 @@
   {#key sessions.active}<ProfileDialog />{/key}
 {/if}
 {#if ui.quickAudio}<QuickAudio />{/if}
-{#if ui.toolbarEdit}<ToolbarEditor />{/if}
+{#if ui.toolbarEdit && !ui.toolbarEdit.windowed}<ToolbarEditor />{/if}
 {#if ui.userInfo != null && session.status === 'connected'}
   {#key ui.userInfo}<UserInfoDialog target={ui.userInfo} onclose={() => (ui.userInfo = null)} />{/key}
 {/if}

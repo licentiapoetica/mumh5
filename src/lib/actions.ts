@@ -1,6 +1,6 @@
 import { MAX_DISPLAY_NAME } from '../core/display-name.ts';
 import { userLists } from './user-selection.svelte.ts';
-import { session, sessions } from './session.svelte.ts';
+import { session, sessions, type Session } from './session.svelte.ts';
 import { share } from './share.svelte.ts';
 import { ui } from './ui.svelte.ts';
 import { store } from './settings.svelte.ts';
@@ -59,9 +59,9 @@ export function openProfile(user: number, at: Element | { x: number; y: number }
 
 // Who added something to the media player. The media server only knows the account name, so
 // someone who is offline has no card and shows with that name.
-export function mediaAdder(by: string): { user?: User; text: string } {
-  const user = session.allUsers().find(u => u.name === by);
-  if (user && user.session === session.self?.session) return { user, text: t('cm.addedByYou') };
+export function mediaAdder(by: string, source: Session = session): { user?: User; text: string } {
+  const user = source.allUsers().find(u => u.name === by);
+  if (user && user.session === source.self?.session) return { user, text: t('cm.addedByYou') };
   return { user, text: t('cm.addedBy', { name: user ? store.displayName(user) : by }) };
 }
 

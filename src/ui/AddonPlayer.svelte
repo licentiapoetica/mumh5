@@ -5,6 +5,7 @@
   import { AddonSync } from '../core/addon-sync.ts';
   import { AddonPage, addons, setUpFrame } from '../lib/addons.svelte.ts';
   import { t } from '../lib/i18n.svelte.ts';
+  import { playerWindow } from '../lib/player-window.svelte.ts';
   import { RadioPlayer } from '../lib/radio.ts';
   import { sessions } from '../lib/session.svelte.ts';
   import { voice } from '../lib/audio/voice.svelte.ts';
@@ -15,12 +16,16 @@
   // in the page a frame starts anew, so switching the server or opening Home would stop the sound;
   // there it sits small in the corner. When the picture is hidden it keeps its size, since a page
   // that is not rendered may stop; an add-on can ask to stay in sight, then it goes to the corner.
+  // The separate player window has one of these too (windowed), which plays what belongs there; a
+  // title starts anew when it changes windows and is brought back in step. Stations stay here.
+  let { windowed = false }: { windowed?: boolean } = $props();
   const media = $derived(sessions.list.find(s => s.media.addon)?.media ?? null);
   const current = $derived(media?.addon ?? null);
   const addon = $derived(current && media!.addonAllowed ? addons.get(current.item.addon!.id) : undefined);
   // Stations play without a page
-  const radio = $derived(addon?.id === RADIO);
-  const src = $derived(addon && !radio ? addons.address(addon) : '');
+  const radio = $derived(!windowed && addon?.id === RADIO);
+  const here = $derived(windowed === (!!media && playerWindow.source?.media === media) && (!windowed || playerWindow.awake));
+  const src = $derived(addon && here && addon.id !== RADIO ? addons.address(addon) : '');
 
   let box = $state<HTMLElement>();
   let frame = $state<HTMLIFrameElement>();
@@ -66,11 +71,13 @@
   let hidden = $state(false);
   $effect(() => {
     if (!src || !box) return;
+    // Frames of the window it is in: the other one may be out of sight
+    const view = box.ownerDocument.defaultView ?? window;
     const node = box, stays = !!addon?.visible;
     let last = '', id = 0;
     const place = () => {
-      id = requestAnimationFrame(place);
-      const inApp = !sessions.homeShown && media === sessions.active?.media;
+      id = view.requestAnimationFrame(place);
+      const inApp = windowed || !sessions.homeShown && media === sessions.active?.media;
       const slot = inApp ? ui.addonSlot : null;
       const r = slot?.isConnected ? slot.getBoundingClientRect() : null;
       const free = r && r.width >= 200 && r.height > 0 ? r : null;
@@ -83,16 +90,21 @@
       node.style.cssText = free ? `left:${free.left}px;top:${free.top}px;width:${free.width}px;height:${free.height}px` : '';
     };
     place();
-    return () => cancelAnimationFrame(id);
+    return () => view.cancelAnimationFrame(id);
   });
   // A click in the frame takes the keyboard along; push to talk and shortcuts get it back once the pointer leaves
   $effect(() => {
     if (!src || !box) return;
-    const node = box, back = () => { if (document.activeElement === frame) frame?.blur(); };
+    const node = box, back = () => { if (node.ownerDocument.activeElement === frame) frame?.blur(); };
     node.addEventListener('mouseleave', back);
     return () => node.removeEventListener('mouseleave', back);
   });
-  $effect(() => { ui.addonBox = src ? box ?? null : null; return () => { ui.addonBox = null; }; });
+  $effect(() => {
+    const node = src ? box : null;
+    if (!node) return;
+    ui.addonBox = node;
+    return () => { if (ui.addonBox === node) ui.addonBox = null; };
+  });
 </script>
 
 {#if src}

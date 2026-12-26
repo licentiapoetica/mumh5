@@ -1,7 +1,6 @@
-import { mount, unmount, type ComponentProps } from 'svelte';
+import { mount, type ComponentProps } from 'svelte';
 import ZoomView from '../ui/ZoomView.svelte';
-import { popupContent, raiseWindow } from './popup-look.ts';
-import { watchPopup } from './popup-watch.ts';
+import { AppWindow } from './app-window.ts';
 
 interface Options {
   /** The window's name, as `electron/main.ts` knows it. */
@@ -20,56 +19,35 @@ export class PictureWindow {
   open = $state(false);
   /** Props of the picture in the window; it follows them like any component. */
   readonly props = $state<ComponentProps<typeof ZoomView>>({ stream: null });
-  private window: Window | null = null;
-  private cleanup: (() => void)[] = [];
+  private doc: Document | null = null;
+  private readonly window: AppWindow;
   private readonly options: Options;
 
-  constructor(options: Options) { this.options = options; }
+  constructor(options: Options) {
+    this.options = options;
+    this.window = new AppWindow({
+      name: options.name, width: 960, height: 600, failed: options.failed,
+      closed: () => { this.doc = null; this.set(false); },
+      build: ({ doc, content }) => {
+        this.doc = doc;
+        content.style.cssText += 'position:relative;display:flex;overflow:hidden;background:#000;user-select:none';
+        this.props.ondblclick = () => { if (doc.fullscreenElement) void doc.exitFullscreen(); else content.requestFullscreen().catch(() => {}); };
+        return mount(ZoomView, { target: content, props: this.props });
+      }
+    });
+  }
 
   show(stream: MediaStream | null): void {
-    const { name, blocked, failed } = this.options;
-    if (this.window && !this.window.closed) return raiseWindow(this.window, name);
-    const w = window.open('', name, 'popup,width=960,height=600');
-    if (!w) return blocked();
-    this.window = w;
-    this.set(true);
-    const lost = () => {
-      if (this.window !== w) return;
-      this.close();
-      failed();
-    };
-    try {
-      const { content, dispose } = popupContent(w, name);
-      this.cleanup.push(dispose);
-      content.style.cssText += 'position:relative;display:flex;overflow:hidden;background:#000;user-select:none';
-      this.props.stream = stream;
-      this.props.ondblclick = () => { if (w.document.fullscreenElement) void w.document.exitFullscreen(); else content.requestFullscreen().catch(() => {}); };
-      const view = mount(ZoomView, { target: content, props: this.props });
-      this.cleanup.push(() => { void unmount(view); });
-      const watching = new AbortController();
-      this.cleanup.push(() => watching.abort());
-      w.addEventListener('pagehide', () => { if (this.window === w) this.forget(); }, { signal: watching.signal });
-      watchPopup(w, content, lost, watching.signal);
-    } catch (e) {
-      console.error('Picture window failed', e);
-      lost();
-    }
+    if (this.window.raise()) return;
+    this.props.stream = stream;
+    const opened = this.window.open();
+    if (opened === 'blocked') this.options.blocked();
+    if (opened === 'open') this.set(true);
   }
 
-  title(text: string): void { if (this.window) this.window.document.title = `${text} - mumh5`; }
+  title(text: string): void { if (this.doc) this.doc.title = `${text} - mumh5`; }
 
-  close(): void {
-    const w = this.window;
-    this.forget();
-    w?.close();
-  }
-
-  private forget(): void {
-    // The watch ends first, the picture goes before the page around it
-    for (const done of this.cleanup.splice(0).reverse()) done();
-    this.window = null;
-    this.set(false);
-  }
+  close(): void { this.window.close(); }
 
   private set(open: boolean): void {
     if (this.open === open) return;
