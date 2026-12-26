@@ -18,7 +18,7 @@
   import { t } from '../lib/i18n.svelte.ts';
 
   // resizable: false in the phone drawer, which keeps a fixed width
-  // handleEdge: which side the resize handle sits on (left when the list is on the right, classic layout)
+  // handleEdge: which side the resize handle sits on (left when the list is on the right)
   // fill: take the whole area (stacked layout, where the parent sizes it)
   // serverButton: the current server leads the header while the server list is hidden
   // chats: list private chats here; where the chat shows them as tabs it is off

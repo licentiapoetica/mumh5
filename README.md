@@ -31,13 +31,13 @@ The Windows installer is unsigned, so SmartScreen may warn. Current AppImages bu
 - **Send files:** drag, paste, or attach files up to 2 GB. Transfers pass through the Mumble server; no file-hosting service is needed.
 - **Share a screen or camera:** stream to other mumh5 users in your channel, with a preview and quality controls before you start.
 - **Manage a community:** create and arrange channels, set permissions and roles, move users, and moderate from their context menus.
-- **Choose your layout:** Stacked, Modern, or Classic. Pick from 100 color schemes and add a background image or pattern.
+- **Choose your layout:** Stacked or Modern. Pick from 100 color schemes and add a background image or pattern.
 
 The [feature reference](docs/features.md) covers voice, text channels, notification sound packs, identities, moderation, and the file-transfer protocol.
 
 ## A look around
 
-The default **Stacked** layout puts channels above the conversation. **Modern** places channels on the left and members on the right. **Classic** puts the chat on the left and the channels on the right, like Mumble. Change these in **Settings > Appearance**.
+The default **Stacked** layout puts channels above the conversation. **Modern** places them beside it, on the left or the right. Change these in **Settings > Appearance**.
 
 | Modern layout | Stacked layout |
 | --- | --- |

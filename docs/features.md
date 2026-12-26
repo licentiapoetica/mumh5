@@ -72,7 +72,7 @@ With a [media server](media-server.md) beside the Mumble server: internet radio 
 
 ## Interfaces and look
 
-- Three layouts: channels on top (the default), channels left of the chat (Modern), or channels right or left of it (Classic); in Modern and Classic, narrower windows show voice tiles above the chat
+- Two layouts: channels on top (the default) or left or right of the chat (Modern); in Modern, narrower windows show voice tiles above the chat
 - 100 color schemes with a search box. Eleven are made by hand, the rest are generated from a hue and an accent
 - [Theme plugins](theme-plugins.md) add variants and CSS effects, and can draw their own window frame in the desktop app. Import and export plugins under Settings → Plugins
 

@@ -53,7 +53,7 @@ try {
   const frame = () => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(null)))));
   const tabs = page.getByRole('tablist', { name: 'Open chats' });
 
-  for (const mode of ['side', 'classic', 'stacked']) {
+  for (const mode of ['side', 'stacked']) {
     await page.evaluate(async mode => {
       const module = '/src/lib/settings.svelte.ts';
       const { store } = await import(module);

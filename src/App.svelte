@@ -100,10 +100,10 @@
   const layout = $derived(width >= 1100 ? 'wide' : width >= 760 ? 'medium' : 'narrow');
 
   // Arrangement (Appearance setting): stacked (the default) puts the channel list above the chat,
-  // side (Modern) left of it, classic right of it or left. Narrow windows turn classic into side,
-  // with the channels in a drawer; stacked works at any width.
-  const arrangement = $derived(store.settings.arrangement === 'stacked' ? 'stacked' : layout === 'narrow' ? 'side' : store.settings.arrangement);
-  const classicLeft = $derived(store.settings.classicSide === 'left');
+  // side (Modern) left or right of it. In narrow windows side has the channels in a drawer;
+  // stacked works at any width.
+  const arrangement = $derived(store.settings.arrangement === 'stacked' ? 'stacked' : 'side');
+  const listRight = $derived(arrangement === 'side' && layout !== 'narrow' && store.settings.listSide === 'right');
   let treeHeight = $state(Math.max(120, Number((() => { try { return localStorage.getItem('mumh5.treeHeight'); } catch { return null; } })()) || 280));
 
   let navOpen = $state(false);
@@ -133,7 +133,7 @@
     if (!homeOver || !appEl) return;
     navOpen = false;
     (document.activeElement as HTMLElement | null)?.blur();
-    const behind = [...appEl.querySelectorAll<HTMLElement>(':scope > .chat, :scope > .stack, :scope > .sidebar, .nav > .sidebar')];
+    const behind = [...appEl.querySelectorAll<HTMLElement>(':scope > .chat, :scope > .stack, :scope > .sidebar')];
     for (const el of behind) el.inert = true;
     return () => { for (const el of behind) el.inert = false; };
   });
@@ -247,7 +247,7 @@
 {/snippet}
 {#snippet chat()}
   <Chat tabs={chatTabs} showMenu={layout === 'narrow' && arrangement === 'side'} showStage={layout !== 'wide' && arrangement !== 'stacked'} videoOnly={arrangement === 'stacked'}
-    serverButton={railHidden && arrangement === 'classic' && !classicLeft} onmenu={() => (navOpen = true)} />
+    serverButton={railHidden && listRight} onmenu={() => (navOpen = true)} />
 {/snippet}
 
 <div class="app-frame" data-window-frame={windowFrame.mode} data-window-state={windowState(windowFrame)}>
@@ -281,11 +281,6 @@
   {#if home}
     {#if !railHidden}{@render rail()}{/if}
     <Home top={arrangement === 'stacked'} onadd={() => (editing = { server: null })} onedit={s => (editing = { server: s })} onbrowse={() => (ui.publicServers = true)} />
-  {:else if arrangement === 'classic'}
-    {#if !railHidden}{@render rail()}{/if}
-    {#if classicLeft}<Sidebar serverButton={railHidden} onnavigate={() => {}} />{/if}
-    {@render chat()}
-    {#if !classicLeft}<Sidebar handleEdge="left" onnavigate={() => {}} />{/if}
   {:else if arrangement === 'stacked'}
     {#if !railHidden}{@render rail()}{/if}
     <div class="stack" bind:this={stackEl}>
@@ -297,14 +292,21 @@
       {@render chat()}
     </div>
   {:else}
-    {#if layout !== 'narrow' || navOpen}
-      <div class="nav" class:drawer={layout === 'narrow'}>
-        {#if !railHidden || layout === 'narrow'}{@render rail()}{/if}
-        <Sidebar resizable={layout !== 'narrow'} chats={!chatTabs} serverButton={railHidden && layout !== 'narrow'} onnavigate={() => { if (layout === 'narrow') navOpen = false; }} />
-      </div>
-      {#if layout === 'narrow'}<button class="scrim" aria-label={t('common.close')} onclick={() => (navOpen = false)}></button>{/if}
+    {#if layout === 'narrow'}
+      {#if navOpen}
+        <div class="nav">
+          {@render rail()}
+          <Sidebar resizable={false} chats={false} onnavigate={() => (navOpen = false)} />
+        </div>
+        <button class="scrim" aria-label={t('common.close')} onclick={() => (navOpen = false)}></button>
+      {/if}
+    {:else}
+      {#if !railHidden}{@render rail()}{/if}
+      {#if !listRight}<Sidebar serverButton={railHidden} onnavigate={() => {}} />{/if}
     {/if}
+    <!-- One chat for every width and side, so a draft and a playing stream survive the change -->
     {@render chat()}
+    {#if listRight}<Sidebar handleEdge="left" onnavigate={() => {}} />{/if}
   {/if}
 
   {#if homeOver}
@@ -364,9 +366,8 @@
   .update-bar .msg { flex: 1; min-width: 0; }
   .update-bar .btn { padding-block: 5px; text-decoration: none; }
   .app { position: relative; height: 100%; display: flex; overflow: hidden; }
-  .nav { display: flex; flex: none; min-height: 0; }
-  .nav.drawer { position: absolute; z-index: 20; top: 0; bottom: 0; left: 0; width: min(calc(260px + var(--rail-w) + 1px), calc(100% - 48px)); border-right: 1px solid var(--line); }
-  .nav.drawer :global(.sidebar) { flex: 1; min-width: 0; width: auto; }
+  .nav { display: flex; min-height: 0; position: absolute; z-index: 20; top: 0; bottom: 0; left: 0; width: min(calc(260px + var(--rail-w) + 1px), calc(100% - 48px)); border-right: 1px solid var(--line); }
+  .nav :global(.sidebar) { flex: 1; min-width: 0; width: auto; }
   .stack { flex: 1; min-width: 0; display: flex; flex-direction: column; }
   /* Its minimum (the shortest chat and the message box) comes from Chat.svelte; the list above gives way to it */
   .stack > :global(.chat) { flex: 1; }
