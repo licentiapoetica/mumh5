@@ -3,7 +3,6 @@
   import Modal from './Modal.svelte';
   import { clockTime } from '../core/clock-time.ts';
   import type { MediaItem, MediaLibrary } from '../core/media-signal.ts';
-  import { addons } from '../lib/addons.svelte.ts';
   import { t } from '../lib/i18n.svelte.ts';
   import { mediaErrorText } from '../lib/media-server.svelte.ts';
   import { session } from '../lib/session.svelte.ts';
@@ -44,21 +43,17 @@
   }
   const control = (type: string, fields: object = {}) => run(type, { rev: player?.playRev, ...fields });
 
-  // A link that one of our add-ons takes: it says which titles are behind it, the media server cannot
-  const addon = $derived(player?.allow.addons ? addons.forLink(url) : undefined);
+  const addon = $derived(media.addonFor(id, url));
 
   async function addUrl(where: 'play' | 'queue' | 'library') {
     const address = url.trim();
     if (!address) return;
-    let what: object = { url: address };
-    if (addon) {
-      const { id: addonId, name } = addon;
-      error = '';
-      busy = true;
-      try { what = { addon: { id: addonId, name }, titles: await addons.find(addon, address) }; }
-      catch (e) { error = mediaErrorText(e); return; }
-      finally { busy = false; }
-    }
+    let what: object;
+    error = '';
+    busy = true;
+    try { what = await media.source(id, address); }
+    catch (e) { error = mediaErrorText(e); return; }
+    finally { busy = false; }
     const ok = where === 'library' ? await run('library.add', what) : await run('queue.add', { ...what, play: where === 'play' });
     if (ok) url = '';
   }

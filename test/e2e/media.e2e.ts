@@ -452,6 +452,31 @@ try {
   await bob.locator('[data-media-status=playing]').waitFor();
   ok('seek, pause and play for everyone');
 
+  // The plus button adds an address without the dialog
+  {
+    const plus = player(boss).getByRole('button', { name: 'Add to queue' }), address = player(boss).getByLabel('Address', { exact: true });
+    assert.equal(await player(bob).getByRole('button', { name: 'Add to queue' }).count(), 0, 'no adding without the right');
+    await plus.click();
+    await address.press('Escape');
+    await address.waitFor({ state: 'detached' });
+    await plus.click();
+    await address.fill('nonsense');
+    await address.press('Enter');
+    await player(boss).getByRole('alert').waitFor();
+    assert.equal(await address.inputValue(), 'nonsense', 'a refused address stays to be corrected');
+    await address.fill(film);
+    if (process.env.SHOTS_DIR) await boss.screenshot({ path: path.join(process.env.SHOTS_DIR, 'media-add.png') });
+    await player(boss).getByRole('button', { name: 'Add', exact: true }).click();
+    await address.waitFor({ state: 'detached' });
+    await player(boss).getByTitle('(2 in the queue)').waitFor();
+    assert.equal(await player(boss).getByRole('alert').count(), 0);
+    await player(boss).getByRole('button', { name: 'Queue', exact: true }).click();
+    await dialog.getByRole('button', { name: 'Remove Test film' }).last().click();
+    await player(boss).getByTitle('(1 in the queue)').waitFor();
+    await dialog.getByRole('button', { name: 'Close' }).last().click();
+  }
+  ok('an address added right in the player');
+
   await player(boss).getByRole('button', { name: 'Queue', exact: true }).click();
   await dialog.getByRole('tab', { name: 'Library' }).click();
   await dialog.locator('input[type=file]').setInputFiles(path.join(dir, 'song.mp3'));
