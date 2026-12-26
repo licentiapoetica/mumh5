@@ -1,5 +1,6 @@
 <script lang="ts">
   import Icon from './Icon.svelte';
+  import { mediaAdder } from '../lib/actions.ts';
   import { t, tn } from '../lib/i18n.svelte.ts';
   import { session } from '../lib/session.svelte.ts';
   import { store } from '../lib/settings.svelte.ts';
@@ -12,6 +13,7 @@
   const item = $derived(player?.item ?? null);
   const active = $derived(player?.status === 'playing' || player?.status === 'buffering');
   const title = $derived(item?.title || t('cm.nothing'));
+  const adder = $derived(item?.by ? mediaAdder(item.by).text : '');
   const hidden = $derived(store.settings.mediaPlayerHidden);
 </script>
 
@@ -23,9 +25,9 @@
 {/snippet}
 
 {#if player && here}
-  <button class="line" style:padding-left="{indent}px" title={hidden ? t('cm.showPlayer') : t('cm.hidePlayer')} aria-expanded={!hidden} onclick={() => session.media.showPlayer(hidden)}>{@render line()}</button>
+  <button class="line" style:padding-left="{indent}px" title={[hidden ? t('cm.showPlayer') : t('cm.hidePlayer'), adder].filter(Boolean).join(' · ')} aria-expanded={!hidden} onclick={() => session.media.showPlayer(hidden)}>{@render line()}</button>
 {:else if player}
-  <div class="line" style:padding-left="{indent}px" {title}>{@render line()}</div>
+  <div class="line" style:padding-left="{indent}px" title={[title, adder].filter(Boolean).join(' · ')}>{@render line()}</div>
 {/if}
 
 <style>

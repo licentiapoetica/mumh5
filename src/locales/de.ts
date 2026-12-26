@@ -2259,6 +2259,7 @@ export const de: Partial<Record<Key, string>> = {
   'cm.uploadHint': 'Bis {n} MB pro Datei. Der Medienserver bewahrt sie auf.',
   'cm.working': 'Der Medienserver arbeitet daran...',
   'cm.addedBy': 'hinzugefügt von {name}',
+  'cm.addedByYou': 'von dir hinzugefügt',
   'cm.playNamed': '{name} abspielen',
   'cm.queueNamed': '{name} in die Warteschlange',
   'cm.removeNamed': '{name} entfernen',

@@ -4,6 +4,7 @@
   import Modal from './Modal.svelte';
   import { clockTime } from '../core/clock-time.ts';
   import type { MediaItem, MediaLibrary } from '../core/media-signal.ts';
+  import { mediaAdder } from '../lib/actions.ts';
   import { t } from '../lib/i18n.svelte.ts';
   import { mediaErrorText } from '../lib/media-server.svelte.ts';
   import { session, type Session } from '../lib/session.svelte.ts';
@@ -191,7 +192,7 @@
 {#snippet names(i: MediaItem)}
   <span class="names">
     <span class="t"><Icon name={i.kind === 'video' ? 'screen' : i.live ? 'globe' : 'note'} size={13} />{i.title}</span>
-    <small>{[i.artist, i.live ? t('cm.live') : i.duration != null ? clockTime(i.duration) : '', i.by ? t('cm.addedBy', { name: i.by }) : ''].filter(Boolean).join(' · ')}</small>
+    <small>{[i.artist, i.live ? t('cm.live') : i.duration != null ? clockTime(i.duration) : '', i.by ? mediaAdder(i.by, source).text : ''].filter(Boolean).join(' · ')}</small>
   </span>
 {/snippet}
 {#snippet tool(icon: string, label: string, action: () => void, off = false)}

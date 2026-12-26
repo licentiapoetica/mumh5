@@ -2257,6 +2257,7 @@ export const en = {
   'cm.uploadHint': 'Up to {n} MB per file. The media server keeps them.',
   'cm.working': 'The media server is working on it...',
   'cm.addedBy': 'added by {name}',
+  'cm.addedByYou': 'added by you',
   'cm.playNamed': 'Play {name}',
   'cm.queueNamed': 'Add {name} to the queue',
   'cm.removeNamed': 'Remove {name}',
