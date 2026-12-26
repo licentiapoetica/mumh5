@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from 'svelte';
   import Icon from './Icon.svelte';
   import Modal from './Modal.svelte';
   import { clockTime } from '../core/clock-time.ts';
@@ -30,14 +31,18 @@
   let picker = $state<HTMLInputElement>();
   let pinsOpen = $state(true);
   let queueList = $state<HTMLUListElement>();
+  let body = $state<HTMLDivElement>();
+  // Sorting: `list` is the playlist, or '' for the queue, `to` the row it goes in front of
+  let drag = $state<{ list: string; item: string; to: number } | null>(null);
+  // A move was sent, and the list with its new number is not here yet
+  let sent = $state(false);
 
-  $effect(() => { if (player && player.queueRev !== queue.rev) void load(() => media.queue(id).then(q => (queue = q))); });
-  $effect(() => { if (player && player.libraryRev !== library.rev) void load(() => media.library(id).then(l => (library = l))); });
+  $effect(() => { if (player && player.queueRev !== queue.rev) void load(() => media.queue(id).then(q => { queue = q; sent = false; })); });
+  $effect(() => { if (player && player.libraryRev !== library.rev) void load(() => media.library(id).then(l => { library = l; sent = false; })); });
 
-  // The last to play on top, so what was just added is in sight. n is the place in the play order, which
-  // the media server and its moves go by.
-  const rows = $derived(queue.items.map((i, n) => ({ i, n })).reverse());
-  const currentAt = $derived(queue.items.findIndex(i => i.id === player?.item?.id));
+  // The last to play on top, so what was just added is in sight. Only `move` needs the play order.
+  const rows = $derived([...queue.items].reverse());
+  const currentAt = $derived(rows.findIndex(i => i.id === player?.item?.id));
   const pins = $derived(library.items.filter(i => i.favorite));
 
   // Once both lists are there, since the pins above move the queue down
@@ -62,6 +67,95 @@
     finally { busy = false; }
   }
   const control = (type: string, fields: object = {}) => run(type, { rev: player?.playRev, ...fields });
+
+  /** In the order on the screen */
+  const itemsOf = (list: string) => (list ? library.playlists.find(p => p.id === list)?.items : rows) ?? [];
+
+  /** Shows the new order at once; the media server's own follows. */
+  async function move(list: string, item: string, to: number) {
+    const items = itemsOf(list), from = items.findIndex(i => i.id === item);
+    if (sent || from < 0 || to < 0 || to >= items.length || to === from) return;
+    const rev = list ? library.rev : queue.rev;
+    const show = (order: MediaItem[]) => {
+      const playlist = library.playlists.find(p => p.id === list);
+      if (playlist) playlist.items = order;
+      else if (!list) queue.items = [...order].reverse();
+    };
+    const before = [...items], after = items.filter(i => i.id !== item);
+    after.splice(to, 0, items[from]);
+    show(after);
+    sent = true;
+    error = '';
+    try { await media.request(id, list ? 'playlist.move' : 'queue.move', { ...(list ? { playlist: list } : {}), item, to: list ? to : items.length - 1 - to, rev }); }
+    catch (e) {
+      error = mediaErrorText(e);
+      sent = false;
+      if ((list ? library.rev : queue.rev) === rev) show(before);
+    }
+  }
+
+  // The rows stay where they are until the drop, so the grabbed handle keeps the pointer
+  let pointer = 0;
+  let place = () => {};
+  function dragStart(e: PointerEvent, list: string, item: string) {
+    if (e.button || sent || drag) return;
+    e.preventDefault();
+    const grip = e.currentTarget as HTMLElement;
+    // The player may be in a window of its own
+    const view = grip.ownerDocument.defaultView ?? window;
+    grip.setPointerCapture(e.pointerId);
+    pointer = e.clientY;
+    drag = { list, item, to: itemsOf(list).findIndex(i => i.id === item) };
+    place = () => {
+      if (!drag) return;
+      const rows = [...grip.closest('ul')?.children ?? []].filter(r => (r as HTMLElement).dataset.list === list);
+      const under = rows.findIndex(r => { const b = r.getBoundingClientRect(); return pointer < b.top + b.height / 2; });
+      drag.to = under < 0 ? rows.length : under;
+    };
+    // Goes on while the pointer rests at an edge of a long list
+    const follow = () => {
+      if (!grip.isConnected) drag = null;
+      if (!drag) { view.removeEventListener('keydown', cancelDrag, true); return; }
+      if (body) {
+        const b = body.getBoundingClientRect();
+        body.scrollTop += pointer < b.top + 24 ? -8 : pointer > b.bottom - 24 ? 8 : 0;
+      }
+      place();
+      view.requestAnimationFrame(follow);
+    };
+    view.addEventListener('keydown', cancelDrag, true);
+    view.requestAnimationFrame(follow);
+  }
+  function dragMove(e: PointerEvent) { pointer = e.clientY; place(); }
+  function drop() {
+    if (!drag) return;
+    place();
+    const { list, item, to } = drag, from = itemsOf(list).findIndex(i => i.id === item);
+    drag = null;
+    void move(list, item, to > from ? to - 1 : to);
+  }
+  async function gripKey(e: KeyboardEvent, list: string, item: string) {
+    const by = e.key === 'ArrowUp' ? -1 : e.key === 'ArrowDown' ? 1 : 0;
+    if (!by) return;
+    e.preventDefault();
+    const grip = e.currentTarget as HTMLElement;
+    void move(list, item, itemsOf(list).findIndex(i => i.id === item) + by);
+    // A row that moved in the page lost its focus
+    await tick();
+    grip.focus();
+  }
+  function cancelDrag(e: KeyboardEvent) {
+    if (!drag || e.key !== 'Escape') return;
+    e.stopImmediatePropagation();
+    drag = null;
+  }
+  /** Where the dragged row would go: nothing next to its own place. */
+  function mark(list: string, n: number): 'before' | 'after' | undefined {
+    if (drag?.list !== list) return undefined;
+    const items = itemsOf(list), from = items.findIndex(i => i.id === drag!.item);
+    if (drag.to === from || drag.to === from + 1) return undefined;
+    return drag.to === n ? 'before' : drag.to === items.length && n === items.length - 1 ? 'after' : undefined;
+  }
 
   const addon = $derived(media.addonFor(id, url));
 
@@ -108,6 +202,11 @@
   }
 </script>
 
+{#snippet grip(list: string, i: MediaItem)}
+  <button class="grip" title={t('toolbar.drag')} aria-label={t('cm.moveNamed', { name: i.title })}
+    onpointerdown={e => dragStart(e, list, i.id)} onpointermove={dragMove} onpointerup={drop} onpointercancel={() => (drag = null)}
+    onkeydown={e => gripKey(e, list, i.id)}><Icon name="menu" size={14} /></button>
+{/snippet}
 {#snippet names(i: MediaItem)}
   <span class="names">
     <span class="t"><Icon name={i.kind === 'video' ? 'screen' : i.live ? 'globe' : 'note'} size={13} />{i.title}</span>
@@ -126,7 +225,7 @@
   <button class="icon-btn" title={label} aria-label={label} disabled={off || busy} onclick={action}><Icon name={icon} size={15} /></button>
 {/snippet}
 
-<Modal title={t('cm.dialog', { name: source.channel(id)?.name || t('userBar.root') })} {onclose} width={680} height={600}>
+<Modal title={t('cm.dialog', { name: source.channel(id)?.name || t('userBar.root') })} {onclose} bind:body width={680} height={600}>
   <div class="tabs" role="tablist">
     <button role="tab" aria-selected={tab === 'queue'} class:active={tab === 'queue'} onclick={() => (tab = 'queue')}>{t('cm.queue')}</button>
     <button role="tab" aria-selected={tab === 'library'} class:active={tab === 'library'} onclick={() => (tab = 'library')}>{t('cm.library')}</button>
@@ -179,13 +278,12 @@
       <h3 class="heading">{t('cm.queue')}</h3>
     {/if}
     <ul bind:this={queueList} aria-label={t('cm.queue')}>
-      {#each rows as { i, n } (i.id)}
-        <li class:current={n === currentAt} class:played={n < currentAt && !player?.shuffle}>
+      {#each rows as i, n (i.id)}
+        <li data-list="" data-drop={mark('', n)} class:current={n === currentAt} class:played={currentAt >= 0 && n > currentAt && !player?.shuffle} class:dragged={drag?.item === i.id && !drag.list}>
+          {#if may?.queue}{@render grip('', i)}{/if}
           {@render names(i)}
           {#if may?.control}{@render tool('play', t('cm.playNamed', { name: i.title }), () => control('jump', { item: i.id }))}{/if}
           {#if may?.queue}
-            {@render tool('arrow-up', t('cm.moveLater'), () => run('queue.move', { item: i.id, to: n + 1, rev: queue.rev }), n === queue.items.length - 1)}
-            {@render tool('arrow-down', t('cm.moveSooner'), () => run('queue.move', { item: i.id, to: n - 1, rev: queue.rev }), n === 0)}
             {@render tool('x', t('cm.removeNamed', { name: i.title }), () => run('queue.remove', { item: i.id }))}
           {/if}
         </li>
@@ -240,11 +338,10 @@
         </li>
         {#if open === p.id}
           {#each p.items as i, n (i.id)}
-            <li class="inner">
+            <li class="inner" data-list={p.id} data-drop={mark(p.id, n)} class:dragged={drag?.item === i.id && drag.list === p.id}>
+              {#if may?.queue}{@render grip(p.id, i)}{/if}
               {@render names(i)}
               {#if may?.queue}
-                {@render tool('arrow-up', t('common.moveUp'), () => run('playlist.move', { playlist: p.id, item: i.id, to: n - 1, rev: library.rev }), n === 0)}
-                {@render tool('arrow-down', t('common.moveDown'), () => run('playlist.move', { playlist: p.id, item: i.id, to: n + 1, rev: library.rev }), n === p.items.length - 1)}
                 {@render tool('x', t('cm.removeNamed', { name: i.title }), () => run('playlist.take', { playlist: p.id, item: i.id }))}
               {/if}
             </li>
@@ -267,12 +364,19 @@
   progress { flex: 1; min-width: 40px; accent-color: var(--accent); }
   .check { flex: none; display: flex; align-items: center; gap: 6px; margin: 0; font-weight: 400; }
   ul { list-style: none; margin: 0; padding: 0; }
-  li { display: flex; align-items: center; gap: 2px; min-height: 40px; padding: 2px 4px 2px 8px; border-bottom: 1px solid var(--line); }
+  li { position: relative; display: flex; align-items: center; gap: 2px; min-height: 40px; padding: 2px 4px 2px 8px; border-bottom: 1px solid var(--line); }
   li.current { box-shadow: inset 3px 0 0 var(--accent); }
   li.played .t { color: var(--text-dim); }
   .heading { display: flex; align-items: center; gap: 4px; margin: 12px 0 4px; padding: 0; font-size: 11px; font-weight: 650; letter-spacing: 0.07em; text-transform: uppercase; color: var(--text-dim); }
   .caret.collapsed { transform: rotate(-90deg); }
   li.inner { padding-left: 26px; }
+  li.dragged { opacity: 0.4; }
+  li[data-drop]::after { content: ''; position: absolute; left: 0; right: 0; height: 2px; background: var(--accent); pointer-events: none; }
+  li[data-drop='before']::after { top: -1px; }
+  li[data-drop='after']::after { bottom: -1px; }
+  .grip { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 28px; color: var(--text-faint); cursor: grab; touch-action: none; }
+  .grip:hover { color: var(--text); }
+  li.dragged .grip { cursor: grabbing; }
   .names { flex: 1; min-width: 0; display: flex; flex-direction: column; text-align: left; }
   .t { display: flex; align-items: center; gap: 6px; font-size: 14px; color: var(--text); overflow: hidden; white-space: nowrap; }
   small { font-size: 12px; color: var(--text-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
