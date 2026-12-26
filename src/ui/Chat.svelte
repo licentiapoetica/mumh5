@@ -86,8 +86,8 @@
   <header class:with-server={serverButton} class:compact={ui.appWidth <= 600}>
     {#if serverButton}<ServerButton />{/if}
     <!-- The drawer holds the server list, and with it the update button and what is unread there -->
-    {#if showMenu}<button class="icon-btn menu" class:update={updates.available} onclick={onmenu} aria-label={t('chat.openChannels')}
-      title={updates.available ? t('rail.update') : undefined}><Icon name="menu" />
+    {#if showMenu}<button class="icon-btn menu" class:update={updates.marked} onclick={onmenu} aria-label={t('chat.openChannels')}
+      title={updates.marked ? t('rail.update') : undefined}><Icon name="menu" />
       {#if drawerUnread}<span class="unread">{drawerUnread > 99 ? '99+' : drawerUnread}</span>{/if}</button>{/if}
     <Icon name={isDm ? 'message' : isText ? 'hash' : 'volume'} size={20} />
     <h1>{title}</h1>

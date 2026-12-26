@@ -37,7 +37,7 @@ input:not([type=checkbox], [type=radio], [type=range], [type=color], [type=file]
 .chat-tab { border-radius: var(--r-tabs) var(--r-tabs) 0 0 !important; }
 
 .card[role=dialog] .box { border-radius: var(--r-popups) !important; }
-.menu, .pop, .emoji-pop, .emoji-suggest, .reactors, .desc-pop, .card[role=dialog] { border-radius: var(--r-popups) !important; }
+.menu, .pop, .emoji-pop, .emoji-suggest, .reactors, .desc-pop, .update-tip, .card[role=dialog] { border-radius: var(--r-popups) !important; }
 /* Along the bottom of a phone screen only the top corners are free */
 .card.sheet[role=dialog] { border-radius: var(--r-popups) var(--r-popups) 0 0 !important; }
 

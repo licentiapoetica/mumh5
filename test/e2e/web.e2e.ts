@@ -256,6 +256,8 @@ try {
     redeploy('feedfacecafe');
     await checkNow('This site has a newer version.');
     await updateBar.getByText('This site has a newer version of mumh5.').waitFor();
+    // The bar is the whole story here: no update button in the server list, no marker for it
+    assert.equal(await page.locator('.rail .update, .server-btn.update, .menu.update').count(), 0);
     await updateBar.getByRole('button', { name: 'Not now' }).click();
     await updateBar.waitFor({ state: 'detached' });
     // Dismissed for that build only

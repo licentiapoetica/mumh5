@@ -40,10 +40,18 @@ class Updates {
 
   readonly web = isWeb;
   readonly possible = desktop ? !!build.commit : /^[0-9a-f]{6,64}$/.test(webBuild);
+  // The server list's update button and its markers: desktop only. The browser build shows its
+  // bar by itself and a reload is the update, so a button there would only repeat it.
+  readonly inRail = this.possible && !isWeb;
 
   // Something to act on: a newer build, or one downloading or downloaded
   get available(): boolean {
     return !!this.info?.newer || this.install.phase === 'downloading' || this.install.phase === 'ready';
+  }
+
+  // The marker on the update button, and where that button is out of sight
+  get marked(): boolean {
+    return this.inRail && this.available;
   }
 
   get showBar(): boolean {
@@ -108,11 +116,19 @@ class Updates {
     this.persist();
   }
 
-  // The rail's update button: the bar again when there is an update, else a check now,
-  // which brings the bar if it finds one
+  // A click on the update button asks again, unless a build is already on its way or waiting to be installed
+  get rechecks(): boolean {
+    return this.install.phase !== 'downloading' && this.install.phase !== 'ready';
+  }
+
+  // The rail's update button: a known update shows at once, and a check runs behind it, since
+  // more may have been published. Without one, the check brings the bar if it finds something.
   async reveal(): Promise<void> {
-    if (!this.available) await this.check();
-    if (this.available) this.revealed = true;
+    const known = this.available;
+    if (known) this.revealed = true;
+    if (this.rechecks) await this.check();
+    // Put aside during the check, the bar stays away
+    if (!known || !this.available) this.revealed = this.available;
   }
 
   // Desktop: fetch the build and verify it, then offer the restart (install.phase 'ready')

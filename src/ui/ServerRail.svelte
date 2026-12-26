@@ -5,8 +5,8 @@
   import { menu } from '../lib/menu.svelte.ts';
   import { desktop } from '../lib/native.ts';
   import { railMenu, serverState as stateOf, serverUnread as unreadOf } from '../lib/server-menu.ts';
-  import { t } from '../lib/i18n.svelte.ts';
-  import { updates } from '../lib/updates.svelte.ts';
+  import { t, tn } from '../lib/i18n.svelte.ts';
+  import { build, updates } from '../lib/updates.svelte.ts';
   import { reasonText } from '../lib/error-text.ts';
 
   // canHide: false in the phone drawer, which opens and closes by itself
@@ -21,13 +21,77 @@
     store.saveSettings();
   }
 
-  const updateTitle = $derived.by(() => {
-    if (updates.available) return t('rail.update');
-    if (updates.checking) return t('rail.checking');
-    if (updates.error) return `${t('rail.checkUpdates')}. ${t('about.checkFailed', { error: reasonText(updates.error) })}`;
-    if (updates.info) return `${t('rail.checkUpdates')}. ${updates.lastCheck ? t('about.upToDateAt', { time: new Date(updates.lastCheck).toLocaleString() }) : t('about.upToDate')}`;
-    return t('rail.checkUpdates');
+  // The update button's name, short: also what screen readers say
+  const updateTitle = $derived(updates.available ? t('rail.update') : updates.checking ? t('rail.checking') : t('rail.checkUpdates'));
+
+  // Its tooltip says how the last check went and what a click does. It shows whether or not
+  // hints are on, since nothing else on screen says it, and the button has no title attribute
+  // so the two never show together.
+  const tipStatus = $derived.by(() => {
+    const install = updates.install;
+    if (install.phase === 'downloading') return t('update.downloading', { percent: install.percent });
+    if (install.phase === 'ready') return t('update.ready');
+    if (install.phase === 'error' && updates.info?.newer) return t('update.failed', { error: install.error });
+    if (updates.checking) return t('about.checking');
+    if (updates.info?.newer) {
+      const newer = tn('about.newer', updates.info.changes);
+      return updates.error ? `${newer} ${t('about.checkFailed', { error: reasonText(updates.error) })}` : newer;
+    }
+    if (updates.error) return t('about.checkFailed', { error: reasonText(updates.error) });
+    if (updates.info) return updates.lastCheck ? t('about.upToDateAt', { time: new Date(updates.lastCheck).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) }) : t('about.upToDate');
+    return t('about.notChecked');
   });
+  const tipAction = $derived(updates.available ? (updates.rechecks ? t('rail.tipShowCheck') : t('rail.tipShow')) : updates.checking ? '' : t('rail.tipCheck'));
+
+  const tipId = $props.id();
+  let tipFor = $state<HTMLElement | null>(null);
+  let tipEl = $state<HTMLElement>();
+  let tipPos = $state({ x: 0, y: 0 });
+  let tipTimer: ReturnType<typeof setTimeout> | undefined;
+
+  function showTip(button: HTMLElement, delay: number) {
+    clearTimeout(tipTimer);
+    tipTimer = setTimeout(() => { tipFor = button; }, delay);
+  }
+  function hideTip() {
+    clearTimeout(tipTimer);
+    tipFor = null;
+  }
+  // Keyboard focus only: a tap focuses the button too, and its result shows in the bar
+  function focusTip(e: FocusEvent) {
+    const button = e.currentTarget as HTMLElement;
+    if (button.matches(':focus-visible')) showTip(button, 0);
+  }
+
+  // Right of the button, centred on it, inside the window
+  $effect(() => {
+    if (!tipFor || !tipEl) return;
+    void tipStatus; void tipAction;
+    const r = tipFor.getBoundingClientRect(), view = tipFor.ownerDocument.defaultView ?? window;
+    const w = tipEl.offsetWidth, h = tipEl.offsetHeight, gap = 8, edge = 8;
+    const x = Math.min(r.right + gap, view.innerWidth - w - edge);
+    const y = Math.max(edge, Math.min(r.top + r.height / 2 - h / 2, view.innerHeight - h - edge));
+    tipPos = { x, y };
+  });
+  $effect(() => {
+    if (!tipFor) return;
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') hideTip(); };
+    // Only a scroll of the list moves the button away; other parts of the app scroll by themselves
+    const list = tipFor.closest('.rail');
+    window.addEventListener('keydown', key);
+    list?.addEventListener('scroll', hideTip);
+    return () => {
+      window.removeEventListener('keydown', key);
+      list?.removeEventListener('scroll', hideTip);
+    };
+  });
+  $effect(() => () => clearTimeout(tipTimer));
+
+  // Moved to body: the rail scrolls and clips, and sits in a sliding drawer on phones
+  function portal(node: HTMLElement) {
+    document.body.appendChild(node);
+    return { destroy: () => node.remove() };
+  }
 
   // Drag and drop reordering
   let dragging = $state<string | null>(null);
@@ -89,12 +153,22 @@
     <button class="tile ghost" class:active={homeOver} title={label} aria-label={label} aria-pressed={homeOver} onclick={() => (sessions.homeShown = !sessions.homeShown)}><Icon name="home" size={18} /></button>
   {/if}
   {#if canHide}<button class="tile ghost" title={t('rail.hide')} aria-label={t('rail.hide')} onclick={hide}><Icon name="sidebar" size={18} /></button>{/if}
-  {#if updates.possible}
-    <button class="tile ghost update" class:new={updates.available} class:checking={updates.checking} title={updateTitle} aria-label={updateTitle}
-      onclick={() => void updates.reveal()}><Icon name="refresh" size={18} /></button>
+  {#if updates.inRail}
+    <button class="tile ghost update" class:new={updates.available} class:checking={updates.checking} aria-label={updateTitle}
+      aria-describedby={tipFor ? tipId : undefined}
+      onpointerenter={e => { if (e.pointerType !== 'touch') showTip(e.currentTarget, 400); }} onpointerleave={hideTip}
+      onfocus={focusTip} onblur={hideTip}
+      onclick={() => void updates.reveal()}><Icon name={updates.available && !updates.checking ? 'download' : 'refresh'} size={18} /></button>
   {/if}
   <button class="tile ghost" title={t('settings.title')} onclick={onsettings}><Icon name="settings" size={18} /></button>
 </nav>
+{#if tipFor}
+  <div class="update-tip" id={tipId} role="tooltip" bind:this={tipEl} use:portal style:left="{tipPos.x}px" style:top="{tipPos.y}px">
+    <div class="tip-head">mumh5 {build.version}{#if build.commit}, {t('about.build')} <code>{build.commit.slice(0, 7)}</code>{/if}</div>
+    <div class="tip-status">{tipStatus}</div>
+    {#if tipAction}<div class="tip-action">{tipAction}</div>{/if}
+  </div>
+{/if}
 
 <style>
   /* The server you are talking on leads the list, wherever it sits in your own order */
@@ -138,6 +212,12 @@
     background: var(--accent); border: 2px solid var(--bg-0);
   }
   .update.checking :global(svg) { animation: spin 900ms linear infinite; }
+  .update-tip {
+    position: fixed; z-index: 1000; width: max-content; max-width: min(340px, calc(100vw - 16px)); padding: 8px 10px; pointer-events: none;
+    font-size: 13px; line-height: 1.4; color: var(--text); background: var(--bg-1); border: 1px solid var(--line-strong);
+  }
+  .tip-head { font-size: 12px; color: var(--text-faint); margin-bottom: 3px; }
+  .tip-action { color: var(--text-dim); margin-top: 2px; }
   @keyframes spin { to { transform: rotate(360deg); } }
   @media (prefers-reduced-motion: reduce) { .update.checking :global(svg) { animation: none; } }
 </style>

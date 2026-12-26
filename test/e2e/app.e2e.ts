@@ -106,10 +106,12 @@ const app = await electron.launch({
 });
 // The update check asks GitHub; answer for it, as if the release had three newer commits
 const updateAsks: string[] = [];
-await app.context().route('https://api.github.com/**', route => {
+const github = { status: 200, changes: 3, hold: Promise.resolve() };
+await app.context().route('https://api.github.com/**', async route => {
   updateAsks.push(route.request().url());
-  return route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' },
-    body: JSON.stringify({ status: 'ahead', ahead_by: 3, behind_by: 0 }) });
+  await github.hold;
+  return route.fulfill({ status: github.status, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' },
+    body: JSON.stringify({ status: 'ahead', ahead_by: github.changes, behind_by: 0 }) });
 });
 const bob = await headless('bob');
 // SuperUser can create channels; needs MUMBLE_SUPERUSER_PASSWORD on the test server
@@ -1037,6 +1039,31 @@ try {
   for (let i = 0; i < 50 && updateAsks.length < 2; i++) await page.waitForTimeout(100);
   assert.equal(updateAsks.length, 2, 'Check now asks again');
   await page.getByRole('button', { name: 'Done', exact: true }).click();
+  // The rail's button asks again too, with the known update on screen meanwhile
+  const railUpdate = page.locator('.rail').getByRole('button', { name: 'Update available' });
+  const checkTip = page.getByRole('tooltip');
+  let answer = () => {};
+  github.hold = new Promise<void>(res => { answer = res; });
+  github.changes = 5;
+  await updateBar.getByRole('button', { name: 'Not now' }).click();
+  await updateBar.waitFor({ state: 'detached' });
+  await railUpdate.click();
+  await updateBar.getByText('A newer mumh5 is available (3 changes).').waitFor();
+  await checkTip.getByText('Checking...').waitFor();
+  assert.ok(await railUpdate.evaluate(b => b.classList.contains('checking')));
+  answer();
+  await updateBar.getByText('A newer mumh5 is available (5 changes).').waitFor();
+  await checkTip.getByText('Shows the update and checks again.').waitFor();
+  assert.equal(updateAsks.length, 3);
+  // A failed check keeps the update it knew
+  github.status = 403;
+  await railUpdate.click();
+  await checkTip.getByText('A newer build is available (5 changes). Could not check: GitHub answered 403').waitFor();
+  await updateBar.getByText('A newer mumh5 is available (5 changes).').waitFor();
+  github.status = 200;
+  await page.mouse.move(600, 400);
+  await checkTip.waitFor({ state: 'detached' });
+  console.log('ok: the rail update button checks again while an update is waiting');
   // Install in place: nothing is fetched from the feed until the button is pressed
   assert.equal(feedAsks.length, 0);
   await updateBar.getByRole('button', { name: 'Download and restart' }).click();
@@ -1047,13 +1074,21 @@ try {
   console.log('ok: the updater downloads and verifies a newer build on request');
   await updateBar.getByRole('button', { name: 'Not now' }).click();
   await updateBar.waitFor({ state: 'detached' });
-  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('mumh5.updateCheck')!).dismissed), 3);
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('mumh5.updateCheck')!).dismissed), 5);
   console.log('ok: update check shows a newer build and can be dismissed');
   // The rail's update button keeps the marker and brings the bar back
-  const railUpdate = page.locator('.rail').getByRole('button', { name: 'Update available' });
+  const asked = updateAsks.length;
   assert.ok(await railUpdate.evaluate(b => b.classList.contains('new')));
+  // Its tooltip shows without hints: how the update stands and what a click does
+  await railUpdate.hover();
+  const railTip = page.getByRole('tooltip').filter({ hasText: 'The update is downloaded.' });
+  await railTip.getByText('Shows the update.').waitFor();
+  assert.equal(await railUpdate.getAttribute('title'), null, 'no native tooltip on top of it');
+  await page.mouse.move(600, 400);
+  await railTip.waitFor({ state: 'detached' });
   await railUpdate.click();
   await updateBar.getByRole('button', { name: 'Restart to update' }).waitFor();
+  assert.equal(updateAsks.length, asked, 'a downloaded update is not checked again');
   await updateBar.getByRole('button', { name: 'Not now' }).click();
   await updateBar.waitFor({ state: 'detached' });
   // With the list hidden, the server button carries the marker
