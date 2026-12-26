@@ -101,6 +101,8 @@ try {
   for (const name of ['song.wav', 'movie.webm']) {
     const player = card(name);
     assert.equal(await player.locator('audio[controls], video[controls]').count(), 0, 'browser controls are replaced by themed controls');
+    // The clips are short: on a busy machine they would end before the click on Pause
+    await player.locator('audio, video').evaluate(el => { (el as HTMLMediaElement).loop = true; });
     await player.getByRole('button', { name: `Play ${name}`, exact: true }).click();
     await player.getByRole('button', { name: `Pause ${name}`, exact: true }).click();
     await player.getByRole('button', { name: `Mute ${name}`, exact: true }).click();

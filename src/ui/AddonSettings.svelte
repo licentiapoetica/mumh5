@@ -48,7 +48,7 @@
 
 <div class="addons" role="group" aria-labelledby="addons-label">
   <div class="bar">
-    <span id="addons-label">{t('addons.title')}</span>
+    <h3 id="addons-label">{t('addons.title')}</h3>
     {#if desktop}
       <button class="btn" disabled={busy} onclick={() => picker?.click()}>{t('addons.import')}</button>
       <input bind:this={picker} type="file" accept="{ADDON_SUFFIX},.js,text/javascript" aria-label={t('addons.file')}
@@ -93,9 +93,11 @@
 </div>
 
 <style>
-  .addons { margin-top: 16px; }
+  .addons { margin-top: 24px; }
   .bar, .addon { display: flex; align-items: center; gap: 8px; }
-  .bar { flex-wrap: wrap; font-size: 13px; font-weight: 600; }
+  .bar { flex-wrap: wrap; }
+  h3 { margin: 0; font-size: 15px; font-weight: 650; }
+  .help { margin: 6px 0 0; font-size: 13px; color: var(--text-dim); }
   .addon { min-height: var(--control-h); padding: 4px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
   .addon > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
   .addon small { color: var(--text-dim); }

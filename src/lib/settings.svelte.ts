@@ -177,7 +177,7 @@ const defaults: Settings = {
 
 // Where in Settings each setting is reset; parts of Appearance are its headings.
 // kept: not picked in Settings (window state, notices already seen).
-export type SettingsPart = 'video' | 'sharing' | 'sounds' | 'accessibility' | 'files' | 'about' | 'shortcuts' | 'kept'
+export type SettingsPart = 'video' | 'sharing' | 'sounds' | 'accessibility' | 'files' | 'plugins' | 'about' | 'shortcuts' | 'kept'
   | 'appearance.roles' | 'appearance.people' | 'appearance.layout'
   | 'appearance.background' | 'appearance.tree' | 'appearance.corners' | 'appearance.scheme';
 const PARTS: Record<keyof Settings, SettingsPart> = {
@@ -197,7 +197,7 @@ const PARTS: Record<keyof Settings, SettingsPart> = {
   shareNoticeSeen: 'kept',
   mediaVolume: 'files',
   mediaPlayerHidden: 'kept',
-  mediaServer: 'files', channelMediaVolume: 'files', channelAddons: 'files', agreedPlayers: 'files',
+  mediaServer: 'files', channelMediaVolume: 'files', channelAddons: 'plugins', agreedPlayers: 'plugins',
   hints: 'accessibility',
   language: 'accessibility',
   updateCheck: 'about',
