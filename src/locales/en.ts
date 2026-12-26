@@ -1779,6 +1779,7 @@ export const en = {
   'rail.checkUpdates': 'Check for updates',
   'rail.checking': 'Checking for updates',
   'rail.tipShow': 'Shows the update.',
+  'rail.tipShowCheck': 'Shows the update and checks again.',
   'rail.tipCheck': 'Asks GitHub now.',
   'members.selectMac': 'Shift- or Cmd-click to select',
   'members.select': 'Shift- or Ctrl-click to select',

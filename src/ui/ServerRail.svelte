@@ -32,13 +32,16 @@
     if (install.phase === 'downloading') return t('update.downloading', { percent: install.percent });
     if (install.phase === 'ready') return t('update.ready');
     if (install.phase === 'error' && updates.info?.newer) return t('update.failed', { error: install.error });
-    if (updates.info?.newer) return tn('about.newer', updates.info.changes);
     if (updates.checking) return t('about.checking');
+    if (updates.info?.newer) {
+      const newer = tn('about.newer', updates.info.changes);
+      return updates.error ? `${newer} ${t('about.checkFailed', { error: reasonText(updates.error) })}` : newer;
+    }
     if (updates.error) return t('about.checkFailed', { error: reasonText(updates.error) });
     if (updates.info) return updates.lastCheck ? t('about.upToDateAt', { time: new Date(updates.lastCheck).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) }) : t('about.upToDate');
     return t('about.notChecked');
   });
-  const tipAction = $derived(updates.available ? t('rail.tipShow') : updates.checking ? '' : t('rail.tipCheck'));
+  const tipAction = $derived(updates.available ? (updates.rechecks ? t('rail.tipShowCheck') : t('rail.tipShow')) : updates.checking ? '' : t('rail.tipCheck'));
 
   const tipId = $props.id();
   let tipFor = $state<HTMLElement | null>(null);
@@ -151,11 +154,11 @@
   {/if}
   {#if canHide}<button class="tile ghost" title={t('rail.hide')} aria-label={t('rail.hide')} onclick={hide}><Icon name="sidebar" size={18} /></button>{/if}
   {#if updates.inRail}
-    <button class="tile ghost update" class:new={updates.available} class:checking={updates.checking && !updates.available} aria-label={updateTitle}
+    <button class="tile ghost update" class:new={updates.available} class:checking={updates.checking} aria-label={updateTitle}
       aria-describedby={tipFor ? tipId : undefined}
       onpointerenter={e => { if (e.pointerType !== 'touch') showTip(e.currentTarget, 400); }} onpointerleave={hideTip}
       onfocus={focusTip} onblur={hideTip}
-      onclick={() => void updates.reveal()}><Icon name={updates.available ? 'download' : 'refresh'} size={18} /></button>
+      onclick={() => void updates.reveal()}><Icon name={updates.available && !updates.checking ? 'download' : 'refresh'} size={18} /></button>
   {/if}
   <button class="tile ghost" title={t('settings.title')} onclick={onsettings}><Icon name="settings" size={18} /></button>
 </nav>

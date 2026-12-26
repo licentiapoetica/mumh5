@@ -1781,6 +1781,7 @@ export const de: Partial<Record<Key, string>> = {
   'rail.checkUpdates': 'Nach Updates suchen',
   'rail.checking': 'Suche nach Updates',
   'rail.tipShow': 'Zeigt das Update.',
+  'rail.tipShowCheck': 'Zeigt das Update und sucht erneut.',
   'rail.tipCheck': 'Fragt jetzt bei GitHub nach.',
   'members.selectMac': 'Zum Auswählen mit Umschalt- oder Cmd-Klick',
   'members.select': 'Zum Auswählen mit Umschalt- oder Strg-Klick',
