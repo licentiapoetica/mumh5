@@ -97,6 +97,7 @@
   .bar, .addon { display: flex; align-items: center; gap: 8px; }
   .bar { flex-wrap: wrap; }
   h3 { margin: 0; font-size: 15px; font-weight: 650; }
+  .help { margin: 6px 0 0; font-size: 13px; color: var(--text-dim); }
   .addon { min-height: var(--control-h); padding: 4px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
   .addon > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
   .addon small { color: var(--text-dim); }
