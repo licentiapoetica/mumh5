@@ -205,7 +205,7 @@
         </div>
       {/if}
       <div class="top">
-        {#if media.art(item)}<img src={media.art(item)} alt="" />{:else}<span class="noart"><Icon name={item?.kind === 'video' ? 'screen' : 'note'} size={20} /></span>{/if}
+        {#if media.art(item)}<img src={media.art(item)} alt="" />{:else if item?.kind !== 'video'}<span class="noart"><Icon name="note" size={20} /></span>{/if}
         <div class="names">
           <strong title={title}>{title}</strong>
           {#if artist || adder}
