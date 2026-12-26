@@ -2268,6 +2268,8 @@ export const en = {
   'cm.toPlaylist': 'To playlist',
   'cm.rename': 'Rename',
   'cm.changeAddress': 'Change address',
+  'cm.copySource': 'Copy address',
+  'cm.copySourceNamed': 'Copy address of {name}',
   'cm.deleteFile': 'The file is deleted from the media server, also from the queue and all playlists.',
   'cm.libraryEmpty': 'Nothing here.',
   'cm.newPlaylist': 'New playlist',
