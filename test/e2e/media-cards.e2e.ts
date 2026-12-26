@@ -110,8 +110,28 @@ try {
     await player.getByRole('slider', { name: `Volume for ${name}`, exact: true }).fill('0.4');
     assert.equal(await player.locator('audio, video').evaluate(el => (el as HTMLMediaElement).volume), 0.4);
   }
+  // One volume for all of them, dragged with the mouse in either player: sound, thumb and the colored part
+  const slider = (name: string) => card(name).getByRole('slider', { name: `Volume for ${name}`, exact: true });
+  const volumes = () => Promise.all(['song.wav', 'movie.webm'].map(async name => ({
+    sound: await card(name).locator('audio, video').evaluate(el => (el as HTMLMediaElement).volume), thumb: Number(await slider(name).inputValue()),
+    colored: Number(await slider(name).evaluate(el => getComputedStyle(el).getPropertyValue('--part') || '0'))
+  })));
+  for (const [name, from, to] of [['song.wav', 0.4, 0.8], ['movie.webm', 0.8, 0.2], ['song.wav', 0.2, 0.6]] as const) {
+    await slider(name).scrollIntoViewIfNeeded();
+    const box = (await slider(name).boundingBox())!, x = (v: number) => box.x + 6 + v * (box.width - 12), y = box.y + box.height / 2;
+    await page.mouse.move(x(from), y);
+    await page.mouse.down();
+    await page.mouse.move(x(to), y, { steps: 5 });
+    await page.mouse.up();
+    const now = await volumes(), value = now[0].sound;
+    if (process.env.VERBOSE) console.log(name, to, JSON.stringify(now));
+    assert.ok(Math.abs(value - to) < 0.05, `dragged to ${to}, not ${value}`);
+    for (const one of now) assert.deepEqual(one, { sound: value, thumb: value, colored: value });
+  }
   await card('song.wav').getByRole('slider', { name: 'Seek in song.wav', exact: true }).fill('0.5');
   await page.waitForFunction(() => document.querySelector('audio')!.currentTime >= 0.49);
+  await page.waitForFunction(() => Number(document.querySelector<HTMLElement>('.seek')!.style.getPropertyValue('--part')) >= 0.49);
+  if (process.env.SHOTS_DIR) for (const name of ['song.wav', 'movie.webm']) await card(name).screenshot({ path: `${process.env.SHOTS_DIR}/card-${name}.png` });
   for (const name of ['song.wav', 'photo.png', 'movie.webm', 'report.pdf', 'notes.docx', 'unsafe.html', 'pasted.png']) {
     await card(name).getByRole('link', { name: `Download ${name}`, exact: true }).waitFor();
   }

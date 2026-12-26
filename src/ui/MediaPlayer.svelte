@@ -61,7 +61,7 @@
       {autoplay} {loop} preload="metadata" onerror={failed}></audio>
   {/if}
   <div class="player-controls" role="group" aria-label={t('media.playerFor', { name })}>
-    <input class="seek slim" type="range" min="0" max={length || 1} step="0.01" value={Math.min(currentTime, length)} disabled={!length}
+    <input class="seek slim" style:--part={length ? Math.min(1, currentTime / length) : 0} type="range" min="0" max={length || 1} step="0.01" value={Math.min(currentTime, length)} disabled={!length}
       aria-label={t('media.seek', { name })} aria-valuetext={t('stats.of', { n: clockTime(currentTime), total: clockTime(length) })}
       oninput={e => { if (media) media.currentTime = Number(e.currentTarget.value); }} />
     <div class="buttons">
@@ -72,7 +72,7 @@
       <button class="control" onclick={() => (muted = !muted)} aria-label={muted ? t('media.unmuteNamed', { name }) : t('media.muteNamed', { name })} title={muted ? t('userBar.unmute') : t('userBar.mute')}>
         <Icon name={muted || !volume ? 'volume-off' : 'volume'} size={16} />
       </button>
-      <input class="volume slim" type="range" min="0" max="1" step="0.01" value={volume} aria-label={t('media.volumeFor', { name })}
+      <input class="volume slim" style:--part={volume} type="range" min="0" max="1" step="0.01" value={volume} aria-label={t('media.volumeFor', { name })}
         oninput={e => setVolume(Number(e.currentTarget.value))} onchange={() => store.saveSettings()} />
       {#if kind === 'video'}<button class="control" onclick={fullscreen} aria-label={t('media.fullscreenNamed', { name })} title={t('media.fullscreen')}><Icon name="expand" size={16} /></button>{/if}
     </div>
