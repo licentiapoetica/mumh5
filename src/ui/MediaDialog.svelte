@@ -191,7 +191,7 @@
 {/snippet}
 {#snippet names(i: MediaItem)}
   <span class="names">
-    <span class="t"><Icon name={i.kind === 'video' ? 'screen' : i.live ? 'globe' : 'note'} size={13} />{i.title}</span>
+    <span class="t"><Icon name={i.kind === 'video' ? 'film' : i.live ? 'globe' : 'note'} size={13} />{i.title}</span>
     <small>{[i.artist, i.live ? t('cm.live') : i.duration != null ? clockTime(i.duration) : '', i.by ? mediaAdder(i.by, source).text : ''].filter(Boolean).join(' · ')}</small>
   </span>
 {/snippet}

@@ -18,7 +18,7 @@
 </script>
 
 {#snippet line()}
-  <Icon name={item?.kind === 'video' ? 'screen' : 'note'} size={13} />
+  <Icon name={item?.kind === 'video' ? 'film' : 'note'} size={13} />
   <span class="what">{active || player.status === 'paused' ? title : t('cm.title')}</span>
   {#if item?.live && active}<span class="live">{t('cm.live')}</span>{/if}
   {#if player.listeners}<span class="people" title={tn('cm.listeners', player.listeners)}><Icon name="headphones" size={12} />{player.listeners}</span>{/if}
