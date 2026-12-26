@@ -4,11 +4,13 @@
   import ZoomView from './ZoomView.svelte';
   import { RADIO } from '../core/addon.ts';
   import { clockTime } from '../core/clock-time.ts';
+  import { DEFAULT_PLAYER_TOOLBAR, normalizeToolbar, visibleToolbarItems, type PlayerToolId } from '../core/toolbar.ts';
   import { t, tn } from '../lib/i18n.svelte.ts';
   import { mediaErrorText } from '../lib/media-server.svelte.ts';
   import { addons } from '../lib/addons.svelte.ts';
-  import { PictureWindow } from '../lib/picture-window.svelte.ts';
-  import { session } from '../lib/session.svelte.ts';
+  import { hasWindows } from '../lib/app-window.ts';
+  import { playerWindow } from '../lib/player-window.svelte.ts';
+  import { session, sessions, type Session } from '../lib/session.svelte.ts';
   import { store } from '../lib/settings.svelte.ts';
   import { ui } from '../lib/ui.svelte.ts';
   import { spare } from '../lib/spare.ts';
@@ -17,9 +19,13 @@
   // controls right under it. Shared controls ask the media server, which decides for everyone;
   // volume, mute, Listen and the picture are only yours. The sound does not come from here, so
   // it goes on when the player or its picture is hidden.
-  let { id, minHeight = $bindable(0) }: { id: number; minHeight?: number } = $props();
+  // windowed: it fills the separate player window, where source is the server it belongs to
+  let { id, minHeight = $bindable(0), source = session, windowed = false, onlists = () => (ui.mediaDialog = id) }:
+    { id: number; minHeight?: number; source?: Session; windowed?: boolean; onlists?: () => void } = $props();
 
-  const media = $derived(session.media);
+  const media = $derived(source.media);
+  // Only a line stays above the chat meanwhile
+  const popped = $derived(!windowed && !!playerWindow.source && playerWindow.source === sessions.active);
   const player = $derived(media.channels[id]);
   const item = $derived(player?.item ?? null);
   const active = $derived(player?.status === 'playing' || player?.status === 'buffering');
@@ -74,6 +80,21 @@
   const REPEAT = { off: 'all', all: 'one', one: 'off' } as const;
   const repeatTitle = $derived(player?.repeat === 'one' ? t('cm.repeatOne') : player?.repeat === 'all' ? t('cm.repeatAll') : t('cm.repeatOff'));
 
+  // The buttons in your order. Without the right to control, or to add, some of them are not there
+  function usable(tool: PlayerToolId): boolean {
+    if (tool === 'queue') return true;
+    if (tool === 'add') return mayAdd;
+    return !!may?.control && (!!player?.seekable || (tool !== 'back' && tool !== 'forward'));
+  }
+  const items = $derived(visibleToolbarItems(normalizeToolbar(store.settings.playerToolbar, DEFAULT_PLAYER_TOOLBAR), false, usable));
+  // On the whole row, so there is a place to right-click when every button is hidden
+  function customize(e: MouseEvent) {
+    e.preventDefault();
+    const at = e.target instanceof Element ? e.target.closest<HTMLElement>('[data-tool]') : null;
+    const all = DEFAULT_PLAYER_TOOLBAR.items.every(i => i === 'sep' || usable(i));
+    ui.toolbarEdit = { bar: 'player', x: e.clientX, y: e.clientY, index: at ? Number(at.dataset.tool) : null, all, windowed };
+  }
+
   let frame = $state<HTMLElement>();
   let video = $state<HTMLVideoElement>();
   let height = $state(Number((() => { try { return localStorage.getItem('mumh5.mediaHeight'); } catch { return null; } })()) || 300);
@@ -93,7 +114,7 @@
   let tabsUnder = $state(0);
   $effect(() => {
     const own = section, chat = own?.parentElement;
-    if (!own || !chat) return;
+    if (windowed || !own || !chat) return;
     const place = () => {
       const tabs = chat.querySelector<HTMLElement>(':scope > .tabs-wrap'), log = chat.querySelector<HTMLElement>(':scope > .logbox');
       const touches = !!tabs && !!log && Math.abs(tabs.getBoundingClientRect().top - own.getBoundingClientRect().bottom) < 1;
@@ -108,15 +129,22 @@
   });
 
   function fullscreen() {
-    if (document.fullscreenElement) void document.exitFullscreen();
+    const doc = section?.ownerDocument ?? document;
+    if (doc.fullscreenElement) void doc.exitFullscreen();
     else (addon ? ui.addonBox : frame)?.requestFullscreen().catch(() => {});
   }
   const pip = () => { video?.requestPictureInPicture().catch(() => {}); };
 
-  // Refused by a pop-up blocker: the floating window needs no permission
-  const popup = new PictureWindow({ name: 'mumh5-media', blocked: pip, failed: () => { media.error = t('cm.error.window'); } });
-  const popped = $derived(popup.open);
-  $effect(() => () => popup.close());
+  // Phones have no windows
+  const canPop = $derived(!windowed && hasWindows(ui.appWidth));
+  function popOut() {
+    // The window closes when the player is hidden, which it can be while it asks about an add-on
+    if (store.settings.mediaPlayerHidden) media.showPlayer(true);
+    if (playerWindow.open(sessions.active)) return;
+    // Refused by a pop-up blocker: the floating window needs no permission
+    if (visible && document.pictureInPictureEnabled) pip();
+    else media.error = t('cm.error.window');
+  }
 
   // The picture: an add-on's player lies over the place kept free for it, everything else is a stream
   const addon = $derived(media.addon?.channel === id ? addons.get(media.addon.item.addon!.id) : undefined);
@@ -127,20 +155,12 @@
   const hasPicture = $derived(!!listening && item?.kind === 'video' && !ask && !missing);
   // An add-on can ask to stay in sight
   const mayHide = $derived(!addon?.visible);
-  const showsPicture = $derived((!!addon && !radio && !ask && !(media.hidden && mayHide)) || (visible && !popped));
+  const showsPicture = $derived(!popped && ((!!addon && !radio && !ask && !(media.hidden && mayHide)) || visible));
   // Players of add-ons get 200; other pictures leave more of a short window to the channel list
   const pictureMin = $derived(addon ? 200 : 120);
   let barHeight = $state(0);
   $effect(() => { minHeight = barHeight + 1 + (showsPicture ? pictureMin : 0); });
   $effect(() => () => { minHeight = 0; });
-
-  $effect(() => {
-    const stream = media.picture, title = player?.item?.title;
-    if (!popped) return;
-    if (!visible) return popup.close();
-    popup.props.stream = stream;
-    popup.title(title ?? '');
-  });
 
   const focused = (node: HTMLElement) => node.focus();
   function slot(node: HTMLElement) {
@@ -149,14 +169,23 @@
   }
 </script>
 
-{#if player}
-  <section class="channel-player" aria-label={t('cm.title')} data-media-status={player.status} style:min-height="{minHeight}px" bind:this={section}>
+{#if player && popped}
+  <section class="channel-player" aria-label={t('cm.title')} data-media-status={player.status}>
+    <div class="bar away" bind:offsetHeight={barHeight}>
+      <span>{t('cm.inWindow')}</span>
+      <button class="btn small" onclick={() => playerWindow.close()}>{t('stage.bringBack')}</button>
+    </div>
+  </section>
+{:else if player}
+  <section class="channel-player" class:windowed aria-label={t('cm.title')} data-media-status={player.status} style:min-height={windowed ? undefined : `${minHeight}px`} bind:this={section}>
     {#if showsPicture}
-      <div class="media-stage" class:over-tabs={tabsUnder > 0} role="group" aria-label={t('cm.picture')} bind:this={frame} style:height="{Math.max(height, pictureMin)}px" style:min-height="{pictureMin}px" style:--to-chat="{barHeight + 1 + tabsUnder}px">
-        {#if addon}<div class="pic" use:slot></div>
+      <div class="media-stage" class:over-tabs={tabsUnder > 0} role="group" aria-label={t('cm.picture')} bind:this={frame} style:height={windowed ? undefined : `${Math.max(height, pictureMin)}px`} style:min-height={windowed ? undefined : `${pictureMin}px`} style:--to-chat="{barHeight + 1 + tabsUnder}px">
+        {#if addon}<div class="pic" use:slot>{#if windowed && !playerWindow.awake}<button class="btn primary wake">{t('cm.playHere')}</button>{/if}</div>
         {:else}<div class="pic"><ZoomView stream={media.picture} bind:video ondblclick={fullscreen} /></div>{/if}
-        <ResizeHandle bind:width={height} edge="bottom" min={pictureMin} max={() => window.innerHeight} {room} initial={300} storageKey="mumh5.mediaHeight" label={t('cm.resize')} />
+        {#if !windowed}<ResizeHandle bind:width={height} edge="bottom" min={pictureMin} max={() => window.innerHeight} {room} initial={300} storageKey="mumh5.mediaHeight" label={t('cm.resize')} />{/if}
       </div>
+    {:else if windowed}
+      <div class="cover">{#if media.art(item)}<img src={media.art(item)} alt="" />{:else}<Icon name={item?.kind === 'video' ? 'screen' : 'note'} size={64} />{/if}</div>
     {/if}
     <div class="bar" bind:offsetHeight={barHeight}>
       {#if missing}
@@ -185,18 +214,12 @@
         </div>
         <div class="view">
           {#if hasPicture}
-            {#if popped}
-              <button class="btn small" onclick={() => popup.close()}>{t('stage.bringBack')}</button>
-            {:else}
-              {#if visible}
-                {#if document.pictureInPictureEnabled}<button class="icon-btn" title={t('media.pip')} aria-label={t('media.pip')} onclick={pip}><Icon name="copy" size={16} /></button>{/if}
-                <button class="icon-btn" title={t('stage.popOut')} aria-label={t('stage.popOut')} onclick={() => popup.show(media.picture)}><Icon name="popout" size={16} /></button>
-              {/if}
-              {#if showsPicture}<button class="icon-btn" title={t('common.fullScreen')} aria-label={t('common.fullScreen')} onclick={fullscreen}><Icon name="expand" size={16} /></button>{/if}
-            {/if}
+            {#if visible && document.pictureInPictureEnabled}<button class="icon-btn" title={t('media.pip')} aria-label={t('media.pip')} onclick={pip}><Icon name="copy" size={16} /></button>{/if}
+            {#if showsPicture}<button class="icon-btn" title={t('common.fullScreen')} aria-label={t('common.fullScreen')} onclick={fullscreen}><Icon name="expand" size={16} /></button>{/if}
             {#if mayHide}<button class="icon-btn" title={media.hidden ? t('cm.showPicture') : t('cm.hidePicture')} aria-label={media.hidden ? t('cm.showPicture') : t('cm.hidePicture')} onclick={() => media.showPicture(media.hidden)}><Icon name={media.hidden ? 'eye-off' : 'eye'} size={16} /></button>{/if}
           {/if}
-          <button class="icon-btn" title={t('cm.hidePlayer')} aria-label={t('cm.hidePlayer')} onclick={() => media.showPlayer(false)}><Icon name="x" size={16} /></button>
+          {#if canPop}<button class="icon-btn" title={t('stage.popOut')} aria-label={t('stage.popOut')} onclick={popOut}><Icon name="popout" size={16} /></button>{/if}
+          {#if !windowed}<button class="icon-btn" title={t('cm.hidePlayer')} aria-label={t('cm.hidePlayer')} onclick={() => media.showPlayer(false)}><Icon name="x" size={16} /></button>{/if}
         </div>
       </div>
       {#if player.seekable && item?.duration}
@@ -209,24 +232,36 @@
           <span>{clockTime(item.duration)}</span>
         </div>
       {/if}
-      <div class="row">
+      <div class="row" role="presentation" oncontextmenu={customize}>
         <div class="buttons">
-          {#if may?.control}
-            <button class="icon-btn" title={t('cm.previous')} aria-label={t('cm.previous')} disabled={!player.queueLength} onclick={() => press('previous')}><Icon name="previous" size={16} /></button>
-            {#if player.seekable}<button class="skip" title={t('cm.back10')} aria-label={t('cm.back10')} onclick={() => press('seek', { position: Math.max(0, position - 10) })}>-10</button>{/if}
-            {#if active}
-              <button class="icon-btn" title={t('media.pause')} aria-label={t('media.pause')} onclick={() => press('pause')}><Icon name="pause" size={16} /></button>
-            {:else}
-              <button class="icon-btn" title={t('common.play')} aria-label={t('common.play')} disabled={!player.queueLength} onclick={() => press('play')}><Icon name="play" size={16} /></button>
+          {#each items as { item: tool, index } (index)}
+            {#if tool === 'sep'}<span class="sep" data-tool={index}></span>
+            {:else if tool === 'previous'}
+              <button data-tool={index} class="icon-btn" title={t('cm.previous')} aria-label={t('cm.previous')} disabled={!player.queueLength} onclick={() => press('previous')}><Icon name="previous" size={16} /></button>
+            {:else if tool === 'back'}
+              <button data-tool={index} class="skip" title={t('cm.back10')} aria-label={t('cm.back10')} onclick={() => press('seek', { position: Math.max(0, position - 10) })}>-10</button>
+            {:else if tool === 'play'}
+              {#if active}
+                <button data-tool={index} class="icon-btn" title={t('media.pause')} aria-label={t('media.pause')} onclick={() => press('pause')}><Icon name="pause" size={16} /></button>
+              {:else}
+                <button data-tool={index} class="icon-btn" title={t('common.play')} aria-label={t('common.play')} disabled={!player.queueLength} onclick={() => press('play')}><Icon name="play" size={16} /></button>
+              {/if}
+            {:else if tool === 'stop'}
+              <button data-tool={index} class="icon-btn" title={t('cm.stop')} aria-label={t('cm.stop')} disabled={player.status === 'stopped'} onclick={() => press('stop')}><Icon name="stop" size={16} /></button>
+            {:else if tool === 'forward'}
+              <button data-tool={index} class="skip" title={t('cm.forward10')} aria-label={t('cm.forward10')} onclick={() => press('seek', { position: position + 10 })}>+10</button>
+            {:else if tool === 'next'}
+              <button data-tool={index} class="icon-btn" title={t('cm.next')} aria-label={t('cm.next')} disabled={!player.queueLength} onclick={() => press('next')}><Icon name="next" size={16} /></button>
+            {:else if tool === 'shuffle'}
+              <button data-tool={index} class="icon-btn" class:on={player.shuffle} title={t('cm.shuffle')} aria-label={t('cm.shuffle')} aria-pressed={player.shuffle} onclick={() => press('shuffle', { on: !player.shuffle })}><Icon name="shuffle" size={15} /></button>
+            {:else if tool === 'repeat'}
+              <button data-tool={index} class="icon-btn" class:on={player.repeat !== 'off'} title={repeatTitle} aria-label={repeatTitle} onclick={() => press('repeat', { mode: REPEAT[player.repeat] })}><Icon name="repeat" size={15} />{#if player.repeat === 'one'}<sup>1</sup>{/if}</button>
+            {:else if tool === 'queue'}
+              <button data-tool={index} class="icon-btn" title={t('cm.queueCount', { n: player.queueLength })} aria-label={t('cm.queue')} onclick={onlists}><Icon name="list" size={16} /></button>
+            {:else if tool === 'add'}
+              <button data-tool={index} class="icon-btn" class:on={adding} title={t('cm.toQueue')} aria-label={t('cm.toQueue')} aria-expanded={adding} bind:this={plus} onclick={() => (adding = !adding)}><Icon name="plus" size={16} /></button>
             {/if}
-            <button class="icon-btn" title={t('cm.stop')} aria-label={t('cm.stop')} disabled={player.status === 'stopped'} onclick={() => press('stop')}><Icon name="stop" size={16} /></button>
-            {#if player.seekable}<button class="skip" title={t('cm.forward10')} aria-label={t('cm.forward10')} onclick={() => press('seek', { position: position + 10 })}>+10</button>{/if}
-            <button class="icon-btn" title={t('cm.next')} aria-label={t('cm.next')} disabled={!player.queueLength} onclick={() => press('next')}><Icon name="next" size={16} /></button>
-            <button class="icon-btn" class:on={player.shuffle} title={t('cm.shuffle')} aria-label={t('cm.shuffle')} aria-pressed={player.shuffle} onclick={() => press('shuffle', { on: !player.shuffle })}><Icon name="shuffle" size={15} /></button>
-            <button class="icon-btn" class:on={player.repeat !== 'off'} title={repeatTitle} aria-label={repeatTitle} onclick={() => press('repeat', { mode: REPEAT[player.repeat] })}><Icon name="repeat" size={15} />{#if player.repeat === 'one'}<sup>1</sup>{/if}</button>
-          {/if}
-          <button class="icon-btn" title={t('cm.queueCount', { n: player.queueLength })} aria-label={t('cm.queue')} onclick={() => (ui.mediaDialog = id)}><Icon name="list" size={16} /></button>
-          {#if mayAdd}<button class="icon-btn" class:on={adding} title={t('cm.toQueue')} aria-label={t('cm.toQueue')} aria-expanded={adding} bind:this={plus} onclick={() => (adding = !adding)}><Icon name="plus" size={16} /></button>{/if}
+          {/each}
         </div>
         <div class="mine">
           {#if listening}
@@ -248,7 +283,7 @@
           </label>
         {/if}
       </div>
-      {#if adding && mayAdd}
+      {#if adding && items.some(i => i.item === 'add')}
         <form class="add" onsubmit={e => { e.preventDefault(); void add(); }}>
           <input bind:value={url} use:focused placeholder={media.sendsFiles ? t('cm.addressHint') : t('cm.addressHintRadio')} aria-label={t('cm.address')} autocomplete="off" inputmode="url" readonly={busy}
             onkeydown={e => { if (e.key === 'Escape') { e.stopPropagation(); stopAdding(); } }} />
@@ -273,6 +308,14 @@
   .media-stage:fullscreen > :global(.resize) { display: none; }
   .pic { position: relative; flex: 1; min-height: 0; display: flex; overflow: hidden; }
   .bar { flex: none; padding: 8px 12px; }
+  .away { display: flex; align-items: center; gap: 8px; color: var(--text-dim); }
+  .away span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* The window belongs to the player: the picture, or the cover, takes what the controls leave */
+  .windowed { flex: 1; min-height: 0; border-bottom: 0; }
+  .windowed .media-stage, .cover { flex: 1 1 0; min-height: 0; }
+  .wake { margin: auto; }
+  .cover { position: relative; display: grid; place-items: center; overflow: hidden; color: var(--text-faint); background: var(--bg-0); }
+  .cover img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
   .ask { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; color: var(--text-dim); }
   .ask p { flex: 1 1 260px; margin: 0; }
   .ask a { margin-right: 8px; color: var(--link); }
@@ -293,6 +336,7 @@
   .time input { flex: 1; }
   .buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; }
   .buttons .icon-btn, .view .icon-btn, .mine .icon-btn, .skip { width: 28px; height: 28px; }
+  .sep { width: 1px; height: 18px; margin: 0 6px; background: var(--line); }
   .skip { font-size: 11px; font-weight: 600; color: var(--text-dim); font-variant-numeric: tabular-nums; }
   .skip:hover { color: var(--text); background: var(--bg-hover); }
   .icon-btn { position: relative; }

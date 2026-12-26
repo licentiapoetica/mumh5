@@ -6,14 +6,15 @@
   import type { MediaItem, MediaLibrary } from '../core/media-signal.ts';
   import { t } from '../lib/i18n.svelte.ts';
   import { mediaErrorText } from '../lib/media-server.svelte.ts';
-  import { session } from '../lib/session.svelte.ts';
+  import { session, type Session } from '../lib/session.svelte.ts';
   import { ui } from '../lib/ui.svelte.ts';
 
   // Queue, library and playlists of a channel's media player. The media server keeps them; the
   // lists are fetched again whenever its numbers say that they changed.
-  let { id, onclose }: { id: number; onclose: () => void } = $props();
+  // source: the server, when it is not the one the app shows; ask: where its questions go
+  let { id, onclose, source = session, ask = q => (ui.prompt = q) }: { id: number; onclose: () => void; source?: Session; ask?: (question: NonNullable<typeof ui.prompt>) => void } = $props();
 
-  const media = $derived(session.media);
+  const media = $derived(source.media);
   const player = $derived(media.channels[id]);
   const may = $derived(player?.rights);
   let tab = $state<'queue' | 'library' | 'playlists'>('queue');
@@ -78,12 +79,14 @@
   let pointer = 0;
   let place = () => {};
   function dragStart(e: PointerEvent, list: string, item: string) {
-    if (e.button || sent) return;
+    if (e.button || sent || drag) return;
     e.preventDefault();
     const grip = e.currentTarget as HTMLElement;
+    // The player may be in a window of its own
+    const view = grip.ownerDocument.defaultView ?? window;
     grip.setPointerCapture(e.pointerId);
     pointer = e.clientY;
-    const mine = drag = { list, item, to: itemsOf(list).findIndex(i => i.id === item) };
+    drag = { list, item, to: itemsOf(list).findIndex(i => i.id === item) };
     place = () => {
       if (!drag) return;
       const rows = [...grip.closest('ul')?.children ?? []].filter(r => (r as HTMLElement).dataset.list === list);
@@ -92,16 +95,17 @@
     };
     // Goes on while the pointer rests at an edge of a long list
     const follow = () => {
-      if (drag?.item !== mine.item || drag.list !== list) return;
-      if (!grip.isConnected) { drag = null; return; }
+      if (!grip.isConnected) drag = null;
+      if (!drag) { view.removeEventListener('keydown', cancelDrag, true); return; }
       if (body) {
         const b = body.getBoundingClientRect();
         body.scrollTop += pointer < b.top + 24 ? -8 : pointer > b.bottom - 24 ? 8 : 0;
       }
       place();
-      requestAnimationFrame(follow);
+      view.requestAnimationFrame(follow);
     };
-    requestAnimationFrame(follow);
+    view.addEventListener('keydown', cancelDrag, true);
+    view.requestAnimationFrame(follow);
   }
   function dragMove(e: PointerEvent) { pointer = e.clientY; place(); }
   function drop() {
@@ -162,24 +166,22 @@
   const shown = $derived(library.items.filter(i => (!favorites || i.favorite) && `${i.title} ${i.artist}`.toLowerCase().includes(find.trim().toLowerCase())));
 
   function rename(i: MediaItem) {
-    ui.prompt = { title: t('cm.rename'), label: t('common.name'), confirm: t('common.save'), initial: i.title, maxlength: 200, onsubmit: title => { if (title.trim()) void run('library.edit', { item: i.id, title: title.trim() }); } };
+    ask({ title: t('cm.rename'), label: t('common.name'), confirm: t('common.save'), initial: i.title, maxlength: 200, onsubmit: title => { if (title.trim()) void run('library.edit', { item: i.id, title: title.trim() }); } });
   }
   function changeUrl(i: MediaItem) {
-    ui.prompt = { title: t('cm.changeAddress'), label: t('common.address'), confirm: t('common.save'), initial: i.url ?? '', maxlength: 2048, onsubmit: v => { if (v.trim()) void run('library.edit', { item: i.id, url: v.trim() }); } };
+    ask({ title: t('cm.changeAddress'), label: t('common.address'), confirm: t('common.save'), initial: i.url ?? '', maxlength: 2048, onsubmit: v => { if (v.trim()) void run('library.edit', { item: i.id, url: v.trim() }); } });
   }
   function remove(i: MediaItem) {
     if (!i.file) { void run('library.remove', { item: i.id }); return; }
-    ui.prompt = { title: t('common.deleteQuestion', { name: i.title }), label: '', confirm: t('common.delete'), danger: true, input: 'none', text: t('cm.deleteFile'), onsubmit: () => { void run('library.remove', { item: i.id }); } };
+    ask({ title: t('common.deleteQuestion', { name: i.title }), label: '', confirm: t('common.delete'), danger: true, input: 'none', text: t('cm.deleteFile'), onsubmit: () => { void run('library.remove', { item: i.id }); } });
   }
   function newPlaylist(fromQueue: boolean) {
-    ui.prompt = { title: t('cm.newPlaylist'), label: t('common.name'), confirm: t('common.save'), maxlength: 80, onsubmit: name => { if (name.trim()) void run('playlist.create', { name: name.trim(), fromQueue }); } };
+    ask({ title: t('cm.newPlaylist'), label: t('common.name'), confirm: t('common.save'), maxlength: 80, onsubmit: name => { if (name.trim()) void run('playlist.create', { name: name.trim(), fromQueue }); } });
   }
   function renamePlaylist(playlist: string, name: string) {
-    ui.prompt = { title: t('cm.rename'), label: t('common.name'), confirm: t('common.save'), initial: name, maxlength: 80, onsubmit: v => { if (v.trim()) void run('playlist.rename', { playlist, name: v.trim() }); } };
+    ask({ title: t('cm.rename'), label: t('common.name'), confirm: t('common.save'), initial: name, maxlength: 80, onsubmit: v => { if (v.trim()) void run('playlist.rename', { playlist, name: v.trim() }); } });
   }
 </script>
-
-<svelte:window onkeydowncapture={cancelDrag} />
 
 {#snippet grip(list: string, i: MediaItem)}
   <button class="grip" title={t('toolbar.drag')} aria-label={t('cm.moveNamed', { name: i.title })}
@@ -196,7 +198,7 @@
   <button class="icon-btn" title={label} aria-label={label} disabled={off || busy} onclick={action}><Icon name={icon} size={15} /></button>
 {/snippet}
 
-<Modal title={t('cm.dialog', { name: session.channel(id)?.name || t('userBar.root') })} {onclose} bind:body width={680} height={600}>
+<Modal title={t('cm.dialog', { name: source.channel(id)?.name || t('userBar.root') })} {onclose} bind:body width={680} height={600}>
   <div class="tabs" role="tablist">
     <button role="tab" aria-selected={tab === 'queue'} class:active={tab === 'queue'} onclick={() => (tab = 'queue')}>{t('cm.queue')}</button>
     <button role="tab" aria-selected={tab === 'library'} class:active={tab === 'library'} onclick={() => (tab = 'library')}>{t('cm.library')}</button>

@@ -123,7 +123,8 @@ async function launch(name: string, password = '', web: Gateway | null = null): 
   apps.push(app);
   const page = await app.firstWindow();
   page.setDefaultTimeout(15000);
-  await page.route('https://api.github.com/**', r => r.abort());
+  // Not a Playwright route: with one, requests of the app's other windows hang
+  await app.evaluate(({ session }) => session.defaultSession.webRequest.onBeforeRequest({ urls: ['https://api.github.com/*'] }, (_details, done) => done({ cancel: true })));
   page.on('pageerror', e => console.error(`${name}:`, e.message));
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.evaluate(() => {
@@ -329,10 +330,58 @@ try {
   }
   ok('sizes in every layout');
 
-  // The picture: a window of its own, then hidden, which also stops it on the wire
-  const [popup] = await Promise.all([bob.waitForEvent('popup'), player(bob).locator('button[title*="window"]').first().click()]);
-  await until(() => popup.locator('video').first().evaluate((v: HTMLVideoElement) => v.videoWidth > 0), 'the picture in its window');
-  await player(bob).getByRole('button', { name: 'Bring back' }).click();
+  // The player in a window of its own, with its controls and lists
+  const popOut = async (page: Page) => (await Promise.all([page.waitForEvent('popup'), player(page).getByRole('button', { name: 'Open in a separate window' }).click()]))[0];
+  {
+    const popup = await popOut(boss);
+    await until(() => popup.locator('video').first().evaluate((v: HTMLVideoElement) => v.videoWidth > 0), 'the picture in its window');
+    await player(boss).getByText('in a separate window').waitFor();
+    assert.equal(await boss.locator('.media-stage').count(), 0, 'one picture only');
+    if (process.env.SHOTS_DIR) await popup.screenshot({ path: path.join(process.env.SHOTS_DIR, 'media-window.png') });
+    const area = await box(player(popup)), pic = await box(popup.locator('.media-stage')), bar = await box(player(popup).locator('.bar'));
+    assert.ok(Math.abs(pic.height + bar.height - area.height) < 2 && area.height >= await popup.evaluate(() => innerHeight) - 60, 'the player fills its window');
+    await player(popup).getByRole('button', { name: 'Pause', exact: true }).click();
+    await bob.locator('[data-media-status=paused]').waitFor();
+    await player(popup).getByRole('button', { name: 'Play', exact: true }).click();
+    await bob.locator('[data-media-status=playing]').waitFor();
+    await player(popup).getByRole('button', { name: 'Queue', exact: true }).click();
+    await popup.getByRole('dialog').getByText('Test film').first().waitFor();
+    // Its questions are asked there too
+    await popup.getByRole('tab', { name: 'Playlists' }).click();
+    await popup.getByRole('button', { name: 'New playlist' }).click();
+    await popup.getByLabel('Name', { exact: true }).waitFor();
+    assert.equal(await boss.getByRole('dialog').count(), 0, 'no dialog in the app');
+    await popup.keyboard.press('Escape');
+    await popup.keyboard.press('Escape');
+    await until(async () => !await popup.getByRole('dialog').count(), 'the lists to close');
+    // So is the editor of its buttons
+    await player(popup).getByRole('button', { name: 'Stop', exact: true }).click({ button: 'right' });
+    await popup.getByRole('dialog', { name: 'Customize player buttons' }).waitFor();
+    assert.equal(await boss.getByRole('dialog').count(), 0, 'no editor in the app');
+    await popup.keyboard.press('Escape');
+    await popup.getByRole('dialog').waitFor({ state: 'detached' });
+    await player(popup).getByRole('button', { name: 'Hide the picture' }).click();
+    await until(() => popup.locator('.cover img').evaluate((i: HTMLImageElement) => i.naturalWidth > 0 && i.clientHeight > 200), 'the cover');
+    if (process.env.SHOTS_DIR) await popup.screenshot({ path: path.join(process.env.SHOTS_DIR, 'media-window-cover.png') });
+    await player(popup).getByRole('button', { name: 'Show the picture' }).click();
+    await flows(boss, 'video');
+    await player(boss).getByRole('button', { name: 'Bring back' }).click();
+    await until(() => popup.isClosed(), 'the window to close');
+    await boss.locator('.media-stage video').waitFor();
+    // Closing the window brings it back too, and hiding the player closes the window
+    await (await popOut(boss)).close();
+    await boss.locator('.media-stage video').waitFor();
+    const again = await popOut(boss);
+    await again.locator('.media-stage video').waitFor();
+    await boss.locator('.sidebar').getByTitle(/^Hide the media player/).click();
+    await until(() => again.isClosed(), 'the window to close with the player');
+    await boss.locator('.sidebar').getByTitle('Show the media player').click();
+    await boss.locator('.media-stage video').waitFor();
+    await flows(boss, 'audio');
+  }
+  ok('the player in a window of its own');
+
+  // The picture hidden, which also stops it on the wire
   // One area: the picture right above the controls, over the chat, and nothing of it in the channel list
   const [pic, controls, log] = await Promise.all([box(bob.locator('.media-stage')), box(player(bob).locator('.bar')), box(bob.locator('.logbox'))]);
   assert.ok(Math.abs(pic.y + pic.height - controls.y) < 2 && controls.y + controls.height <= log.y + 1, 'picture, controls, chat');
@@ -353,9 +402,9 @@ try {
   assert.ok((await received(boss)).video - bossStill < 2000, 'no picture sent to a hidden player');
   await boss.locator('.sidebar').getByTitle('Show the media player').click();
   await flows(boss, 'video');
-  ok('separate window; the picture and the whole player can be hidden');
+  ok('the picture and the whole player can be hidden');
 
-  // A window that comes up broken gives the picture back
+  // A window that comes up broken gives the player back
   await bob.evaluate(() => {
     const open = window.open;
     window.open = () => { window.open = open; return { closed: false, close() {}, get document(): Document { throw new Error('test'); } } as unknown as Window; };
@@ -366,7 +415,7 @@ try {
   await player(bob).getByRole('alert').getByText('could not be opened').waitFor();
   await bob.locator('.media-stage video').waitFor();
   await player(bob).getByRole('button', { name: 'Dismiss' }).click();
-  ok('a broken window gives the picture back');
+  ok('a broken window gives the player back');
 
   // Hidden while the connection is still being made
   await player(bob).getByRole('button', { name: 'Leave', exact: true }).click();
@@ -477,6 +526,37 @@ try {
   }
   ok('an address added right in the player');
 
+  // Right-clicking the buttons customizes them, for yourself only
+  {
+    const editor = boss.getByRole('dialog', { name: 'Customize player buttons' }), buttons = player(boss).locator('.buttons');
+    const stop = buttons.getByRole('button', { name: 'Stop', exact: true });
+    const names = () => buttons.locator('[data-tool]').evaluateAll(els => els.map(e => e.getAttribute('aria-label')));
+    const before = await names();
+    await stop.click({ button: 'right' });
+    await editor.waitFor();
+    if (process.env.SHOTS_DIR) await boss.screenshot({ path: path.join(process.env.SHOTS_DIR, 'media-buttons.png') });
+    await editor.getByRole('button', { name: 'Add spacer' }).click();
+    await buttons.locator('.sep').waitFor();
+    await editor.getByRole('checkbox', { name: 'Show Stop' }).uncheck();
+    await stop.waitFor({ state: 'detached' });
+    await editor.getByRole('button', { name: /^Move Queue \d+ up$/ }).click();
+    assert.ok((await names()).indexOf('Queue') < (await names()).indexOf('Repeat: off'), 'moved in front of repeat');
+    assert.equal(await boss.evaluate(() => JSON.parse(localStorage.getItem('mumh5.settings')!).toolbar), undefined, 'the other toolbar is left alone');
+    assert.equal(await player(bob).getByRole('button', { name: 'Queue', exact: true }).count(), 1);
+    // With every button hidden the row still opens the editor
+    for (const box of await editor.getByRole('checkbox').all()) await box.uncheck();
+    await boss.keyboard.press('Escape');
+    await editor.waitFor({ state: 'detached' });
+    assert.deepEqual((await names()).filter(Boolean), []);
+    await player(boss).getByLabel('Your volume').click({ button: 'right' });
+    await editor.getByRole('button', { name: 'Reset' }).click();
+    await stop.waitFor();
+    assert.deepEqual(await names(), before);
+    await boss.keyboard.press('Escape');
+    await editor.waitFor({ state: 'detached' });
+  }
+  ok('the player buttons can be reordered, hidden and set apart');
+
   await player(boss).getByRole('button', { name: 'Queue', exact: true }).click();
   await dialog.getByRole('tab', { name: 'Library' }).click();
   await dialog.locator('input[type=file]').setInputFiles(path.join(dir, 'song.mp3'));
@@ -490,12 +570,12 @@ try {
   {
     const grips = (d = dialog) => d.getByRole('button', { name: /^Move .*: drag/ });
     const order = async () => (await grips().evaluateAll(list => list.map(g => g.getAttribute('aria-label')!.replace(/^Move (.*): drag.*$/, '$1')))).join(', ');
-    const dragTo = async (from: number, to: number, release = true) => {
-      const a = (await grips().nth(from).boundingBox())!, b = (await grips().nth(to).boundingBox())!;
-      await boss.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
-      await boss.mouse.down();
-      await boss.mouse.move(b.x + b.width / 2, to > from ? b.y + b.height : b.y, { steps: 4 });
-      if (release) await boss.mouse.up();
+    const dragTo = async (from: number, to: number, release = true, page = boss, d = dialog) => {
+      const a = (await grips(d).nth(from).boundingBox())!, b = (await grips(d).nth(to).boundingBox())!;
+      await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(b.x + b.width / 2, to > from ? b.y + b.height : b.y, { steps: 4 });
+      if (release) await page.mouse.up();
     };
     const settled = async (want: string, what: string) => {
       await until(async () => await order() === want, what);
@@ -520,6 +600,37 @@ try {
     assert.match(await boss.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? ''), /^Move Test film/, 'the handle keeps the focus');
     await boss.keyboard.press('ArrowUp');
     await settled('Test film, Short song', 'the film moved back by key');
+    // A list longer than its room scrolls while the pointer rests at the edge
+    const scroller = dialog.locator('.body');
+    await boss.setViewportSize({ width: 1280, height: 340 });
+    await scroller.evaluate(b => (b.scrollTop = 0));
+    const g = (await grips().first().boundingBox())!, edge = (await scroller.boundingBox())!;
+    await boss.mouse.move(g.x + g.width / 2, g.y + g.height / 2);
+    await boss.mouse.down();
+    await boss.mouse.move(g.x + g.width / 2, edge.y + edge.height - 4);
+    await until(() => scroller.evaluate(b => b.scrollTop > 0 && b.scrollTop + b.clientHeight >= b.scrollHeight - 1), 'the list to scroll');
+    await boss.keyboard.press('Escape');
+    await boss.mouse.up();
+    await boss.setViewportSize({ width: 1280, height: 900 });
+    // The same in the player's own window
+    await dialog.getByRole('button', { name: 'Close' }).last().click();
+    const popup = await popOut(boss), lists = popup.getByRole('dialog');
+    await player(popup).getByRole('button', { name: 'Queue', exact: true }).click();
+    await grips(lists).nth(1).waitFor();
+    await dragTo(0, 1, false, popup, lists);
+    await lists.locator('li[data-drop=after]').waitFor();
+    await popup.keyboard.press('Escape');
+    await lists.locator('li[data-drop]').waitFor({ state: 'detached' });
+    await popup.mouse.up();
+    assert.equal(await lists.count(), 1, 'Escape ends the drag, not the dialog');
+    await dragTo(0, 1, true, popup, lists);
+    await until(async () => /^Move Short song/.test(await grips(lists).first().getAttribute('aria-label') ?? ''), 'the film dragged in the window');
+    await delay(500);
+    await dragTo(1, 0, true, popup, lists);
+    await until(async () => /^Move Test film/.test(await grips(lists).first().getAttribute('aria-label') ?? ''), 'the film dragged back in the window');
+    await popup.close();
+    await player(boss).getByRole('button', { name: 'Queue', exact: true }).click();
+    await settled('Test film, Short song', 'the order from the window');
   }
   ok('the queue sorted by dragging and by key');
 
@@ -602,9 +713,27 @@ try {
     await player(boss).getByRole('button', { name: 'Play', exact: true }).click();
     await together('a pause');
     if (process.env.SHOTS_DIR) await boss.screenshot({ path: path.join(process.env.SHOTS_DIR, 'media-addon.png') });
-    // Out of sight it goes on in the same frame. Bob had hidden the picture before
-    const same = await frame(bob)!.evaluate(() => performance.timeOrigin);
+    // In the player's window the add-on starts anew and gets back in step, and again on the way back.
+    // Bob had hidden the picture before
     await player(bob).getByRole('button', { name: 'Show the picture' }).click();
+    for (const page of [boss, bob]) {
+      const popup = await popOut(page), other = page === boss ? bob : boss;
+      // A browser lets it make sound only after a click there
+      if (page === bob && process.env.E2E_WEB) {
+        await popup.getByRole('button', { name: 'Play here' }).waitFor();
+        assert.equal(frame(popup), undefined, 'no frame before the click');
+        await popup.getByRole('button', { name: 'Play here' }).click();
+      }
+      await popup.locator('.addon:not(.docked) iframe').waitFor();
+      assert.equal(await page.locator('.addon').count(), 0, 'one frame only');
+      await until(async () => { const [a, b] = await Promise.all([clip(popup), clip(other)]); return a != null && b != null && Math.abs(a - b) <= 1; }, 'the add-on in step in the window', 30000);
+      if (process.env.SHOTS_DIR) await popup.screenshot({ path: path.join(process.env.SHOTS_DIR, 'media-window-addon.png') });
+      await player(page).getByRole('button', { name: 'Bring back' }).click();
+      await page.locator('.addon:not(.docked) iframe').waitFor();
+      await together('coming back from the window');
+    }
+    // Out of sight it goes on in the same frame
+    const same = await frame(bob)!.evaluate(() => performance.timeOrigin);
     await bob.locator('.addon:not(.docked)').waitFor();
     await player(bob).getByRole('button', { name: /^Hide the media player/ }).click();
     await player(bob).waitFor({ state: 'detached' });
