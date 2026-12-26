@@ -660,7 +660,7 @@ export const en = {
   'appearance.showPeople': 'Show people as',
   'appearance.pictures': 'Pictures',
   'appearance.spheres': 'Spheres',
-  'appearance.peopleHelp': 'Chat, members, profiles and voice tiles keep the picture.',
+  'appearance.peopleHelp': 'Chat, profiles and voice tiles keep the picture.',
   'appearance.layout': 'Layout',
   'appearance.channelList': 'Channel list',
   'common.left': 'Left',

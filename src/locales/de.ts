@@ -662,7 +662,7 @@ export const de: Partial<Record<Key, string>> = {
   'appearance.showPeople': 'Personen anzeigen als',
   'appearance.pictures': 'Bilder',
   'appearance.spheres': 'Kugeln',
-  'appearance.peopleHelp': 'Chat, Mitglieder, Profile und Sprachkacheln behalten das Bild.',
+  'appearance.peopleHelp': 'Chat, Profile und Sprachkacheln behalten das Bild.',
   'appearance.layout': 'Layout',
   'appearance.channelList': 'Kanalliste',
   'common.left': 'Links',
