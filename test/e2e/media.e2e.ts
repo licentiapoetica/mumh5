@@ -580,11 +580,83 @@ try {
   await dialog.getByRole('button', { name: 'Add Short song to the queue' }).click();
   await dialog.getByRole('tab', { name: 'Queue' }).click();
   await dialog.getByText('Short song').waitFor();
+  // Sorting by the handle, with the pointer and the arrow keys
+  {
+    const grips = (d = dialog) => d.getByRole('button', { name: /^Move .*: drag/ });
+    const order = async () => (await grips().evaluateAll(list => list.map(g => g.getAttribute('aria-label')!.replace(/^Move (.*): drag.*$/, '$1')))).join(', ');
+    const dragTo = async (from: number, to: number, release = true, page = boss, d = dialog) => {
+      const a = (await grips(d).nth(from).boundingBox())!, b = (await grips(d).nth(to).boundingBox())!;
+      await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(b.x + b.width / 2, to > from ? b.y + b.height : b.y, { steps: 4 });
+      if (release) await page.mouse.up();
+    };
+    const settled = async (want: string, what: string) => {
+      await until(async () => await order() === want, what);
+      // By then the media server's own list replaced the one shown at once
+      await delay(500);
+      assert.equal(await order(), want, `${what}, kept`);
+      assert.equal(await dialog.getByRole('alert').count(), 0);
+    };
+    assert.equal(await order(), 'Test film, Short song');
+    await dragTo(0, 1, false);
+    await dialog.locator('li[data-drop=after]').waitFor();
+    if (process.env.SHOTS_DIR) await boss.screenshot({ path: path.join(process.env.SHOTS_DIR, 'media-sort.png') });
+    await boss.keyboard.press('Escape');
+    await boss.mouse.up();
+    await settled('Test film, Short song', 'a cancelled drag');
+    await dragTo(0, 1);
+    await settled('Short song, Test film', 'the film dragged down');
+    await dragTo(1, 0);
+    await settled('Test film, Short song', 'the film dragged up');
+    await grips().first().press('ArrowDown');
+    await settled('Short song, Test film', 'the film moved by key');
+    assert.match(await boss.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? ''), /^Move Test film/, 'the handle keeps the focus');
+    await boss.keyboard.press('ArrowUp');
+    await settled('Test film, Short song', 'the film moved back by key');
+    // A list longer than its room scrolls while the pointer rests at the edge
+    const scroller = dialog.locator('.body');
+    await boss.setViewportSize({ width: 1280, height: 340 });
+    await scroller.evaluate(b => (b.scrollTop = 0));
+    const g = (await grips().first().boundingBox())!, edge = (await scroller.boundingBox())!;
+    await boss.mouse.move(g.x + g.width / 2, g.y + g.height / 2);
+    await boss.mouse.down();
+    await boss.mouse.move(g.x + g.width / 2, edge.y + edge.height - 4);
+    await until(() => scroller.evaluate(b => b.scrollTop > 0 && b.scrollTop + b.clientHeight >= b.scrollHeight - 1), 'the list to scroll');
+    await boss.keyboard.press('Escape');
+    await boss.mouse.up();
+    await boss.setViewportSize({ width: 1280, height: 900 });
+    // The same in the player's own window
+    await dialog.getByRole('button', { name: 'Close' }).last().click();
+    const popup = await popOut(boss), lists = popup.getByRole('dialog');
+    await player(popup).getByRole('button', { name: 'Queue', exact: true }).click();
+    await grips(lists).nth(1).waitFor();
+    await dragTo(0, 1, false, popup, lists);
+    await lists.locator('li[data-drop=after]').waitFor();
+    await popup.keyboard.press('Escape');
+    await lists.locator('li[data-drop]').waitFor({ state: 'detached' });
+    await popup.mouse.up();
+    assert.equal(await lists.count(), 1, 'Escape ends the drag, not the dialog');
+    await dragTo(0, 1, true, popup, lists);
+    await until(async () => /^Move Short song/.test(await grips(lists).first().getAttribute('aria-label') ?? ''), 'the film dragged in the window');
+    await delay(500);
+    await dragTo(1, 0, true, popup, lists);
+    await until(async () => /^Move Test film/.test(await grips(lists).first().getAttribute('aria-label') ?? ''), 'the film dragged back in the window');
+    await popup.close();
+    await player(boss).getByRole('button', { name: 'Queue', exact: true }).click();
+    await settled('Test film, Short song', 'the order from the window');
+  }
+  ok('the queue sorted by dragging and by key');
+
   await dialog.getByRole('button', { name: 'Save as playlist' }).click();
   await boss.getByRole('dialog').last().getByLabel('Name').fill('Evening');
   await boss.getByRole('dialog').last().getByRole('button', { name: 'Save', exact: true }).click();
   await dialog.first().getByRole('tab', { name: 'Playlists' }).click();
-  await dialog.first().getByRole('button', { name: /Evening.*Titles: 2/ }).waitFor();
+  await dialog.first().getByRole('button', { name: /Evening.*Titles: 2/ }).click();
+  await dialog.first().getByRole('button', { name: /^Move Short song/ }).press('ArrowUp');
+  await until(async () => /^Move Short song/.test(await dialog.first().getByRole('button', { name: /^Move / }).first().getAttribute('aria-label') ?? ''), 'the playlist in its new order');
+  await delay(500);
+  assert.equal(await dialog.first().getByRole('alert').count(), 0);
   if (process.env.SHOTS_DIR) await boss.screenshot({ path: path.join(process.env.SHOTS_DIR, 'media-lists.png') });
   await dialog.first().getByRole('button', { name: 'Close' }).last().click();
   await player(boss).getByRole('button', { name: 'Next', exact: true }).click();
