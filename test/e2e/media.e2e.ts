@@ -534,7 +534,7 @@ try {
     await player(boss).getByTitle('(2 in the queue)').waitFor();
     assert.equal(await player(boss).getByRole('alert').count(), 0);
     await player(boss).getByRole('button', { name: 'Queue', exact: true }).click();
-    await dialog.getByRole('button', { name: 'Remove Test film' }).last().click();
+    await dialog.getByRole('button', { name: 'Remove Test film' }).first().click(); // the newest is on top
     await player(boss).getByTitle('(1 in the queue)').waitFor();
     await dialog.getByRole('button', { name: 'Close' }).last().click();
   }
@@ -575,11 +575,37 @@ try {
   await dialog.getByRole('tab', { name: 'Library' }).click();
   await dialog.locator('input[type=file]').setInputFiles(path.join(dir, 'song.mp3'));
   await dialog.getByText('Short song').waitFor();
-  await dialog.getByRole('button', { name: 'Favorite: Short song' }).click();
+  await dialog.getByRole('button', { name: 'Pin Short song' }).click();
   await dialog.locator('[aria-pressed=true]').waitFor();
   await dialog.getByRole('button', { name: 'Add Short song to the queue' }).click();
   await dialog.getByRole('tab', { name: 'Queue' }).click();
-  await dialog.getByText('Short song').waitFor();
+  {
+    const queue = dialog.getByRole('list', { name: 'Queue' }), pinned = dialog.getByRole('list', { name: 'Pinned' });
+    const titles = () => queue.locator('.t').allInnerTexts();
+    const order = (...want: string[]) => until(async () => (await titles()).map(x => x.trim()).join() === want.join(), `the queue to show ${want.join(', ')}`);
+    await pinned.getByText('Short song').waitFor();
+    await order('Short song', 'Test film');
+    await queue.locator('li.current').getByText('Test film').waitFor();
+    // The arrows follow the screen
+    await queue.locator('li', { hasText: 'Short song' }).getByRole('button', { name: 'Move down, plays sooner' }).click();
+    await order('Test film', 'Short song');
+    await queue.locator('li.played').getByText('Short song').waitFor();
+    if (process.env.SHOTS_DIR) await boss.screenshot({ path: path.join(process.env.SHOTS_DIR, 'media-queue.png') });
+    await queue.locator('li', { hasText: 'Short song' }).getByRole('button', { name: 'Move up, plays later' }).click();
+    await order('Short song', 'Test film');
+    // A long queue opens at what plays now
+    for (let i = 0; i < 14; i++) await pinned.getByRole('button', { name: 'Add Short song to the queue' }).click();
+    await until(async () => (await titles()).length === 16, 'the long queue');
+    await dialog.getByRole('tab', { name: 'Library' }).click();
+    await dialog.getByRole('tab', { name: 'Queue' }).click();
+    await until(() => queue.locator('li.current').evaluate(li => { const a = li.getBoundingClientRect(), b = li.closest('.body')!.getBoundingClientRect(); return a.top >= b.top && a.bottom <= b.bottom + 1; }), 'the current title to be in view');
+    for (let n = 16; n > 2; n--) {
+      await queue.getByRole('button', { name: 'Remove Short song' }).first().click();
+      await until(async () => (await titles()).length === n - 1, 'one title less');
+    }
+    await pinned.getByText('Short song').waitFor();
+  }
+  ok('the queue newest first, with pinned titles above it');
   await dialog.getByRole('button', { name: 'Save as playlist' }).click();
   await boss.getByRole('dialog').last().getByLabel('Name').fill('Evening');
   await boss.getByRole('dialog').last().getByRole('button', { name: 'Save', exact: true }).click();
