@@ -325,24 +325,35 @@ try {
     await list.dblclick();
     await player(boss).getByRole('button', { name: 'Show the picture' }).click();
     await until(async () => Math.abs((await box(list)).y - (await stage()).y) < 8, 'the list\'s handle back at the list');
+    // The chat's background stays with it
+    await setting(boss, 'Appearance', d => d.getByRole('group', { name: 'Background design' }).getByRole('button', { name: 'Gradient' }).click());
+    const art = () => box(boss.locator('.chat > .background-art'));
     // Closing the player leaves its room to the channel list, and the chat stays where it is
     for (const height of [900, 640]) {
       await boss.setViewportSize({ width: 1280, height });
       await delay(300);
-      const list = await tree(), chat = await log();
+      const list = await tree(), chat = await log(), back = await art();
+      const backStays = async (when: string) => {
+        const now = await art();
+        near(now.y, back.y, `the background stays ${when} at ${height}`);
+        near(now.height, back.height, `the background keeps its size ${when} at ${height}`);
+      };
       await player(boss).getByRole('button', { name: /^Hide the media player/ }).click();
       await player(boss).waitFor({ state: 'detached' });
       near((await log()).y, chat.y, `the chat stays at ${height}`);
       near((await log()).height, chat.height, `the chat keeps its height at ${height}`);
+      await backStays('without the player');
       assert.ok((await tree()).height > list.height + 40, 'the list gets the room');
       await boss.locator('.sidebar').getByTitle('Show the media player').click();
       await boss.locator('.media-stage video').waitFor();
       await until(async () => Math.abs((await log()).y - chat.y) <= 2, `the chat in its place with the player back at ${height}`);
       near((await tree()).height, list.height, 'the list gives it back');
+      await backStays('with the player back');
       // Only the picture, and then the rest: each part comes back on its own
       await player(boss).getByRole('button', { name: 'Hide the picture' }).click();
       await boss.locator('.media-stage').waitFor({ state: 'detached' });
       near((await log()).y, chat.y, `the chat stays without the picture at ${height}`);
+      await backStays('without the picture');
       await player(boss).getByRole('button', { name: /^Hide the media player/ }).click();
       await player(boss).waitFor({ state: 'detached' });
       near((await log()).y, chat.y, `the chat stays without both at ${height}`);

@@ -140,6 +140,9 @@
     .chat.video-only.with-player:has(:global(.media-stage)) :global(.stage.solo:has(.spot:not(.popped))) { min-height: 156px; }
     .chat.video-only.with-player:has(:global(.media-stage)) :global(.stage.solo .spot:not(.popped) ~ .tiles.strip) { display: none; }
   }
+  /* The background starts under the player, so like the chat it stays where it is when the player goes */
+  .chat.video-only > :global(.channel-player) { anchor-name: --channel-player; }
+  .chat.video-only > :global(.background-art) { top: anchor(--channel-player bottom, 0px); }
   .logbox { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
   /* Beside the channel list the player and the voice tiles share the room, and the chat keeps some
      lines. The tiles give way before the player's picture, a large stream after it. */
