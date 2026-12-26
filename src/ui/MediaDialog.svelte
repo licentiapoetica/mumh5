@@ -29,6 +29,8 @@
   let open = $state('');
   let upload = $state<{ name: string; part: number; cancel: () => void } | null>(null);
   let picker = $state<HTMLInputElement>();
+  let pinsOpen = $state(true);
+  let queueList = $state<HTMLUListElement>();
   let body = $state<HTMLDivElement>();
   // Sorting: `list` is the playlist, or '' for the queue, `to` the row it goes in front of
   let drag = $state<{ list: string; item: string; to: number } | null>(null);
@@ -37,6 +39,21 @@
 
   $effect(() => { if (player && player.queueRev !== queue.rev) void load(() => media.queue(id).then(q => { queue = q; sent = false; })); });
   $effect(() => { if (player && player.libraryRev !== library.rev) void load(() => media.library(id).then(l => { library = l; sent = false; })); });
+
+  // The last to play on top, so what was just added is in sight. Only `move` needs the play order.
+  const rows = $derived([...queue.items].reverse());
+  const currentAt = $derived(rows.findIndex(i => i.id === player?.item?.id));
+  const pins = $derived(library.items.filter(i => i.favorite));
+
+  // Once both lists are there, since the pins above move the queue down
+  let revealed = false;
+  $effect(() => {
+    if (tab !== 'queue') { revealed = false; return; }
+    if (revealed || queue.rev < 0 || library.rev < 0) return;
+    revealed = true;
+    queueList?.querySelector('.current')?.scrollIntoView({ block: 'nearest' });
+  });
+
   async function load(get: () => Promise<unknown>) { try { await get(); } catch (e) { error = mediaErrorText(e); } }
 
   async function run(type: string, fields: object = {}): Promise<boolean> {
@@ -51,7 +68,8 @@
   }
   const control = (type: string, fields: object = {}) => run(type, { rev: player?.playRev, ...fields });
 
-  const itemsOf = (list: string) => (list ? library.playlists.find(p => p.id === list)?.items : queue.items) ?? [];
+  /** In the order on the screen */
+  const itemsOf = (list: string) => (list ? library.playlists.find(p => p.id === list)?.items : rows) ?? [];
 
   /** Shows the new order at once; the media server's own follows. */
   async function move(list: string, item: string, to: number) {
@@ -61,14 +79,14 @@
     const show = (order: MediaItem[]) => {
       const playlist = library.playlists.find(p => p.id === list);
       if (playlist) playlist.items = order;
-      else if (!list) queue.items = order;
+      else if (!list) queue.items = [...order].reverse();
     };
     const before = [...items], after = items.filter(i => i.id !== item);
     after.splice(to, 0, items[from]);
     show(after);
     sent = true;
     error = '';
-    try { await media.request(id, list ? 'playlist.move' : 'queue.move', { ...(list ? { playlist: list } : {}), item, to, rev }); }
+    try { await media.request(id, list ? 'playlist.move' : 'queue.move', { ...(list ? { playlist: list } : {}), item, to: list ? to : items.length - 1 - to, rev }); }
     catch (e) {
       error = mediaErrorText(e);
       sent = false;
@@ -195,6 +213,14 @@
     <small>{[i.artist, i.live ? t('cm.live') : i.duration != null ? clockTime(i.duration) : '', i.by ? mediaAdder(i.by, source).text : ''].filter(Boolean).join(' · ')}</small>
   </span>
 {/snippet}
+{#snippet pin(i: MediaItem)}
+  <button class="icon-btn" class:on={i.favorite} title={t('cm.pin')} aria-label={t('cm.pinNamed', { name: i.title })} aria-pressed={!!i.favorite} disabled={busy}
+    onclick={() => run('library.edit', { item: i.id, favorite: !i.favorite })}><Icon name="star" size={15} /></button>
+{/snippet}
+{#snippet fromLibrary(i: MediaItem)}
+  {#if may?.queue && may.control}{@render tool('play', t('cm.playNamed', { name: i.title }), () => run('queue.add', { media: i.id, play: true }))}{/if}
+  {#if may?.queue}{@render tool('plus', t('cm.queueNamed', { name: i.title }), () => run('queue.add', { media: i.id }))}{/if}
+{/snippet}
 {#snippet tool(icon: string, label: string, action: () => void, off = false)}
   <button class="icon-btn" title={label} aria-label={label} disabled={off || busy} onclick={action}><Icon name={icon} size={15} /></button>
 {/snippet}
@@ -234,9 +260,26 @@
   {#if busy}<p class="dim" role="status">{t('cm.working')}</p>{/if}
 
   {#if tab === 'queue'}
-    <ul>
-      {#each queue.items as i, n (i.id)}
-        <li data-list="" data-drop={mark('', n)} class:current={player?.item?.id === i.id} class:dragged={drag?.item === i.id && !drag.list}>
+    {#if pins.length}
+      <button class="heading" aria-expanded={pinsOpen} title={t('cm.pinnedHint')} onclick={() => (pinsOpen = !pinsOpen)}>
+        <svg class="caret" class:collapsed={!pinsOpen} width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 3l3 4 3-4" fill="none" stroke="currentColor" stroke-width="1.6" /></svg>{t('cm.pinned')} ({pins.length})
+      </button>
+      {#if pinsOpen}
+        <ul aria-label={t('cm.pinned')}>
+          {#each pins as i (i.id)}
+            <li>
+              {@render names(i)}
+              {#if may?.source}{@render pin(i)}{/if}
+              {@render fromLibrary(i)}
+            </li>
+          {/each}
+        </ul>
+      {/if}
+      <h3 class="heading">{t('cm.queue')}</h3>
+    {/if}
+    <ul bind:this={queueList} aria-label={t('cm.queue')}>
+      {#each rows as i, n (i.id)}
+        <li data-list="" data-drop={mark('', n)} class:current={n === currentAt} class:played={currentAt >= 0 && n > currentAt && !player?.shuffle} class:dragged={drag?.item === i.id && !drag.list}>
           {#if may?.queue}{@render grip('', i)}{/if}
           {@render names(i)}
           {#if may?.control}{@render tool('play', t('cm.playNamed', { name: i.title }), () => control('jump', { item: i.id }))}{/if}
@@ -255,17 +298,15 @@
   {:else if tab === 'library'}
     <div class="add">
       <input type="search" bind:value={find} placeholder={t('cm.search')} aria-label={t('cm.search')} />
-      <label class="check"><input type="checkbox" bind:checked={favorites} /> {t('cm.favorites')}</label>
+      <label class="check"><input type="checkbox" bind:checked={favorites} /> {t('cm.pinnedOnly')}</label>
     </div>
     <ul>
       {#each shown as i (i.id)}
         <li>
           {@render names(i)}
-          {#if may?.source}<button class="icon-btn" class:on={i.favorite} title={t('cm.favorite')} aria-label={t('cm.favoriteNamed', { name: i.title })} aria-pressed={!!i.favorite} disabled={busy}
-            onclick={() => run('library.edit', { item: i.id, favorite: !i.favorite })}><Icon name="star" size={15} /></button>{/if}
-          {#if may?.queue && may.control}{@render tool('play', t('cm.playNamed', { name: i.title }), () => run('queue.add', { media: i.id, play: true }))}{/if}
+          {#if may?.source}{@render pin(i)}{/if}
+          {@render fromLibrary(i)}
           {#if may?.queue}
-            {@render tool('plus', t('cm.queueNamed', { name: i.title }), () => run('queue.add', { media: i.id }))}
             {#if library.playlists.length}
               <select class="to" aria-label={t('cm.toPlaylist')} title={t('cm.toPlaylist')} value="" disabled={busy}
                 onchange={e => { void run('playlist.add', { playlist: e.currentTarget.value, media: i.id }); e.currentTarget.value = ''; }}>
@@ -325,6 +366,9 @@
   ul { list-style: none; margin: 0; padding: 0; }
   li { position: relative; display: flex; align-items: center; gap: 2px; min-height: 40px; padding: 2px 4px 2px 8px; border-bottom: 1px solid var(--line); }
   li.current { box-shadow: inset 3px 0 0 var(--accent); }
+  li.played .t { color: var(--text-dim); }
+  .heading { display: flex; align-items: center; gap: 4px; margin: 12px 0 4px; padding: 0; font-size: 11px; font-weight: 650; letter-spacing: 0.07em; text-transform: uppercase; color: var(--text-dim); }
+  .caret.collapsed { transform: rotate(-90deg); }
   li.inner { padding-left: 26px; }
   li.dragged { opacity: 0.4; }
   li[data-drop]::after { content: ''; position: absolute; left: 0; right: 0; height: 2px; background: var(--accent); pointer-events: none; }

@@ -543,7 +543,7 @@ try {
     await player(boss).getByTitle('(2 in the queue)').waitFor();
     assert.equal(await player(boss).getByRole('alert').count(), 0);
     await player(boss).getByRole('button', { name: 'Queue', exact: true }).click();
-    await dialog.getByRole('button', { name: 'Remove Test film' }).last().click();
+    await dialog.getByRole('button', { name: 'Remove Test film' }).first().click(); // the newest is on top
     await player(boss).getByTitle('(1 in the queue)').waitFor();
     await dialog.getByRole('button', { name: 'Close' }).last().click();
   }
@@ -584,11 +584,30 @@ try {
   await dialog.getByRole('tab', { name: 'Library' }).click();
   await dialog.locator('input[type=file]').setInputFiles(path.join(dir, 'song.mp3'));
   await dialog.getByText('Short song').waitFor();
-  await dialog.getByRole('button', { name: 'Favorite: Short song' }).click();
+  await dialog.getByRole('button', { name: 'Pin Short song' }).click();
   await dialog.locator('[aria-pressed=true]').waitFor();
   await dialog.getByRole('button', { name: 'Add Short song to the queue' }).click();
   await dialog.getByRole('tab', { name: 'Queue' }).click();
-  await dialog.getByText('Short song').waitFor();
+  {
+    const queue = dialog.getByRole('list', { name: 'Queue' }), pinned = dialog.getByRole('list', { name: 'Pinned' });
+    const titles = () => queue.locator('.t').allInnerTexts();
+    const order = (...want: string[]) => until(async () => (await titles()).map(x => x.trim()).join() === want.join(), `the queue to show ${want.join(', ')}`);
+    await pinned.getByText('Short song').waitFor();
+    await order('Short song', 'Test film');
+    await queue.locator('li.current').getByText('Test film').waitFor();
+    // A long queue opens at what plays now
+    for (let i = 0; i < 14; i++) await pinned.getByRole('button', { name: 'Add Short song to the queue' }).click();
+    await until(async () => (await titles()).length === 16, 'the long queue');
+    await dialog.getByRole('tab', { name: 'Library' }).click();
+    await dialog.getByRole('tab', { name: 'Queue' }).click();
+    await until(() => queue.locator('li.current').evaluate(li => { const a = li.getBoundingClientRect(), b = li.closest('.body')!.getBoundingClientRect(); return a.top >= b.top && a.bottom <= b.bottom + 1; }), 'the current title to be in view');
+    for (let n = 16; n > 2; n--) {
+      await queue.getByRole('button', { name: 'Remove Short song' }).first().click();
+      await until(async () => (await titles()).length === n - 1, 'one title less');
+    }
+    await pinned.getByText('Short song').waitFor();
+  }
+  ok('the queue with the newest on top and pinned titles above it');
   // Sorting by the handle, with the pointer and the arrow keys
   {
     const grips = (d = dialog) => d.getByRole('button', { name: /^Move .*: drag/ });
@@ -607,29 +626,33 @@ try {
       assert.equal(await order(), want, `${what}, kept`);
       assert.equal(await dialog.getByRole('alert').count(), 0);
     };
-    assert.equal(await order(), 'Test film, Short song');
+    assert.equal(await order(), 'Short song, Test film');
     await dragTo(0, 1, false);
     await dialog.locator('li[data-drop=after]').waitFor();
     if (process.env.SHOTS_DIR) await boss.screenshot({ path: path.join(process.env.SHOTS_DIR, 'media-sort.png') });
     await boss.keyboard.press('Escape');
     await boss.mouse.up();
-    await settled('Test film, Short song', 'a cancelled drag');
+    await settled('Short song, Test film', 'a cancelled drag');
     await dragTo(0, 1);
-    await settled('Short song, Test film', 'the film dragged down');
+    await settled('Test film, Short song', 'the song dragged down');
+    await dialog.locator('li.current').getByText('Test film').waitFor();
+    await dialog.locator('li.played').getByText('Short song').waitFor();
+    if (process.env.SHOTS_DIR) await boss.screenshot({ path: path.join(process.env.SHOTS_DIR, 'media-queue.png') });
     await dragTo(1, 0);
-    await settled('Test film, Short song', 'the film dragged up');
+    await settled('Short song, Test film', 'the song dragged up');
     await grips().first().press('ArrowDown');
-    await settled('Short song, Test film', 'the film moved by key');
-    assert.match(await boss.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? ''), /^Move Test film/, 'the handle keeps the focus');
+    await settled('Test film, Short song', 'the song moved by key');
+    assert.match(await boss.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? ''), /^Move Short song/, 'the handle keeps the focus');
     await boss.keyboard.press('ArrowUp');
-    await settled('Test film, Short song', 'the film moved back by key');
+    await settled('Short song, Test film', 'the song moved back by key');
     // A list longer than its room scrolls while the pointer rests at the edge
     const scroller = dialog.locator('.body');
-    await boss.setViewportSize({ width: 1280, height: 340 });
+    await boss.setViewportSize({ width: 1280, height: 420 }); // the first handle under the pins still shows
     await scroller.evaluate(b => (b.scrollTop = 0));
     const g = (await grips().first().boundingBox())!, edge = (await scroller.boundingBox())!;
     await boss.mouse.move(g.x + g.width / 2, g.y + g.height / 2);
     await boss.mouse.down();
+    assert.ok(g.y + g.height < edge.y + edge.height, 'the handle is in view');
     await boss.mouse.move(g.x + g.width / 2, edge.y + edge.height - 4);
     await until(() => scroller.evaluate(b => b.scrollTop > 0 && b.scrollTop + b.clientHeight >= b.scrollHeight - 1), 'the list to scroll');
     await boss.keyboard.press('Escape');
@@ -647,13 +670,13 @@ try {
     await popup.mouse.up();
     assert.equal(await lists.count(), 1, 'Escape ends the drag, not the dialog');
     await dragTo(0, 1, true, popup, lists);
-    await until(async () => /^Move Short song/.test(await grips(lists).first().getAttribute('aria-label') ?? ''), 'the film dragged in the window');
+    await until(async () => /^Move Test film/.test(await grips(lists).first().getAttribute('aria-label') ?? ''), 'the song dragged in the window');
     await delay(500);
     await dragTo(1, 0, true, popup, lists);
-    await until(async () => /^Move Test film/.test(await grips(lists).first().getAttribute('aria-label') ?? ''), 'the film dragged back in the window');
+    await until(async () => /^Move Short song/.test(await grips(lists).first().getAttribute('aria-label') ?? ''), 'the song dragged back in the window');
     await popup.close();
     await player(boss).getByRole('button', { name: 'Queue', exact: true }).click();
-    await settled('Test film, Short song', 'the order from the window');
+    await settled('Short song, Test film', 'the order from the window');
   }
   ok('the queue sorted by dragging and by key');
 
