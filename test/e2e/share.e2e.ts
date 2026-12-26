@@ -9,6 +9,7 @@ import { createHash } from 'node:crypto';
 import { startGateway } from './gateway.ts';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { attach } from './attach.ts';
 
 const target = process.env.MUMBLE_TEST_HOST;
 if (!target) {
@@ -662,7 +663,7 @@ try {
   const bulkName = `direct-${tag}.bin`;
   const bulkPath = path.join(mkdtempSync(path.join(tmpdir(), 'mumh5-e2e-file-')), bulkName);
   writeFileSync(bulkPath, bulk);
-  await alice.page.locator('.chat .composer input[type=file]').first().setInputFiles(bulkPath);
+  await attach(alice.page.locator('.chat .composer input[type=file]').first(), bulkPath);
   const bobFile = bob.page.locator('.chat .msg .file', { hasText: bulkName });
   await bobFile.waitFor({ timeout: 30000 });
   // A direct route shows both IP addresses: it waits for the receiver, and nothing comes meanwhile,
@@ -720,7 +721,7 @@ try {
   const smallName = `server-${tag}.bin`;
   const smallPath = path.join(path.dirname(bulkPath), smallName);
   writeFileSync(smallPath, bulk.subarray(0, 1_000_000));
-  await alice.page.locator('.chat .composer input[type=file]').first().setInputFiles(smallPath);
+  await attach(alice.page.locator('.chat .composer input[type=file]').first(), smallPath);
   // Several pieces at the server's pace: the sender sees a progress bar while sending
   await alice.page.getByRole('progressbar', { name: `Sending ${smallName}` }).waitFor({ timeout: 15000 });
   await bob.page.locator('.chat .msg .file', { hasText: smallName }).locator(`a[download="${smallName}"]`).waitFor({ timeout: 30000 });
@@ -736,7 +737,7 @@ try {
   await alice.page.getByRole('button', { name: 'Done', exact: true }).click();
   const declinedName = `declined-${tag}.bin`;
   writeFileSync(path.join(path.dirname(bulkPath), declinedName), bulk.subarray(0, 600_000));
-  await alice.page.locator('.chat .composer input[type=file]').first().setInputFiles(path.join(path.dirname(bulkPath), declinedName));
+  await attach(alice.page.locator('.chat .composer input[type=file]').first(), path.join(path.dirname(bulkPath), declinedName));
   const declinedFile = bob.page.locator('.chat .msg .file', { hasText: declinedName });
   // Fetched on its own for its size, and still held until the receiver answers
   await declinedFile.getByRole('button', { name: 'Decline', exact: true }).waitFor({ timeout: 15000 });
@@ -759,7 +760,7 @@ try {
   await alice.page.getByRole('button', { name: 'Done', exact: true }).click();
   const relayName = `relay-${tag}.bin`;
   writeFileSync(path.join(path.dirname(bulkPath), relayName), bulk.subarray(0, 200_000));
-  await alice.page.locator('.chat .composer input[type=file]').first().setInputFiles(path.join(path.dirname(bulkPath), relayName));
+  await attach(alice.page.locator('.chat .composer input[type=file]').first(), path.join(path.dirname(bulkPath), relayName));
   await bob.page.locator('.chat .msg .file', { hasText: relayName }).locator(`a[download="${relayName}"]`).waitFor({ timeout: 30000 });
   assert.equal(await bob.page.evaluate(() => (window as any).__links), 0, 'no direct route to someone who wants the relay');
   // The details say why there was no link

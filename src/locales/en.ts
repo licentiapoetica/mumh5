@@ -11,6 +11,10 @@ export const en = {
   'composer.emoji': 'Emoji',
   'composer.formatting': 'Text formatting',
   'composer.send': 'Send',
+  'sendFiles.title': 'Send to {target}',
+  'sendFiles.caption': 'Caption',
+  'sendFiles.optional': 'Optional',
+  'sendFiles.hint': 'Enter sends, Shift+Enter starts a new line',
   // home
   'home.servers': 'Servers',
   'home.pickOne': 'Pick one to connect.',

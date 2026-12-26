@@ -5,6 +5,7 @@
 </script>
 
 <script lang="ts">
+  import { untrack } from 'svelte';
   import Icon from './Icon.svelte';
   import { t } from '../lib/i18n.svelte.ts';
   import FormatToolbar from './FormatToolbar.svelte';
@@ -20,7 +21,12 @@
   // target: the chat this composer sends to ("ch:<id>" or "dm:<session>")
   // onsent: after something went out (a dialog around the composer closes then)
   let { target, placeholder, autofocus = true, onsent }: { target: string; placeholder: string; autofocus?: boolean; onsent?: () => void } = $props();
-  const sendFiles = (files: File[]) => session.sendFiles(files, target).then(() => onsent?.());
+  // Asks first; the field gets the focus back afterwards
+  function askFiles(files: File[]) {
+    if (!files.length) return;
+    input.focus();
+    ui.sendFiles = { files, key: target, server: session.server?.id, onsent };
+  }
 
   let input: HTMLDivElement;
   let picker: HTMLInputElement;
@@ -240,8 +246,7 @@
     const files = [...(e.clipboardData?.files ?? [])];
     e.preventDefault();
     if (files.length) {
-      sendFiles(files);
-      if (send && !empty) submit();
+      askFiles(files);
       return;
     }
     const html = e.clipboardData?.getData('text/html');
@@ -309,7 +314,8 @@
     void target;
     emojiOpen = false;
     suggest = null;
-    if (autofocus && !disabled && matchMedia('(pointer: fine)').matches) input.focus();
+    // Being moved to another channel must not take the focus from a dialog that Enter confirms
+    if (autofocus && !disabled && !untrack(() => ui.sendFiles) && matchMedia('(pointer: fine)').matches) input.focus();
   });
 </script>
 
@@ -345,9 +351,9 @@
     <div class="box">
       <button class="icon-btn" title={t('composer.sendFile')} {disabled} onclick={() => picker.click()}><Icon name="paperclip" /></button>
       <input bind:this={picker} type="file" multiple hidden
-        onchange={() => { sendFiles([...(picker.files ?? [])]); picker.value = ''; }} />
+        onchange={() => { askFiles([...(picker.files ?? [])]); picker.value = ''; }} />
       <input bind:this={imagePicker} type="file" accept="image/*" hidden
-        onchange={() => { sendFiles([...(imagePicker.files ?? [])]); imagePicker.value = ''; }} />
+        onchange={() => { askFiles([...(imagePicker.files ?? [])]); imagePicker.value = ''; }} />
       <button class="icon-btn" title={t('composer.codeHint')} aria-label={t('composer.code')} {disabled} onclick={() => (snippet = true)}><Icon name="code" /></button>
       <div class="input" class:blank={empty} bind:this={input} contenteditable={!disabled}
         role="textbox" aria-multiline="true" aria-label={t('composer.message')} tabindex="0" data-placeholder={placeholder} data-paste-send

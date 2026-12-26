@@ -4,6 +4,7 @@
   import Message from './Message.svelte';
   import EmojiPicker from './EmojiPicker.svelte';
   import { session } from '../lib/session.svelte.ts';
+  import { ui } from '../lib/ui.svelte.ts';
   import { t } from '../lib/i18n.svelte.ts';
 
   // Message list for one chat (channel or DM), with drag and drop of files into that chat
@@ -39,7 +40,7 @@
     e.preventDefault();
     dragging = 0;
     const files = [...(e.dataTransfer?.files ?? [])];
-    if (files.length && session.status === 'connected') session.sendFiles(files, key);
+    if (files.length && session.status === 'connected') ui.sendFiles = { files, key, server: session.server?.id };
   }
 
   // The message the emoji picker adds a reaction to, and the one last tapped on a touch screen
