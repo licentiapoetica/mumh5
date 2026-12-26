@@ -5,6 +5,7 @@
   import { RADIO } from '../core/addon.ts';
   import { clockTime } from '../core/clock-time.ts';
   import { DEFAULT_PLAYER_TOOLBAR, normalizeToolbar, visibleToolbarItems, type PlayerToolId } from '../core/toolbar.ts';
+  import { mediaAdder, openProfile } from '../lib/actions.ts';
   import { t, tn } from '../lib/i18n.svelte.ts';
   import { mediaErrorText } from '../lib/media-server.svelte.ts';
   import { addons } from '../lib/addons.svelte.ts';
@@ -31,7 +32,10 @@
   const active = $derived(player?.status === 'playing' || player?.status === 'buffering');
   const listening = $derived(media.listening?.channel === id ? media.listening : null);
   const title = $derived(item?.title || t('cm.nothing'));
-  const byline = $derived(item?.artist);
+  const artist = $derived(item?.artist);
+  const adder = $derived(item?.by ? mediaAdder(item.by, source) : null);
+  // Starts the line when there is no artist
+  const added = $derived(!adder ? '' : artist ? adder.text : adder.text[0]!.toUpperCase() + adder.text.slice(1));
   const may = $derived(player?.rights);
 
   // While the slider is held it stays where the hand is
@@ -204,7 +208,15 @@
         {#if media.art(item)}<img src={media.art(item)} alt="" />{:else}<span class="noart"><Icon name={item?.kind === 'video' ? 'screen' : 'note'} size={20} /></span>{/if}
         <div class="names">
           <strong title={title}>{title}</strong>
-          {#if byline}<span title={byline}>{byline}</span>{/if}
+          {#if artist || adder}
+            <span class="byline">
+              {#if artist}<span class="artist" title={artist}>{artist}</span>{/if}
+              {#if artist && adder}<span class="dot" aria-hidden="true">·</span>{/if}
+              <!-- The profile card belongs to the main window -->
+              {#if adder?.user && !windowed}<button class="adder" title={added} onclick={e => openProfile(adder.user!.session, e.currentTarget)}>{added}</button>
+              {:else if adder}<span class="adder" title={added}>{added}</span>{/if}
+            </span>
+          {/if}
           <span class="facts">
             {#if item?.live}<span class="live">{t('cm.live')}</span>{/if}
             <span class="people" title={tn('cm.listeners', player.listeners)}><Icon name="headphones" size={12} />{player.listeners}</span>
@@ -327,6 +339,15 @@
   .names { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 1px; }
   .names > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .names > span { color: var(--text-dim); font-size: 12px; }
+  .names .byline { display: flex; gap: 4px; }
+  .byline > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* A long artist gives way first, who added it stays readable */
+  .artist { flex: 0 1 auto; }
+  .dot { flex: none; }
+  .adder { flex: 0 1 auto; }
+  .dot + .adder { flex-shrink: 0; max-width: 70%; }
+  button.adder { font-size: inherit; color: inherit; text-align: left; }
+  button.adder:hover { color: var(--text); text-decoration: underline; }
   .names .facts { display: flex; align-items: center; gap: 8px; }
   .people { flex: none; display: inline-flex; align-items: center; gap: 3px; font-size: 12px; color: var(--text-dim); font-variant-numeric: tabular-nums; }
   .status { overflow: hidden; text-overflow: ellipsis; }
