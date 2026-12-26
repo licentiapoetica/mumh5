@@ -4,6 +4,7 @@
   import ZoomView from './ZoomView.svelte';
   import { RADIO } from '../core/addon.ts';
   import { clockTime } from '../core/clock-time.ts';
+  import { DEFAULT_PLAYER_TOOLBAR, normalizeToolbar, visibleToolbarItems, type PlayerToolId } from '../core/toolbar.ts';
   import { t, tn } from '../lib/i18n.svelte.ts';
   import { mediaErrorText } from '../lib/media-server.svelte.ts';
   import { addons } from '../lib/addons.svelte.ts';
@@ -57,8 +58,42 @@
   const own = $derived(Math.min(1, Math.max(0, Number(store.settings.channelMediaVolume) || 0)));
 
   const press = (type: string, fields: object = {}) => { void media.command(id, type, fields); };
+
+  // Adding to the queue without the dialog
+  let adding = $state(false), busy = $state(false), url = $state('');
+  let plus = $state<HTMLButtonElement>();
+  const mayAdd = $derived(!!may?.source && !!player?.allow.external);
+  const finder = $derived(media.addonFor(id, url));
+  function stopAdding() { adding = false; plus?.focus(); }
+  async function add() {
+    const address = url.trim();
+    if (!address || busy) return;
+    media.error = '';
+    busy = true;
+    try {
+      await media.request(id, 'queue.add', { ...await media.source(id, address), play: false });
+      url = '';
+      stopAdding();
+    } catch (e) { media.error = mediaErrorText(e); }
+    finally { busy = false; }
+  }
   const REPEAT = { off: 'all', all: 'one', one: 'off' } as const;
   const repeatTitle = $derived(player?.repeat === 'one' ? t('cm.repeatOne') : player?.repeat === 'all' ? t('cm.repeatAll') : t('cm.repeatOff'));
+
+  // The buttons in your order. Without the right to control, or to add, some of them are not there
+  function usable(tool: PlayerToolId): boolean {
+    if (tool === 'queue') return true;
+    if (tool === 'add') return mayAdd;
+    return !!may?.control && (!!player?.seekable || (tool !== 'back' && tool !== 'forward'));
+  }
+  const items = $derived(visibleToolbarItems(normalizeToolbar(store.settings.playerToolbar, DEFAULT_PLAYER_TOOLBAR), false, usable));
+  // On the whole row, so there is a place to right-click when every button is hidden
+  function customize(e: MouseEvent) {
+    e.preventDefault();
+    const at = e.target instanceof Element ? e.target.closest<HTMLElement>('[data-tool]') : null;
+    const all = DEFAULT_PLAYER_TOOLBAR.items.every(i => i === 'sep' || usable(i));
+    ui.toolbarEdit = { bar: 'player', x: e.clientX, y: e.clientY, index: at ? Number(at.dataset.tool) : null, all, windowed };
+  }
 
   let frame = $state<HTMLElement>();
   let video = $state<HTMLVideoElement>();
@@ -127,6 +162,7 @@
   $effect(() => { minHeight = barHeight + 1 + (showsPicture ? pictureMin : 0); });
   $effect(() => () => { minHeight = 0; });
 
+  const focused = (node: HTMLElement) => node.focus();
   function slot(node: HTMLElement) {
     ui.addonSlot = node;
     return { destroy: () => { if (ui.addonSlot === node) ui.addonSlot = null; } };
@@ -196,23 +232,36 @@
           <span>{clockTime(item.duration)}</span>
         </div>
       {/if}
-      <div class="row">
+      <div class="row" role="presentation" oncontextmenu={customize}>
         <div class="buttons">
-          {#if may?.control}
-            <button class="icon-btn" title={t('cm.previous')} aria-label={t('cm.previous')} disabled={!player.queueLength} onclick={() => press('previous')}><Icon name="previous" size={16} /></button>
-            {#if player.seekable}<button class="skip" title={t('cm.back10')} aria-label={t('cm.back10')} onclick={() => press('seek', { position: Math.max(0, position - 10) })}>-10</button>{/if}
-            {#if active}
-              <button class="icon-btn" title={t('media.pause')} aria-label={t('media.pause')} onclick={() => press('pause')}><Icon name="pause" size={16} /></button>
-            {:else}
-              <button class="icon-btn" title={t('common.play')} aria-label={t('common.play')} disabled={!player.queueLength} onclick={() => press('play')}><Icon name="play" size={16} /></button>
+          {#each items as { item: tool, index } (index)}
+            {#if tool === 'sep'}<span class="sep" data-tool={index}></span>
+            {:else if tool === 'previous'}
+              <button data-tool={index} class="icon-btn" title={t('cm.previous')} aria-label={t('cm.previous')} disabled={!player.queueLength} onclick={() => press('previous')}><Icon name="previous" size={16} /></button>
+            {:else if tool === 'back'}
+              <button data-tool={index} class="skip" title={t('cm.back10')} aria-label={t('cm.back10')} onclick={() => press('seek', { position: Math.max(0, position - 10) })}>-10</button>
+            {:else if tool === 'play'}
+              {#if active}
+                <button data-tool={index} class="icon-btn" title={t('media.pause')} aria-label={t('media.pause')} onclick={() => press('pause')}><Icon name="pause" size={16} /></button>
+              {:else}
+                <button data-tool={index} class="icon-btn" title={t('common.play')} aria-label={t('common.play')} disabled={!player.queueLength} onclick={() => press('play')}><Icon name="play" size={16} /></button>
+              {/if}
+            {:else if tool === 'stop'}
+              <button data-tool={index} class="icon-btn" title={t('cm.stop')} aria-label={t('cm.stop')} disabled={player.status === 'stopped'} onclick={() => press('stop')}><Icon name="stop" size={16} /></button>
+            {:else if tool === 'forward'}
+              <button data-tool={index} class="skip" title={t('cm.forward10')} aria-label={t('cm.forward10')} onclick={() => press('seek', { position: position + 10 })}>+10</button>
+            {:else if tool === 'next'}
+              <button data-tool={index} class="icon-btn" title={t('cm.next')} aria-label={t('cm.next')} disabled={!player.queueLength} onclick={() => press('next')}><Icon name="next" size={16} /></button>
+            {:else if tool === 'shuffle'}
+              <button data-tool={index} class="icon-btn" class:on={player.shuffle} title={t('cm.shuffle')} aria-label={t('cm.shuffle')} aria-pressed={player.shuffle} onclick={() => press('shuffle', { on: !player.shuffle })}><Icon name="shuffle" size={15} /></button>
+            {:else if tool === 'repeat'}
+              <button data-tool={index} class="icon-btn" class:on={player.repeat !== 'off'} title={repeatTitle} aria-label={repeatTitle} onclick={() => press('repeat', { mode: REPEAT[player.repeat] })}><Icon name="repeat" size={15} />{#if player.repeat === 'one'}<sup>1</sup>{/if}</button>
+            {:else if tool === 'queue'}
+              <button data-tool={index} class="icon-btn" title={t('cm.queueCount', { n: player.queueLength })} aria-label={t('cm.queue')} onclick={onlists}><Icon name="list" size={16} /></button>
+            {:else if tool === 'add'}
+              <button data-tool={index} class="icon-btn" class:on={adding} title={t('cm.toQueue')} aria-label={t('cm.toQueue')} aria-expanded={adding} bind:this={plus} onclick={() => (adding = !adding)}><Icon name="plus" size={16} /></button>
             {/if}
-            <button class="icon-btn" title={t('cm.stop')} aria-label={t('cm.stop')} disabled={player.status === 'stopped'} onclick={() => press('stop')}><Icon name="stop" size={16} /></button>
-            {#if player.seekable}<button class="skip" title={t('cm.forward10')} aria-label={t('cm.forward10')} onclick={() => press('seek', { position: position + 10 })}>+10</button>{/if}
-            <button class="icon-btn" title={t('cm.next')} aria-label={t('cm.next')} disabled={!player.queueLength} onclick={() => press('next')}><Icon name="next" size={16} /></button>
-            <button class="icon-btn" class:on={player.shuffle} title={t('cm.shuffle')} aria-label={t('cm.shuffle')} aria-pressed={player.shuffle} onclick={() => press('shuffle', { on: !player.shuffle })}><Icon name="shuffle" size={15} /></button>
-            <button class="icon-btn" class:on={player.repeat !== 'off'} title={repeatTitle} aria-label={repeatTitle} onclick={() => press('repeat', { mode: REPEAT[player.repeat] })}><Icon name="repeat" size={15} />{#if player.repeat === 'one'}<sup>1</sup>{/if}</button>
-          {/if}
-          <button class="icon-btn" title={t('cm.queueCount', { n: player.queueLength })} aria-label={t('cm.queue')} onclick={onlists}><Icon name="list" size={16} /></button>
+          {/each}
         </div>
         <div class="mine">
           {#if listening}
@@ -234,6 +283,15 @@
           </label>
         {/if}
       </div>
+      {#if adding && items.some(i => i.item === 'add')}
+        <form class="add" onsubmit={e => { e.preventDefault(); void add(); }}>
+          <input bind:value={url} use:focused placeholder={media.sendsFiles ? t('cm.addressHint') : t('cm.addressHintRadio')} aria-label={t('cm.address')} autocomplete="off" inputmode="url" readonly={busy}
+            onkeydown={e => { if (e.key === 'Escape') { e.stopPropagation(); stopAdding(); } }} />
+          <button class="btn primary" disabled={busy || !url.trim()}>{t('common.add')}</button>
+        </form>
+        {#if busy}<p class="hint" role="status">{t('cm.working')}</p>
+        {:else if finder}<p class="hint">{finder.hosts.length ? t('cm.addonFind', { name: finder.name, hosts: finder.hosts.join(', ') }) : t('cm.addonFindLocal', { name: finder.name })}</p>{/if}
+      {/if}
       {#if media.error}<p class="error" role="alert">{media.error} <button class="link" onclick={() => (media.error = '')}>{t('common.dismiss')}</button></p>{/if}
     </div>
   </section>
@@ -278,6 +336,7 @@
   .time input { flex: 1; }
   .buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; }
   .buttons .icon-btn, .view .icon-btn, .mine .icon-btn, .skip { width: 28px; height: 28px; }
+  .sep { width: 1px; height: 18px; margin: 0 6px; background: var(--line); }
   .skip { font-size: 11px; font-weight: 600; color: var(--text-dim); font-variant-numeric: tabular-nums; }
   .skip:hover { color: var(--text); background: var(--bg-hover); }
   .icon-btn { position: relative; }
@@ -291,6 +350,9 @@
   input[type='range'] { min-width: 0; }
   /* Without the right to control it only shows the time */
   input:disabled { cursor: default; opacity: 0.5; }
+  .add { display: flex; align-items: center; gap: 6px; margin-top: 8px; }
+  .add input { flex: 1; min-width: 0; }
+  .hint { margin: 4px 0 0; font-size: 12px; color: var(--text-dim); }
   .error { margin: 6px 0 0; font-size: 12px; color: var(--danger); }
   .link { color: var(--link); font-size: 12px; }
 </style>

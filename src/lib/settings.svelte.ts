@@ -1,7 +1,7 @@
 import type { ShortcutId } from '../core/shortcuts.ts';
 import { atDefaults, changedFrom, freshList, load, loadList, save } from './storage.ts';
 import { GENERATED_THEMES } from './themes-generated.ts';
-import { DEFAULT_TOOLBAR, type ToolbarLayout } from '../core/toolbar.ts';
+import { DEFAULT_PLAYER_TOOLBAR, DEFAULT_TOOLBAR, type PlayerToolId, type ToolbarLayout } from '../core/toolbar.ts';
 import type { CustomThemeId } from './custom-themes.ts';
 import type { Corners } from './corners.ts';
 import type { LanguageId } from '../core/i18n.ts';
@@ -81,6 +81,7 @@ export interface Settings {
   roleColors: boolean;   // names in the color of their top role
   avatars: 'pictures' | 'spheres'; // spheres replace pictures and letters, except in chat, members, profiles and voice tiles
   toolbar: ToolbarLayout; // order of the toolbar's buttons and spacers, and the hidden buttons
+  playerToolbar: ToolbarLayout<PlayerToolId>; // the same for the channel's media player
   treeLines: boolean;     // lines and a root node in the channel tree
   corners: Corners;       // rounded corners per group of elements; a group not listed stays square
   windowFrame: 'theme' | DesktopFrame; // desktop window frame: what the theme asks for, or one chosen here
@@ -169,6 +170,7 @@ const defaults: Settings = {
   roleColors: true,
   avatars: 'spheres',
   toolbar: DEFAULT_TOOLBAR,
+  playerToolbar: DEFAULT_PLAYER_TOOLBAR,
   treeLines: true,
   corners: {},
   windowFrame: 'theme',
@@ -177,7 +179,7 @@ const defaults: Settings = {
 
 // Where in Settings each setting is reset; parts of Appearance are its headings.
 // kept: not picked in Settings (window state, notices already seen).
-export type SettingsPart = 'video' | 'sharing' | 'sounds' | 'accessibility' | 'files' | 'about' | 'shortcuts' | 'kept'
+export type SettingsPart = 'video' | 'sharing' | 'sounds' | 'accessibility' | 'files' | 'plugins' | 'about' | 'shortcuts' | 'kept'
   | 'appearance.roles' | 'appearance.people' | 'appearance.layout'
   | 'appearance.background' | 'appearance.tree' | 'appearance.corners' | 'appearance.scheme';
 const PARTS: Record<keyof Settings, SettingsPart> = {
@@ -190,14 +192,14 @@ const PARTS: Record<keyof Settings, SettingsPart> = {
   treeBackground: 'appearance.tree', treeBackgroundStyle: 'appearance.tree',
   publicListUrl: 'kept',
   arrangement: 'appearance.layout', classicSide: 'appearance.layout', tabBarBackground: 'appearance.layout',
-  toolbar: 'appearance.layout', treeLines: 'appearance.layout', windowFrame: 'appearance.layout',
+  toolbar: 'appearance.layout', playerToolbar: 'appearance.layout', treeLines: 'appearance.layout', windowFrame: 'appearance.layout',
   railHidden: 'kept',
   cameraDevice: 'video', cameraSize: 'video', cameraFps: 'video', cameraMirror: 'video', autoCameras: 'video',
   shareQuality: 'sharing', shareResolution: 'sharing', shareContent: 'sharing', shareVolume: 'sharing', screenShareRoute: 'sharing', relayServer: 'sharing', stunServer: 'sharing',
   shareNoticeSeen: 'kept',
   mediaVolume: 'files',
   mediaPlayerHidden: 'kept',
-  mediaServer: 'files', channelMediaVolume: 'files', channelAddons: 'files', agreedPlayers: 'files',
+  mediaServer: 'files', channelMediaVolume: 'files', channelAddons: 'plugins', agreedPlayers: 'plugins',
   hints: 'accessibility',
   language: 'accessibility',
   updateCheck: 'about',

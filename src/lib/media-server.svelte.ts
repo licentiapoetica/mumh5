@@ -5,7 +5,7 @@ import {
   isMediaTicket, mayContact, mediaIdentity, mediaRoutes, MEDIA_API, newNonce, positionAt, readTicket,
   type MediaItem, type MediaLibrary, type MediaSettings, type MediaState
 } from '../core/media-signal.ts';
-import { RADIO } from '../core/addon.ts';
+import { RADIO, type Addon } from '../core/addon.ts';
 import { stereoOpus } from '../core/stereo-opus.ts';
 import { requestId } from '../core/mumpeer-signal.ts';
 import type { RelayTransport } from '../core/transport.ts';
@@ -343,6 +343,13 @@ export class MediaSession {
   /** The same for dialogs, which show the reason themselves. */
   request<T = void>(channel: number, type: string, fields: object = {}): Promise<T> { return this.ask<T>(type, { ...fields, channel }); }
   queue(channel: number): Promise<{ rev: number; items: MediaItem[] }> { return this.request(channel, 'queue.get'); }
+  /** What to add for an address. The titles behind an add-on's link: only the add-on can look them up. */
+  async source(channel: number, address: string): Promise<object> {
+    const addon = this.addonFor(channel, address);
+    return addon ? { addon: { id: addon.id, name: addon.name }, titles: await addons.find(addon, address) } : { url: address };
+  }
+  /** The add-on that takes this link here. */
+  addonFor(channel: number, address: string): Addon | undefined { return this.channels[channel]?.allow.addons ? addons.forLink(address) : undefined; }
   library(channel: number): Promise<MediaLibrary> { return this.request(channel, 'library.get'); }
   settings(channel: number): Promise<MediaSettings> { return this.request(channel, 'settings.get'); }
   saveSettings(channel: number, settings: Partial<MediaSettings>): Promise<MediaSettings> { return this.request(channel, 'settings.set', { settings }); }

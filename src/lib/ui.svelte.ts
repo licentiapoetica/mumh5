@@ -31,8 +31,10 @@ export interface Poke {
   time: number;
 }
 
-// index: the toolbar item that was clicked. spacers, you: whether this toolbar draws them
-export interface ToolbarEdit { x: number; y: number; index: number | null; spacers: boolean; you: boolean }
+// index: the toolbar item that was clicked. spacers, you: whether this toolbar draws them.
+// all: whether the player can show each of its buttons now. windowed: asked for in the player's own window
+export type ToolbarEdit = { x: number; y: number; index: number | null; windowed?: boolean }
+  & ({ bar: 'main'; spacers: boolean; you: boolean } | { bar: 'player'; all: boolean });
 
 // App-wide dialogs that can be opened from anywhere (menus, panels)
 class Ui {
@@ -46,11 +48,11 @@ class Ui {
   wizard = $state<'setup' | 'add' | null>(null);
   // Quick audio popover from right-clicking mute (input) or deafen (output); tools: opened from the toolbar
   quickAudio = $state<{ kind: 'input' | 'output'; anchor: HTMLElement; x: number; top: number; bottom: number; tools?: ToolbarEdit } | null>(null);
-  // The toolbar's editor, from right-clicking it
+  // The editor of a toolbar, from right-clicking it
   toolbarEdit = $state<ToolbarEdit | null>(null);
   // The full list of color schemes in Appearance; kept while the dialog steps aside for the theme creator
   schemesOpen = $state(false);
-  settingsTab = $state<'voice' | 'video' | 'sharing' | 'sounds' | 'appearance' | 'accessibility' | 'files' | 'identities' | 'shortcuts' | 'about'>('voice');
+  settingsTab = $state<'voice' | 'video' | 'sharing' | 'sounds' | 'appearance' | 'accessibility' | 'files' | 'plugins' | 'identities' | 'shortcuts' | 'about'>('voice');
   shortcutHelp = $state(false);
   publicServers = $state(false);
   serverInfo = $state(false);

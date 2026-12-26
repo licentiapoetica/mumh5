@@ -354,6 +354,12 @@ try {
     await popup.keyboard.press('Escape');
     await popup.keyboard.press('Escape');
     await until(async () => !await popup.getByRole('dialog').count(), 'the lists to close');
+    // So is the editor of its buttons
+    await player(popup).getByRole('button', { name: 'Stop', exact: true }).click({ button: 'right' });
+    await popup.getByRole('dialog', { name: 'Customize player buttons' }).waitFor();
+    assert.equal(await boss.getByRole('dialog').count(), 0, 'no editor in the app');
+    await popup.keyboard.press('Escape');
+    await popup.getByRole('dialog').waitFor({ state: 'detached' });
     await player(popup).getByRole('button', { name: 'Hide the picture' }).click();
     await until(() => popup.locator('.cover img').evaluate((i: HTMLImageElement) => i.naturalWidth > 0 && i.clientHeight > 200), 'the cover');
     if (process.env.SHOTS_DIR) await popup.screenshot({ path: path.join(process.env.SHOTS_DIR, 'media-window-cover.png') });
@@ -495,6 +501,62 @@ try {
   await bob.locator('[data-media-status=playing]').waitFor();
   ok('seek, pause and play for everyone');
 
+  // The plus button adds an address without the dialog
+  {
+    const plus = player(boss).getByRole('button', { name: 'Add to queue' }), address = player(boss).getByLabel('Address', { exact: true });
+    assert.equal(await player(bob).getByRole('button', { name: 'Add to queue' }).count(), 0, 'no adding without the right');
+    await plus.click();
+    await address.press('Escape');
+    await address.waitFor({ state: 'detached' });
+    await plus.click();
+    await address.fill('nonsense');
+    await address.press('Enter');
+    await player(boss).getByRole('alert').waitFor();
+    assert.equal(await address.inputValue(), 'nonsense', 'a refused address stays to be corrected');
+    await address.fill(film);
+    if (process.env.SHOTS_DIR) await boss.screenshot({ path: path.join(process.env.SHOTS_DIR, 'media-add.png') });
+    await player(boss).getByRole('button', { name: 'Add', exact: true }).click();
+    await address.waitFor({ state: 'detached' });
+    await player(boss).getByTitle('(2 in the queue)').waitFor();
+    assert.equal(await player(boss).getByRole('alert').count(), 0);
+    await player(boss).getByRole('button', { name: 'Queue', exact: true }).click();
+    await dialog.getByRole('button', { name: 'Remove Test film' }).last().click();
+    await player(boss).getByTitle('(1 in the queue)').waitFor();
+    await dialog.getByRole('button', { name: 'Close' }).last().click();
+  }
+  ok('an address added right in the player');
+
+  // Right-clicking the buttons customizes them, for yourself only
+  {
+    const editor = boss.getByRole('dialog', { name: 'Customize player buttons' }), buttons = player(boss).locator('.buttons');
+    const stop = buttons.getByRole('button', { name: 'Stop', exact: true });
+    const names = () => buttons.locator('[data-tool]').evaluateAll(els => els.map(e => e.getAttribute('aria-label')));
+    const before = await names();
+    await stop.click({ button: 'right' });
+    await editor.waitFor();
+    if (process.env.SHOTS_DIR) await boss.screenshot({ path: path.join(process.env.SHOTS_DIR, 'media-buttons.png') });
+    await editor.getByRole('button', { name: 'Add spacer' }).click();
+    await buttons.locator('.sep').waitFor();
+    await editor.getByRole('checkbox', { name: 'Show Stop' }).uncheck();
+    await stop.waitFor({ state: 'detached' });
+    await editor.getByRole('button', { name: /^Move Queue \d+ up$/ }).click();
+    assert.ok((await names()).indexOf('Queue') < (await names()).indexOf('Repeat: off'), 'moved in front of repeat');
+    assert.equal(await boss.evaluate(() => JSON.parse(localStorage.getItem('mumh5.settings')!).toolbar), undefined, 'the other toolbar is left alone');
+    assert.equal(await player(bob).getByRole('button', { name: 'Queue', exact: true }).count(), 1);
+    // With every button hidden the row still opens the editor
+    for (const box of await editor.getByRole('checkbox').all()) await box.uncheck();
+    await boss.keyboard.press('Escape');
+    await editor.waitFor({ state: 'detached' });
+    assert.deepEqual((await names()).filter(Boolean), []);
+    await player(boss).getByLabel('Your volume').click({ button: 'right' });
+    await editor.getByRole('button', { name: 'Reset' }).click();
+    await stop.waitFor();
+    assert.deepEqual(await names(), before);
+    await boss.keyboard.press('Escape');
+    await editor.waitFor({ state: 'detached' });
+  }
+  ok('the player buttons can be reordered, hidden and set apart');
+
   await player(boss).getByRole('button', { name: 'Queue', exact: true }).click();
   await dialog.getByRole('tab', { name: 'Library' }).click();
   await dialog.locator('input[type=file]').setInputFiles(path.join(dir, 'song.mp3'));
@@ -530,12 +592,12 @@ try {
       const [a, b, at] = await Promise.all([clip(boss), clip(bob), position(boss)]);
       return a != null && b != null && Math.abs(a - b) <= 1 && Math.abs(a - at) <= 1;
     }, `both to be where the channel is after ${what}`, 20000);
-    const install = (page: Page, file: string) => setting(page, 'Chat and files', async d => {
+    const install = (page: Page, file: string) => setting(page, 'Plugins', async d => {
       await d.getByLabel('Import add-on file').setInputFiles(file);
       await d.getByText(/installed\.$/).waitFor();
     });
     writeFileSync(path.join(dir, 'broken.js'), 'nothing');
-    await setting(boss, 'Chat and files', async d => {
+    await setting(boss, 'Plugins', async d => {
       await d.getByLabel('Import add-on file').setInputFiles(path.join(dir, 'broken.js'));
       await d.getByText('not a working add-on').waitFor();
       await d.getByLabel('Import add-on file').setInputFiles(example);
@@ -780,7 +842,7 @@ try {
   await until(() => stations.size === 0, 'the first station to end');
   await delay(1500);
   assert.equal(stations.size, 0, 'another station asks first');
-  await setting(boss, 'Chat and files', async d => {
+  await setting(boss, 'Plugins', async d => {
     await d.getByRole('button', { name: 'Ask again for 127.0.0.1' }).scrollIntoViewIfNeeded();
     if (process.env.SHOTS_DIR) await boss.screenshot({ path: path.join(process.env.SHOTS_DIR, 'media-always.png') });
     await d.getByRole('button', { name: 'Ask again for 127.0.0.1' }).click();
