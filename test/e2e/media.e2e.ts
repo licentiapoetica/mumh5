@@ -452,6 +452,18 @@ try {
   await bob.locator('[data-media-status=playing]').waitFor();
   ok('seek, pause and play for everyone');
 
+  // Who added what plays now, with their profile behind the name
+  {
+    await player(boss).getByRole('button', { name: 'Added by you', exact: true }).waitFor();
+    await player(bob).getByRole('button', { name: 'Added by SuperUser', exact: true }).click();
+    const card = bob.getByRole('dialog', { name: /SuperUser/ });
+    await card.waitFor();
+    if (process.env.SHOTS_DIR) await bob.screenshot({ path: path.join(process.env.SHOTS_DIR, 'media-added-by.png') });
+    await bob.keyboard.press('Escape');
+    await card.waitFor({ state: 'detached' });
+  }
+  ok('who added it');
+
   // The plus button adds an address without the dialog
   {
     const plus = player(boss).getByRole('button', { name: 'Add to queue' }), address = player(boss).getByLabel('Address', { exact: true });
@@ -529,6 +541,8 @@ try {
   await boss.locator('.media-stage').waitFor({ state: 'detached' });
   if (process.env.SHOTS_DIR) await boss.screenshot({ path: path.join(process.env.SHOTS_DIR, 'media-audio.png') });
   await player(bob).getByText('Short song').waitFor();
+  await player(bob).locator('.byline').getByText('The Testers', { exact: true }).waitFor();
+  await player(bob).getByRole('button', { name: 'added by SuperUser', exact: true }).waitFor();
   await flows(bob, 'audio');
   ok('upload, library, playlist, next');
 

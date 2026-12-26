@@ -9,6 +9,7 @@ With a [mumble-media-application-gateway](https://github.com/lokoamigo/mumble-me
 - **Control**: play, pause, stop, previous, next, position, shuffle, repeat and the volume for everyone show only to people who may use them. The media server checks each command again.
 - **Buttons**: right-click the row of buttons to reorder or hide them and to add spacers, like the toolbar with mute and deafen. Only for you, on this device.
 - **Queue, library, playlists**: the list button. The plus button beside it adds an address to the queue right in the player. Add the address of a radio station or a list of stations. When the media server takes files (`MEDIA_FILES=on` there, off by default), also files, videos, HLS and uploads.
+- **Who added it**: beside the artist, for what plays now, and in the lists. A click on the name opens the person's profile while they are online. The media server only keeps the account name, so items added before a rename show the old one.
 - **Hide**: the eye hides the picture and leaves sound and controls; the X hides the whole player. The sound goes on either way, and a hidden picture is not sent to you. The line under your channel in the channel list, or the note in the chat's title bar, brings the player back.
 - **Picture**: also in a window of its own (hiding the player closes it), full screen or picture in picture. Drag its lower edge for the height.
 
