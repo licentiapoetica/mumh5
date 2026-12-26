@@ -657,6 +657,7 @@ try {
     await player(boss).getByRole('button', { name: 'Play', exact: true }).click();
     await together('a pause');
     if (process.env.SHOTS_DIR) await boss.screenshot({ path: path.join(process.env.SHOTS_DIR, 'media-addon.png') });
+    assert.equal(await player(boss).locator('.noart').count(), 0, 'no icon in front of a video without a thumbnail');
     // In the player's window the add-on starts anew and gets back in step, and again on the way back.
     // Bob had hidden the picture before
     await player(bob).getByRole('button', { name: 'Show the picture' }).click();
