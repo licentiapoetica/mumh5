@@ -52,6 +52,25 @@
   const own = $derived(Math.min(1, Math.max(0, Number(store.settings.channelMediaVolume) || 0)));
 
   const press = (type: string, fields: object = {}) => { void media.command(id, type, fields); };
+
+  // Adding to the queue without the dialog
+  let adding = $state(false), busy = $state(false), url = $state('');
+  let plus = $state<HTMLButtonElement>();
+  const mayAdd = $derived(!!may?.source && !!player?.allow.external);
+  const finder = $derived(media.addonFor(id, url));
+  function stopAdding() { adding = false; plus?.focus(); }
+  async function add() {
+    const address = url.trim();
+    if (!address || busy) return;
+    media.error = '';
+    busy = true;
+    try {
+      await media.request(id, 'queue.add', { ...await media.source(id, address), play: false });
+      url = '';
+      stopAdding();
+    } catch (e) { media.error = mediaErrorText(e); }
+    finally { busy = false; }
+  }
   const REPEAT = { off: 'all', all: 'one', one: 'off' } as const;
   const repeatTitle = $derived(player?.repeat === 'one' ? t('cm.repeatOne') : player?.repeat === 'all' ? t('cm.repeatAll') : t('cm.repeatOff'));
 
@@ -123,6 +142,7 @@
     popup.title(title ?? '');
   });
 
+  const focused = (node: HTMLElement) => node.focus();
   function slot(node: HTMLElement) {
     ui.addonSlot = node;
     return { destroy: () => { if (ui.addonSlot === node) ui.addonSlot = null; } };
@@ -206,6 +226,7 @@
             <button class="icon-btn" class:on={player.repeat !== 'off'} title={repeatTitle} aria-label={repeatTitle} onclick={() => press('repeat', { mode: REPEAT[player.repeat] })}><Icon name="repeat" size={15} />{#if player.repeat === 'one'}<sup>1</sup>{/if}</button>
           {/if}
           <button class="icon-btn" title={t('cm.queueCount', { n: player.queueLength })} aria-label={t('cm.queue')} onclick={() => (ui.mediaDialog = id)}><Icon name="list" size={16} /></button>
+          {#if mayAdd}<button class="icon-btn" class:on={adding} title={t('cm.toQueue')} aria-label={t('cm.toQueue')} aria-expanded={adding} bind:this={plus} onclick={() => (adding = !adding)}><Icon name="plus" size={16} /></button>{/if}
         </div>
         <div class="mine">
           {#if listening}
@@ -227,6 +248,15 @@
           </label>
         {/if}
       </div>
+      {#if adding && mayAdd}
+        <form class="add" onsubmit={e => { e.preventDefault(); void add(); }}>
+          <input bind:value={url} use:focused placeholder={media.sendsFiles ? t('cm.addressHint') : t('cm.addressHintRadio')} aria-label={t('cm.address')} autocomplete="off" inputmode="url" readonly={busy}
+            onkeydown={e => { if (e.key === 'Escape') { e.stopPropagation(); stopAdding(); } }} />
+          <button class="btn primary" disabled={busy || !url.trim()}>{t('common.add')}</button>
+        </form>
+        {#if busy}<p class="hint" role="status">{t('cm.working')}</p>
+        {:else if finder}<p class="hint">{finder.hosts.length ? t('cm.addonFind', { name: finder.name, hosts: finder.hosts.join(', ') }) : t('cm.addonFindLocal', { name: finder.name })}</p>{/if}
+      {/if}
       {#if media.error}<p class="error" role="alert">{media.error} <button class="link" onclick={() => (media.error = '')}>{t('common.dismiss')}</button></p>{/if}
     </div>
   </section>
@@ -276,6 +306,9 @@
   input[type='range'] { min-width: 0; }
   /* Without the right to control it only shows the time */
   input:disabled { cursor: default; opacity: 0.5; }
+  .add { display: flex; align-items: center; gap: 6px; margin-top: 8px; }
+  .add input { flex: 1; min-width: 0; }
+  .hint { margin: 4px 0 0; font-size: 12px; color: var(--text-dim); }
   .error { margin: 6px 0 0; font-size: 12px; color: var(--danger); }
   .link { color: var(--link); font-size: 12px; }
 </style>
