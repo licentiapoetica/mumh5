@@ -13,12 +13,19 @@
   // The size the user chose. A smaller window shows less of it, and it comes back when the
   // window grows again; only dragging, the keys and double-click change it.
   let chosen = untrack(() => width);
+  // The last size set here: another one came from the page around it and counts as chosen
+  let set = untrack(() => width);
 
   const fit = (w: number) => Math.round(Math.max(min, Math.min(max(), w)));
   const fitNow = (w: number) => fit(Math.min(w, room?.() ?? Infinity));
   function setWidth(w: number) {
-    width = chosen = fitNow(w);
+    width = set = chosen = fitNow(w);
     try { localStorage.setItem(storageKey, String(width)); } catch { /* storage unavailable */ }
+  }
+
+  function refit() {
+    if (width !== set) chosen = width;
+    width = set = fit(chosen);
   }
 
   function start(e: PointerEvent) {
@@ -55,7 +62,7 @@
   }
 </script>
 
-<svelte:window onresize={() => (width = fit(chosen))} />
+<svelte:window onresize={refit} />
 
 <!-- Focusable separator is the ARIA window-splitter pattern -->
 <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import { t } from '../lib/i18n.svelte.ts';
   import Background from './Background.svelte';
   import Icon from './Icon.svelte';
@@ -20,7 +21,8 @@
   // showStage: voice tiles above the chat on narrower windows, also while nobody shares anything
   // videoOnly: streams as a plain picture without the tiles (stacked layout)
   // tabs: private chats as tabs above the log (stacked and narrow; elsewhere the channel list has them)
-  let { onmenu, showMenu, showStage = false, videoOnly = false, serverButton = false, tabs = false }: { onmenu: () => void; showMenu: boolean; showStage?: boolean; videoOnly?: boolean; serverButton?: boolean; tabs?: boolean } = $props();
+  // onplayer: the media player shows (null), or was closed and leaves this height (stacked layout)
+  let { onmenu, showMenu, showStage = false, videoOnly = false, serverButton = false, tabs = false, onplayer }: { onmenu: () => void; showMenu: boolean; showStage?: boolean; videoOnly?: boolean; serverButton?: boolean; tabs?: boolean; onplayer?: (closed: number | null) => void } = $props();
 
   // Stacked layout with a stream above the chat: the chat's height can be dragged larger than
   // its minimum; the picture gets the rest. Unset until dragged, then the picture decides.
@@ -57,6 +59,22 @@
   const playerShown = $derived(!store.settings.mediaPlayerHidden || (!!session.media.addon && !session.media.addonAllowed));
   let playerMin = $state(0);
   const logFixed = $derived(streamAbove && logHeight >= LOG_MIN);
+  // Stacked layout: a closed player leaves its room to the channel list, so the chat stays where it
+  // is. Before the page changes, while the player still has its height. A chat with a height of its
+  // own stays anyway: the stream above it takes the room.
+  let openPlayer = '';
+  $effect.pre(() => {
+    const key = mediaPlayer ? `${session.server?.id}:${mediaPlayer.id}` : '', shown = playerShown;
+    if (!videoOnly) return;
+    untrack(() => {
+      if (key && shown) onplayer?.(null);
+      else if (key && key === openPlayer && !logFixed) {
+        const height = chatEl?.querySelector<HTMLElement>(':scope > .channel-player')?.getBoundingClientRect().height;
+        if (height) onplayer?.(height);
+      }
+      openPlayer = shown ? key : '';
+    });
+  });
 
   const isDm = $derived(session.view.startsWith('dm:'));
   const isText = $derived(!isDm && session.isText(Number(session.view.slice(3))));

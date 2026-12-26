@@ -324,6 +324,22 @@ try {
     await list.dblclick();
     await player(boss).getByRole('button', { name: 'Show the picture' }).click();
     await until(async () => Math.abs((await box(list)).y - (await stage()).y) < 8, 'the list\'s handle back at the list');
+    // Closing the player leaves its room to the channel list, and the chat stays where it is
+    for (const height of [900, 640]) {
+      await boss.setViewportSize({ width: 1280, height });
+      await delay(300);
+      const list = await tree(), chat = await log();
+      await player(boss).getByRole('button', { name: /^Hide the media player/ }).click();
+      await player(boss).waitFor({ state: 'detached' });
+      near((await log()).y, chat.y, `the chat stays at ${height}`);
+      near((await log()).height, chat.height, `the chat keeps its height at ${height}`);
+      assert.ok((await tree()).height > list.height + 40, 'the list gets the room');
+      await boss.locator('.sidebar').getByTitle('Show the media player').click();
+      await boss.locator('.media-stage video').waitFor();
+      await until(async () => Math.abs((await log()).y - chat.y) <= 2, `the chat in its place with the player back at ${height}`);
+      near((await tree()).height, list.height, 'the list gives it back');
+    }
+    await boss.setViewportSize({ width: 1280, height: 900 });
     // Voice tiles, player and chat share a small window
     await layout('Modern');
     near((await box(picture)).y + 4, (await log()).y, 'handle at the chat without tabs');

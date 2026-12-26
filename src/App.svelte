@@ -114,6 +114,20 @@
     const chatMin = chat ? parseFloat(getComputedStyle(chat).minHeight) || 0 : 220;
     return Math.max(120, (stackEl?.clientHeight ?? window.innerHeight) - chatMin);
   };
+  // What the list grew by when the media player was closed; it gives that back when the player returns
+  let treeLent = Number((() => { try { return localStorage.getItem('mumh5.treeLent'); } catch { return null; } })()) || 0;
+  function playerRoom(closed: number | null) {
+    if (closed === null && !treeLent) return;
+    // From the height it has now: a short window shows less than the chosen one
+    const now = stackEl?.querySelector<HTMLElement>(':scope > .tree')?.getBoundingClientRect().height ?? treeHeight;
+    const next = Math.max(120, Math.round(closed === null ? treeHeight - treeLent : now + closed));
+    treeLent = closed === null ? 0 : next - treeHeight;
+    treeHeight = next;
+    try {
+      localStorage.setItem('mumh5.treeHeight', String(treeHeight));
+      localStorage.setItem('mumh5.treeLent', String(treeLent));
+    } catch { /* storage unavailable */ }
+  }
   let editing = $state<{ server: SavedServer | null } | null>(null);
 
   // Not connected to the server shown: the start screen with the saved servers takes the window
@@ -247,7 +261,7 @@
 {/snippet}
 {#snippet chat()}
   <Chat tabs={chatTabs} showMenu={layout === 'narrow' && arrangement === 'side'} showStage={layout !== 'wide' && arrangement !== 'stacked'} videoOnly={arrangement === 'stacked'}
-    serverButton={railHidden && listRight} onmenu={() => (navOpen = true)} />
+    serverButton={railHidden && listRight} onmenu={() => (navOpen = true)} onplayer={playerRoom} />
 {/snippet}
 
 <div class="app-frame" data-window-frame={windowFrame.mode} data-window-state={windowState(windowFrame)}>
