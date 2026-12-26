@@ -189,7 +189,7 @@
         {#if !windowed}<ResizeHandle bind:width={height} edge="bottom" min={pictureMin} max={() => window.innerHeight} {room} initial={300} storageKey="mumh5.mediaHeight" label={t('cm.resize')} />{/if}
       </div>
     {:else if windowed}
-      <div class="cover">{#if media.art(item)}<img src={media.art(item)} alt="" />{:else}<Icon name={item?.kind === 'video' ? 'screen' : 'note'} size={64} />{/if}</div>
+      <div class="cover">{#if media.art(item)}<img src={media.art(item)} alt="" />{:else}<Icon name={item?.kind === 'video' ? 'video' : 'note'} size={64} />{/if}</div>
     {/if}
     <div class="bar" bind:offsetHeight={barHeight}>
       {#if missing}
