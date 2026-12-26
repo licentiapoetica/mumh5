@@ -115,6 +115,67 @@
     const chatMin = chat ? parseFloat(getComputedStyle(chat).minHeight) || 0 : 220;
     return Math.max(120, (stackEl?.clientHeight ?? window.innerHeight) - chatMin);
   };
+  // The chat stays where it is when the media player above it, or only its picture, goes: the list
+  // grows by that height, and gives it back when that part returns.
+  type PlayerPart = 'player' | 'picture';
+  const treeLent: Record<PlayerPart, number> = { player: 0, picture: 0 };
+  try {
+    const saved = JSON.parse(localStorage.getItem('mumh5.treeLent') ?? '{}');
+    for (const part of ['player', 'picture'] as const) treeLent[part] = Number(saved?.[part]) || 0;
+  } catch { /* storage unavailable */ }
+  $effect(() => {
+    const tree = stackEl?.querySelector<HTMLElement>(':scope > .tree'), chat = stackEl?.querySelector<HTMLElement>(':scope > .chat');
+    if (!tree || !chat) return;
+    // Heights as last shown: when a part is gone it is too late to measure
+    const heights = { player: 0, picture: 0, tree: 0 };
+    let shown = { player: false, picture: false };
+    const find = () => {
+      const player = chat.querySelector<HTMLElement>(':scope > .channel-player');
+      return { player, picture: player?.querySelector<HTMLElement>(':scope > .media-stage') ?? null };
+    };
+    const sized = new ResizeObserver(() => {
+      const { player, picture } = find();
+      heights.tree = tree.getBoundingClientRect().height;
+      if (picture) heights.picture = picture.getBoundingClientRect().height;
+      if (player) heights.player = player.getBoundingClientRect().height - (picture ? heights.picture : 0);
+    });
+    const watch = () => {
+      const { player, picture } = find(), now = { player: !!player, picture: !!picture };
+      const parts = ['player', 'picture'] as const;
+      let next = treeHeight;
+      for (const part of parts) {
+        if (!now[part] || !treeLent[part]) continue;
+        // Unless the list was made smaller since: then the chat has that room already
+        if (next - treeLent[part] >= 120) { next -= treeLent[part]; heights.tree -= treeLent[part]; }
+        treeLent[part] = 0;
+      }
+      // A chat with a height of its own stays anyway: the stream above it takes the room
+      if (!chat.classList.contains('log-fixed')) for (const part of parts) {
+        if (now[part] || !shown[part] || !heights[part]) continue;
+        // From the height the list had: a short window shows less than the chosen one
+        const grown = Math.max(120, Math.round(heights.tree + heights[part]));
+        treeLent[part] = grown - next;
+        next = heights.tree = grown;
+      }
+      shown = now;
+      if (next !== treeHeight) {
+        treeHeight = next;
+        try {
+          localStorage.setItem('mumh5.treeHeight', String(next));
+          localStorage.setItem('mumh5.treeLent', JSON.stringify(treeLent));
+        } catch { /* storage unavailable */ }
+      }
+      children.disconnect();
+      sized.disconnect();
+      children.observe(chat, { childList: true });
+      sized.observe(tree);
+      if (player) { children.observe(player, { childList: true }); sized.observe(player); }
+      if (picture) sized.observe(picture);
+    };
+    const children = new MutationObserver(watch);
+    untrack(watch);
+    return () => { children.disconnect(); sized.disconnect(); };
+  });
   let editing = $state<{ server: SavedServer | null } | null>(null);
 
   // Not connected to the server shown: the start screen with the saved servers takes the window
