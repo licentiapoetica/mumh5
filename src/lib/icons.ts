@@ -24,7 +24,7 @@ export const ICON_PATHS: Record<string, string> = {
   eye: 'M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z',
   'eye-off': 'M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM3 3l18 18',
   screen: 'M3 4h18v12H3zM8 20h8M12 16v4',
-  film: 'M3 4h18v16H3zM8 4v16M16 4v16M3 12h5M16 12h5',
+  video: 'M3 4h18v16H3zM10 8.5l5 3.5-5 3.5z',
   popout: 'M14 4h6v6M20 4l-9 9M18 14v6H4V6h6',
   expand: 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5',
   filter: 'M3 4h18l-7 8v7l-4 2v-9z',
