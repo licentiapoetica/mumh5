@@ -2256,6 +2256,7 @@ export const de: Partial<Record<Key, string>> = {
   'cm.playNamed': '{name} abspielen',
   'cm.queueNamed': '{name} in die Warteschlange',
   'cm.removeNamed': '{name} entfernen',
+  'cm.moveNamed': '{name} verschieben: ziehen oder Pfeiltasten hoch und runter',
   'cm.queueEmpty': 'Die Warteschlange ist leer.',
   'cm.saveQueue': 'Als Playlist speichern',
   'cm.clearQueue': 'Warteschlange leeren',

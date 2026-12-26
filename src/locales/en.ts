@@ -2254,6 +2254,7 @@ export const en = {
   'cm.playNamed': 'Play {name}',
   'cm.queueNamed': 'Add {name} to the queue',
   'cm.removeNamed': 'Remove {name}',
+  'cm.moveNamed': 'Move {name}: drag, or press the up and down arrow keys',
   'cm.queueEmpty': 'The queue is empty.',
   'cm.saveQueue': 'Save as playlist',
   'cm.clearQueue': 'Empty the queue',
