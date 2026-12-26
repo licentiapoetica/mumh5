@@ -1745,6 +1745,10 @@ export const en = {
   'toolbar.topOnly': 'Spacers and your name show only in the top toolbar.',
   'toolbar.nameOnly': 'Your name shows only in the top toolbar while connected.',
   'toolbar.addSpacer': 'Add spacer',
+  'toolbar.playerTitle': 'Customize player buttons',
+  'toolbar.playPause': 'Play or pause',
+  'toolbar.repeat': 'Repeat',
+  'toolbar.playerSome': 'Some of these buttons show only when you can use them.',
   // layout
   'home.waiting': 'Waiting to reconnect...',
   'home.onlineOf': '{n} of {total} online',
