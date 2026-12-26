@@ -23,7 +23,7 @@
   --fs: 14px;
   /* Message text reads a little larger than the controls around it */
   --fs-chat: 15px;
-  /* Shared height of the bars along the top: sidebar title, chat title, panel title */
+  /* Shared height of the bars along the top: sidebar title, chat title */
   --header-h: 52px;
   /* Height of the bottom bar of the sidebar when it is a single row (stacked layout) */
   --footer-h: 52px;

@@ -4,7 +4,6 @@
   import ServerRail from './ui/ServerRail.svelte';
   import Sidebar from './ui/Sidebar.svelte';
   import Chat from './ui/Chat.svelte';
-  import RightPanel from './ui/RightPanel.svelte';
   import ConnectDialog from './ui/ConnectDialog.svelte';
   import SettingsDialog from './ui/SettingsDialog.svelte';
   import CertDialog from './ui/CertDialog.svelte';
@@ -97,18 +96,14 @@
   });
 
   let width = $state(window.innerWidth);
-  // wide: the member list beside the chat (Modern); medium: as a drawer; narrow: the channels in a drawer too (except stacked)
+  // medium: voice tiles above the chat (except stacked); narrow: the channels in a drawer too
   const layout = $derived(width >= 1100 ? 'wide' : width >= 760 ? 'medium' : 'narrow');
 
   // Arrangement (Appearance setting): stacked (the default) puts the channel list above the chat,
-  // side (Modern) left of it, classic right of it or left. Narrow windows turn classic into side,
-  // with drawers; stacked works at any width.
-  const arrangement = $derived(store.settings.arrangement === 'stacked' ? 'stacked' : layout === 'narrow' ? 'side' : store.settings.arrangement);
-  const classicLeft = $derived(store.settings.classicSide === 'left');
-  // The member list sits beside the chat in Modern on wide windows; otherwise, and always in
-  // Classic, it is a drawer over a dimmed backdrop. Stacked has none: the channel list above the
-  // chat shows everyone
-  const panelInline = $derived(layout === 'wide' && arrangement === 'side');
+  // side (Modern) left or right of it. In narrow windows side has the channels in a drawer;
+  // stacked works at any width.
+  const arrangement = $derived(store.settings.arrangement === 'stacked' ? 'stacked' : 'side');
+  const listRight = $derived(arrangement === 'side' && layout !== 'narrow' && store.settings.listSide === 'right');
   let treeHeight = $state(Math.max(120, Number((() => { try { return localStorage.getItem('mumh5.treeHeight'); } catch { return null; } })()) || 280));
 
   let navOpen = $state(false);
@@ -121,7 +116,6 @@
   };
   let editing = $state<{ server: SavedServer | null } | null>(null);
 
-  const showPanel = $derived(ui.panelOpen && session.status === 'connected');
   // Not connected to the server shown: the start screen with the saved servers takes the window
   const home = $derived(session.status === 'idle');
   const railHidden = $derived(store.settings.railHidden);
@@ -138,10 +132,8 @@
     void layout; void arrangement;
     if (!homeOver || !appEl) return;
     navOpen = false;
-    // A member drawer would lie on top of it
-    untrack(() => { if (!panelInline) ui.panelOpen = false; });
     (document.activeElement as HTMLElement | null)?.blur();
-    const behind = [...appEl.querySelectorAll<HTMLElement>(':scope > .chat, :scope > .stack, :scope > .sidebar, :scope > .panel, .nav > .sidebar')];
+    const behind = [...appEl.querySelectorAll<HTMLElement>(':scope > .chat, :scope > .stack, :scope > .sidebar')];
     for (const el of behind) el.inert = true;
     return () => { for (const el of behind) el.inert = false; };
   });
@@ -200,24 +192,13 @@
     ui.rolesDialog = null;
   });
 
-  // The panel starts open only where it sits inline
-  let lastLayout = '';
-  $effect(() => {
-    const key = `${layout}/${arrangement}`;
-    if (key === lastLayout) return;
-    ui.panelOpen = panelInline;
-    lastLayout = key;
-  });
-  // On phones one drawer at a time
-  $effect(() => { if (layout === 'narrow' && ui.panelOpen) navOpen = false; });
-  // Opening a chat from anywhere (a profile card, a menu) shows it: drawers over it close
+  // Opening a chat from anywhere (a profile card, a menu) shows it: the channel drawer closes
   $effect(() => {
     void session.view;
     navOpen = false;
-    untrack(() => { if (!panelInline) ui.panelOpen = false; });
   });
 
-  // Escape closes a drawer (the member list, the channels on phones), unless something on top of
+  // Escape closes the channel drawer on phones, unless something on top of
   // it takes the key. Popups listen on the window too, so what is open is noted before they act.
   let escapeTaken = false;
   function escapeCapture(e: KeyboardEvent) {
@@ -227,12 +208,7 @@
   }
   function escapeDrawer(e: KeyboardEvent) {
     if (e.key !== 'Escape' || escapeTaken || e.defaultPrevented) return;
-    if (showPanel && !panelInline) ui.panelOpen = false;
-    else if (navOpen) navOpen = false;
-  }
-
-  function togglePanel() {
-    ui.panelOpen = !ui.panelOpen;
+    navOpen = false;
   }
 
   // Images in rendered text (messages, descriptions, the quick preview) and image embeds open
@@ -259,11 +235,6 @@
     }, () => {});
   }
 
-  const closeOverlays = () => {
-    navOpen = false;
-    if (!panelInline) ui.panelOpen = false;
-  };
-
   // Screen readers and spell check follow the interface language
   $effect(() => applyLanguage());
 </script>
@@ -276,7 +247,7 @@
 {/snippet}
 {#snippet chat()}
   <Chat tabs={chatTabs} showMenu={layout === 'narrow' && arrangement === 'side'} showStage={layout !== 'wide' && arrangement !== 'stacked'} videoOnly={arrangement === 'stacked'}
-    serverButton={railHidden && arrangement === 'classic' && !classicLeft} onmenu={() => (navOpen = true)} onpanel={togglePanel} />
+    serverButton={railHidden && listRight} onmenu={() => (navOpen = true)} />
 {/snippet}
 
 <div class="app-frame" data-window-frame={windowFrame.mode} data-window-state={windowState(windowFrame)}>
@@ -310,11 +281,6 @@
   {#if home}
     {#if !railHidden}{@render rail()}{/if}
     <Home top={arrangement === 'stacked'} onadd={() => (editing = { server: null })} onedit={s => (editing = { server: s })} onbrowse={() => (ui.publicServers = true)} />
-  {:else if arrangement === 'classic'}
-    {#if !railHidden}{@render rail()}{/if}
-    {#if classicLeft}<Sidebar serverButton={railHidden} onnavigate={() => {}} />{/if}
-    {@render chat()}
-    {#if !classicLeft}<Sidebar handleEdge="left" onnavigate={() => {}} />{/if}
   {:else if arrangement === 'stacked'}
     {#if !railHidden}{@render rail()}{/if}
     <div class="stack" bind:this={stackEl}>
@@ -326,15 +292,21 @@
       {@render chat()}
     </div>
   {:else}
-    {#if layout !== 'narrow' || navOpen}
-      <div class="nav" class:drawer={layout === 'narrow'}>
-        {#if !railHidden || layout === 'narrow'}{@render rail()}{/if}
-        <Sidebar resizable={layout !== 'narrow'} chats={!chatTabs} serverButton={railHidden && layout !== 'narrow'} onnavigate={() => { if (layout === 'narrow') navOpen = false; }} />
-      </div>
-      {#if layout === 'narrow'}<button class="scrim" aria-label={t('common.close')} onclick={() => (navOpen = false)}></button>{/if}
+    {#if layout === 'narrow'}
+      {#if navOpen}
+        <div class="nav">
+          {@render rail()}
+          <Sidebar resizable={false} chats={false} onnavigate={() => (navOpen = false)} />
+        </div>
+        <button class="scrim" aria-label={t('common.close')} onclick={() => (navOpen = false)}></button>
+      {/if}
+    {:else}
+      {#if !railHidden}{@render rail()}{/if}
+      {#if !listRight}<Sidebar serverButton={railHidden} onnavigate={() => {}} />{/if}
     {/if}
+    <!-- One chat for every width and side, so a draft and a playing stream survive the change -->
     {@render chat()}
-    {#if showPanel && panelInline}<RightPanel onnavigate={() => {}} onclose={() => (ui.panelOpen = false)} />{/if}
+    {#if listRight}<Sidebar handleEdge="left" onnavigate={() => {}} />{/if}
   {/if}
 
   {#if homeOver}
@@ -343,11 +315,6 @@
       {#if inDrawer && !railHidden}{@render rail(true)}{/if}
       <Home top={arrangement === 'stacked'} onadd={() => (editing = { server: null })} onedit={s => (editing = { server: s })} onbrowse={() => (ui.publicServers = true)} />
     </div>
-  {/if}
-
-  {#if showPanel && !panelInline}
-    <button class="scrim" aria-label={t('common.close')} onclick={() => (ui.panelOpen = false)}></button>
-    <div class="panel-drawer"><RightPanel onnavigate={closeOverlays} onclose={() => (ui.panelOpen = false)} /></div>
   {/if}
 </div>
 </div>
@@ -399,9 +366,8 @@
   .update-bar .msg { flex: 1; min-width: 0; }
   .update-bar .btn { padding-block: 5px; text-decoration: none; }
   .app { position: relative; height: 100%; display: flex; overflow: hidden; }
-  .nav { display: flex; flex: none; min-height: 0; }
-  .nav.drawer { position: absolute; z-index: 20; top: 0; bottom: 0; left: 0; width: min(calc(260px + var(--rail-w) + 1px), calc(100% - 48px)); border-right: 1px solid var(--line); }
-  .nav.drawer :global(.sidebar) { flex: 1; min-width: 0; width: auto; }
+  .nav { display: flex; min-height: 0; position: absolute; z-index: 20; top: 0; bottom: 0; left: 0; width: min(calc(260px + var(--rail-w) + 1px), calc(100% - 48px)); border-right: 1px solid var(--line); }
+  .nav :global(.sidebar) { flex: 1; min-width: 0; width: auto; }
   .stack { flex: 1; min-width: 0; display: flex; flex-direction: column; }
   /* Its minimum (the shortest chat and the message box) comes from Chat.svelte; the list above gives way to it */
   .stack > :global(.chat) { flex: 1; }
@@ -410,5 +376,4 @@
   .scrim { position: absolute; inset: 0; z-index: 15; background: rgb(0 0 0 / 0.5); }
   .home-over { position: absolute; z-index: 14; inset: 0; display: flex; }
   .home-over.after-rail { left: var(--rail-w); }
-  .panel-drawer { position: absolute; z-index: 20; top: 0; right: 0; bottom: 0; max-width: calc(100% - 48px); display: flex; }
 </style>

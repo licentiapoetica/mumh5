@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { atDefaults, changedFrom, load } from '../src/lib/storage.ts';
+import { atDefaults, changedFrom, fromClassic, load } from '../src/lib/storage.ts';
 
 const defaults = { theme: 'dark', hosts: [] as string[], style: { design: 'none', mark: null as number | null }, volume: 1 };
 
@@ -27,4 +27,13 @@ test('atDefaults looks only at the given keys', () => {
   assert.equal(atDefaults(value, defaults, ['hosts', 'style', 'volume']), true);
   assert.equal(atDefaults(value, defaults, ['theme']), false);
   assert.equal(atDefaults({ ...defaults, hosts: [] }, defaults, ['hosts']), true);
+});
+
+test('the Classic layout becomes Modern with the channel list where it was', () => {
+  const now = { arrangement: 'stacked', listSide: 'left', volume: 1 };
+  assert.deepEqual(fromClassic({ ...now, arrangement: 'classic' }), { ...now, arrangement: 'side', listSide: 'right' });
+  assert.deepEqual(fromClassic({ ...now, arrangement: 'classic', classicSide: 'left' } as typeof now), { ...now, arrangement: 'side', listSide: 'left' });
+  // A side chosen for Classic says nothing about someone who left it for another layout
+  assert.deepEqual(fromClassic({ ...now, arrangement: 'side', classicSide: 'right' } as typeof now), { ...now, arrangement: 'side' });
+  assert.deepEqual(fromClassic(now), now);
 });

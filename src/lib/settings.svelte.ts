@@ -1,5 +1,5 @@
 import type { ShortcutId } from '../core/shortcuts.ts';
-import { atDefaults, changedFrom, freshList, load, loadList, save } from './storage.ts';
+import { atDefaults, changedFrom, freshList, fromClassic, load, loadList, save } from './storage.ts';
 import { GENERATED_THEMES } from './themes-generated.ts';
 import { DEFAULT_PLAYER_TOOLBAR, DEFAULT_TOOLBAR, type PlayerToolId, type ToolbarLayout } from '../core/toolbar.ts';
 import type { CustomThemeId } from './custom-themes.ts';
@@ -53,7 +53,7 @@ export interface Settings {
   publicListUrl: string;  // where the public server list comes from
   arrangement: Arrangement;
   tabBarBackground: 'none' | 'tree' | 'chat'; // the tab bar above the chat in the Stacked layout: plain, the channel list's or the chat's background
-  classicSide: 'left' | 'right'; // the side of the chat the channel list is on in the Classic layout
+  listSide: 'left' | 'right'; // the side of the chat the channel list is on in the Modern layout
   railHidden: boolean;   // the server list is closed; the current server's button brings it back
   shareQuality: 'low' | 'medium' | 'high'; // bitrate and frame rate of our own stream
   shareResolution: 'full' | '1440' | '1080' | '720'; // largest height of our shared screen
@@ -79,7 +79,7 @@ export interface Settings {
   pokeNotify: boolean;    // a system notification for a poke while the window is not focused
   roleIcons: 'all' | 'top' | 'off'; // role icons next to names
   roleColors: boolean;   // names in the color of their top role
-  avatars: 'pictures' | 'spheres'; // spheres replace pictures and letters, except in chat, members, profiles and voice tiles
+  avatars: 'pictures' | 'spheres'; // spheres replace pictures and letters, except in chat, profiles and voice tiles
   toolbar: ToolbarLayout; // order of the toolbar's buttons and spacers, and the hidden buttons
   playerToolbar: ToolbarLayout<PlayerToolId>; // the same for the channel's media player
   treeLines: boolean;     // lines and a root node in the channel tree
@@ -88,8 +88,8 @@ export interface Settings {
   shortcuts: Partial<Record<ShortcutId, string>>; // keyboard shortcuts that differ from the defaults; an empty string is unbound
 }
 
-// Window layouts; classic and stacked follow the Mumble desktop client's layouts of the same name
-export type Arrangement = 'side' | 'classic' | 'stacked';
+// Window layouts: side (Modern) has the channel list beside the chat, stacked above it as in the Mumble desktop client
+export type Arrangement = 'side' | 'stacked';
 export type BackgroundDesign = 'none' | 'image' | 'gradient' | 'grid' | 'dots';
 export type BackgroundFit = 'cover' | 'contain' | 'tile';
 export interface BackgroundStyle {
@@ -142,7 +142,7 @@ const defaults: Settings = {
   publicListUrl: 'https://publist.mumble.info/v1/list?version=1.5.0',
   arrangement: 'stacked',
   tabBarBackground: 'none',
-  classicSide: 'right',
+  listSide: 'left',
   railHidden: true,
   shareQuality: 'medium',
   shareResolution: 'full',
@@ -191,7 +191,7 @@ const PARTS: Record<keyof Settings, SettingsPart> = {
   backgroundColor: 'appearance.background', backgroundMark: 'appearance.background', backgroundSpacing: 'appearance.background',
   treeBackground: 'appearance.tree', treeBackgroundStyle: 'appearance.tree',
   publicListUrl: 'kept',
-  arrangement: 'appearance.layout', classicSide: 'appearance.layout', tabBarBackground: 'appearance.layout',
+  arrangement: 'appearance.layout', listSide: 'appearance.layout', tabBarBackground: 'appearance.layout',
   toolbar: 'appearance.layout', playerToolbar: 'appearance.layout', treeLines: 'appearance.layout', windowFrame: 'appearance.layout',
   railHidden: 'kept',
   cameraDevice: 'video', cameraSize: 'video', cameraFps: 'video', cameraMirror: 'video', autoCameras: 'video',
@@ -217,7 +217,7 @@ export function settingsIn(part: string): (keyof Settings)[] {
 
 class SettingsStore {
   // A copy, so nested defaults are never changed through the settings
-  settings = $state<Settings>(load('mumh5.settings', structuredClone(defaults)));
+  settings = $state<Settings>(fromClassic(load('mumh5.settings', structuredClone(defaults))));
   servers = $state<SavedServer[]>(loadList('mumh5.servers'));
   // Pinned sha256 fingerprints of server certificates, keyed by host:port (trust on first use)
   pins = $state<Record<string, string>>(load('mumh5.pins', {}));

@@ -4,7 +4,7 @@
 export const COLOR_GROUPS = [
   { name: 'Surfaces', colors: [
     { key: 'bg-2', name: 'Chat', note: 'The main background' },
-    { key: 'bg-1', name: 'Panels', note: 'Channel list, members, dialogs' },
+    { key: 'bg-1', name: 'Panels', note: 'Channel list, dialogs' },
     { key: 'bg-0', name: 'Fields', note: 'Text boxes, code blocks, the deepest background' },
     { key: 'rail', name: 'Server list', note: 'The strip of server icons' },
     { key: 'bg-3', name: 'Buttons', note: 'Buttons and cards' },

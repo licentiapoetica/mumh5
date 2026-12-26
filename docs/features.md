@@ -7,8 +7,8 @@
 - Voice activity detection with a live level meter and an adjustable threshold, push to talk, or always on
 - Noise suppression, echo cancellation and automatic gain control
 - Microphone and output selection, input and output volume
-- Per-person volume (0 to 300%) and "mute for me"; a person muted that way or turned down to 0% is marked in the channel tree, the member list, voice tiles and their profile
-- Speaking indicators in the channel tree, the member list and your own panel
+- Per-person volume (0 to 300%) and "mute for me"; a person muted that way or turned down to 0% is marked in the channel tree, voice tiles and their profile
+- Speaking indicators in the channel tree and your own panel
 - Encrypted UDP (Mumble's OCB2-AES128), with fallback to the TCP connection and a TCP-only switch
 - Bitrate limited to what the server allows
 - Right-click mute or deafen for quick device and volume options
@@ -72,7 +72,7 @@ With a [media server](media-server.md) beside the Mumble server: internet radio 
 
 ## Interfaces and look
 
-- Three layouts: channels on top (the default), channels left of the chat (Modern), or channels right or left of it (Classic); Modern shows the member list beside the chat on wide windows, Classic as a drawer over the chat, and narrower windows show the voice tiles above it
+- Two layouts: channels on top (the default) or left or right of the chat (Modern); in Modern, narrower windows show voice tiles above the chat
 - 100 color schemes with a search box. Eleven are made by hand, the rest are generated from a hue and an accent
 - [Theme plugins](theme-plugins.md) add variants and CSS effects, and can draw their own window frame in the desktop app. Import and export plugins under Settings → Plugins
 

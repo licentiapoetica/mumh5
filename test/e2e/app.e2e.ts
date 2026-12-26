@@ -1076,61 +1076,41 @@ try {
   assert.ok(JSON.parse(await page.evaluate(() => localStorage.getItem('mumh5.connLog') ?? '[]')).some((e: { text: string }) => e.text.startsWith('Test Server: connected')));
   console.log('ok: connection log lists the connection');
 
-  // Layouts like the desktop client: classic (channels right of chat), stacked (channels above)
+  // Layouts: Modern has the channel list left or right of the chat, Stacked above it
   const box = (sel: string) => page.locator(sel).first().boundingBox().then(b => b!);
   await page.getByTitle('Settings').click();
   await page.getByRole('tab', { name: 'Appearance' }).click();
-  await page.getByRole('radio', { name: 'Classic' }).click();
-  await page.getByRole('button', { name: 'Done', exact: true }).click();
-  await page.locator('.app.classic').waitFor();
-  assert.ok((await box('.sidebar')).x > (await box('.chat')).x, 'classic: channel list right of chat');
-  // Classic keeps the member list a drawer even on a wide window; a click on the dimmed backdrop closes it
-  assert.equal(await page.locator('aside.panel').count(), 0, 'classic: member list starts closed');
-  assert.equal(await page.locator('.chat').getByRole('region', { name: 'Voice channel' }).count(), 0, 'classic wide: no voice tiles');
-  await page.locator('.chat header').getByRole('button', { name: 'Members', exact: true }).click();
-  await page.locator('.panel-drawer aside.panel').waitFor();
-  await page.mouse.click(200, 400);
-  await page.locator('.panel-drawer').waitFor({ state: 'detached' });
-  // Narrower, like Modern: voice tiles above the chat, the member list as a drawer that Escape
-  // closes, and that gets out of the way when a chat opens from it
-  await page.setViewportSize({ width: 900, height: 800 });
-  await page.locator('.app.medium.classic').waitFor();
-  await page.locator('.chat').getByRole('region', { name: 'Voice channel' }).waitFor();
-  assert.equal(await page.locator('aside.panel').count(), 0, 'classic medium: member list closed');
-  await page.locator('.chat header').getByRole('button', { name: 'Members', exact: true }).click();
-  await page.locator('.panel-drawer aside.panel').waitFor();
-  await page.keyboard.press('Escape');
-  await page.locator('.panel-drawer').waitFor({ state: 'detached' });
-  await page.locator('.chat header').getByRole('button', { name: 'Members', exact: true }).click();
-  await page.locator('.panel-drawer .members button', { hasText: 'bob' }).click();
-  await page.getByRole('dialog', { name: /bob/ }).getByRole('button', { name: 'Send message' }).click();
-  await page.locator('.panel-drawer').waitFor({ state: 'detached' });
-  await page.locator('.chat header h1', { hasText: 'bob' }).waitFor();
-  await page.locator('.channel.here .name').first().click();
-  await page.locator('.chat header h1', { hasText: 'bob' }).waitFor({ state: 'detached' });
-  // The start screen does not open under the member drawer (only the keyboard reaches the rail behind it)
-  await page.locator('.chat header').getByRole('button', { name: 'Members', exact: true }).click();
-  await page.locator('.panel-drawer').waitFor();
-  await page.locator('.rail').getByRole('button', { name: 'Go to home screen' }).focus();
-  await page.keyboard.press('Enter');
-  await page.locator('.home-over').waitFor();
-  assert.equal(await page.locator('.panel-drawer').count(), 0, 'member drawer closed under the start screen');
-  await page.locator('.rail').getByRole('button', { name: 'Back to server' }).first().click();
-  await page.locator('.home-over').waitFor({ state: 'detached' });
-  await page.setViewportSize({ width: 1280, height: 800 });
-  await page.locator('.app.wide.classic').waitFor();
-  await page.getByTitle('Settings').click();
-  await page.getByRole('tab', { name: 'Appearance' }).click();
-  // Classic can have the channel list on either side
+  await page.getByRole('radio', { name: 'Modern' }).click();
   const listSide = page.getByRole('group', { name: 'Channel list', exact: true });
-  await listSide.getByRole('button', { name: 'Left' }).click();
-  await page.waitForFunction(() => document.querySelector('.sidebar')!.getBoundingClientRect().x < document.querySelector('.chat')!.getBoundingClientRect().x);
-  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('mumh5.settings')!).classicSide), 'left');
-  assert.equal(await page.getByRole('separator', { name: 'Resize channel list' }).count(), 1, 'still resizable on the left');
   await listSide.getByRole('button', { name: 'Right' }).click();
   await page.waitForFunction(() => document.querySelector('.sidebar')!.getBoundingClientRect().x > document.querySelector('.chat')!.getBoundingClientRect().x);
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('mumh5.settings')!).listSide), 'right');
+  assert.equal(await page.getByRole('separator', { name: 'Resize channel list' }).count(), 1, 'resizable on the right');
+  await page.getByRole('button', { name: 'Done', exact: true }).click();
+  // Everyone is in the channel list, so there is no member list beside the chat or behind a button
+  assert.equal(await page.locator('.chat header').getByRole('button', { name: 'Members', exact: true }).count(), 0, 'no member list button');
+  assert.equal(await page.locator('.chat').getByRole('region', { name: 'Voice channel' }).count(), 0, 'wide: no voice tiles');
+  // Narrower: voice tiles above the chat. Phone width: the channels in a drawer from the left, whatever the side
+  await page.setViewportSize({ width: 900, height: 800 });
+  await page.locator('.app.medium.side').waitFor();
+  await page.locator('.chat').getByRole('region', { name: 'Voice channel' }).waitFor();
+  await page.evaluate(() => { (document.querySelector('.chat') as HTMLElement).dataset.kept = ''; });
+  await page.setViewportSize({ width: 420, height: 800 });
+  await page.locator('.app.narrow.side').waitFor();
+  assert.equal(await page.locator('.sidebar').count(), 0, 'phone: channel list closed');
+  await page.getByRole('button', { name: 'Open channels' }).click();
+  assert.equal((await box('.nav')).x, 0, 'phone: drawer on the left');
+  await page.keyboard.press('Escape');
+  await page.locator('.nav').waitFor({ state: 'detached' });
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.locator('.app.wide.side').waitFor();
+  assert.equal(await page.locator('.chat[data-kept]').count(), 1, 'the chat is the same one at every width');
+  await page.getByTitle('Settings').click();
+  await page.getByRole('tab', { name: 'Appearance' }).click();
+  await listSide.getByRole('button', { name: 'Left' }).click();
+  await page.waitForFunction(() => document.querySelector('.sidebar')!.getBoundingClientRect().x < document.querySelector('.chat')!.getBoundingClientRect().x);
   await page.getByRole('radio', { name: 'Stacked' }).click();
-  assert.equal(await listSide.count(), 0, 'the switch belongs to Classic');
+  assert.equal(await listSide.count(), 0, 'the switch belongs to Modern');
   // Stacked can give its tab bar the channel list's or the chat's background
   const tabBg = page.getByRole('group', { name: 'Tab bar background' });
   await tabBg.getByRole('button', { name: 'Same as chat', exact: true }).click();
@@ -1207,7 +1187,7 @@ try {
   await page.setViewportSize({ width: 420, height: 800 });
   await page.locator('.app.narrow.side').waitFor();
   await page.getByRole('button', { name: 'Open channels' }).click();
-  await page.locator('.nav.drawer').getByRole('button', { name: 'Go to home screen' }).click();
+  await page.locator('.nav').getByRole('button', { name: 'Go to home screen' }).click();
   await page.locator('.home-over').waitFor();
   const showServers = page.locator('.home-over').getByRole('button', { name: 'Show servers' });
   if (await showServers.count()) await showServers.click();
@@ -1216,7 +1196,7 @@ try {
   await page.locator('.home-over').waitFor({ state: 'detached' });
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.locator('.app.wide.side').waitFor();
-  console.log('ok: classic and stacked layouts');
+  console.log('ok: modern on either side and stacked layouts');
 
   // Public server list, from a local list in the official XML format
   const http = await import('node:http');
@@ -1636,7 +1616,6 @@ try {
   const litColor = await rowColor();
   assert.equal(await bobInTree.getAttribute('data-card-on'), '', 'row marked while the card is open');
   assert.ok((await bobCard.boundingBox())!.x >= (await bobInTree.boundingBox())!.x + (await bobInTree.boundingBox())!.width, 'card beside the row');
-  assert.equal(await page.locator('aside.panel h3', { hasText: 'bob' }).count(), 0, 'no side panel for a profile');
   await bobCard.getByRole('button', { name: 'Send message' }).waitFor();
   await page.keyboard.press('Escape');
   await bobCard.waitFor({ state: 'detached' });
@@ -1751,7 +1730,6 @@ try {
   await page.locator('.me').getByRole('button', { name: 'Edit your profile' }).click();
   const profileEditor = page.getByRole('dialog', { name: 'Edit profile' });
   await profileEditor.locator('.rich').waitFor();
-  assert.equal(await page.locator('.panel .rich').count(), 0, 'not in the side panel');
   // On the first line of text: the middle of the box is the description's picture
   await profileEditor.locator('.rich .area').click({ position: { x: 14, y: 14 } });
   await page.keyboard.type(' more');
@@ -1879,7 +1857,6 @@ try {
     // Single click only selects the channel: no panel, no chat (nobody outside hears a channel's messages), no joining
     await page.locator('.channel .name', { hasText: 'Lobby' }).click();
     await page.locator('.channel.selected', { hasText: 'Lobby' }).waitFor();
-    assert.equal(await page.locator('aside.panel h2', { hasText: 'Lobby' }).count(), 0, 'no channel panel on a single click');
     assert.equal(await page.locator('.chat h1', { hasText: 'Lobby' }).count(), 0, 'a voice channel you are not in has no chat');
     assert.equal(await page.locator('.me .who span').textContent(), 'Root');
     // No hidden second or third click: clicking the selected channel again changes nothing
@@ -1902,7 +1879,6 @@ try {
     await pinnedLobby.waitFor();
     await page.keyboard.press('Escape');
     await pinnedLobby.waitFor({ state: 'detached' });
-    assert.equal(await page.locator('aside.panel h2', { hasText: 'Lobby' }).count(), 0, 'no channel info in the side panel');
     // Arrows move the selection and take a pinned description along
     await page.keyboard.press('Space');
     await pinnedLobby.waitFor();
@@ -1974,7 +1950,6 @@ try {
     assert.equal(await page.getByRole('menuitem', { name: 'Channel info' }).count(), 0, 'one entry for the description');
     await page.getByRole('menuitem', { name: 'Show description' }).click();
     await pinnedLobby.locator('.html', { hasText: 'Welcome to the lobby' }).waitFor();
-    assert.equal(await page.locator('aside.panel h2', { hasText: 'Lobby' }).count(), 0, 'not in the side panel');
     await page.keyboard.press('Escape');
     await pinnedLobby.waitFor({ state: 'detached' });
     await page.locator('.channel .name', { hasText: 'Games' }).click({ button: 'right' });
@@ -2045,18 +2020,7 @@ try {
       console.log('ok: a message to a channel you are not in reaches it without joining');
     }
 
-    // Side panel can be resized by dragging its left edge
-    const panelBox = (await page.locator('aside.panel').boundingBox())!;
-    const handle = (await page.locator('aside.panel .resize').boundingBox())!;
-    await page.mouse.move(handle.x + 4, handle.y + 200);
-    await page.mouse.down();
-    await page.mouse.move(handle.x - 150, handle.y + 200, { steps: 5 });
-    await page.mouse.up();
-    const grown = (await page.locator('aside.panel').boundingBox())!;
-    assert.ok(Math.abs(grown.width - (panelBox.width + 154)) < 6, `panel resized ${panelBox.width} -> ${grown.width}`);
-    console.log('ok: side panel resizable');
-
-    // The channel list is resizable too (from its right edge)
+    // The channel list is resizable (from its right edge)
     const sideBox = (await page.locator('aside.sidebar').boundingBox())!;
     const sideHandle = (await page.locator('aside.sidebar .resize').boundingBox())!;
     await page.mouse.move(sideHandle.x + 4, sideHandle.y + 300);
@@ -2377,16 +2341,6 @@ try {
     await page.locator('.sidebar .user', { hasText: 'carol' }).locator('.orb .ball').waitFor();
     assert.equal(await page.locator('.chat .msg .orb').count(), 0, 'chat keeps pictures and letters');
     await page.getByRole('button', { name: 'Done', exact: true }).click();
-    // The member list may be closed; one click brings it up
-    const panelWasOpen = await page.locator('aside.panel').count() > 0;
-    const membersPanel = page.locator('aside.panel', { has: page.locator('h2', { hasText: /^Members$/ }) });
-    if (!(await membersPanel.count())) await page.getByTitle('Members').click();
-    await membersPanel.locator('.avatar').first().waitFor();
-    assert.equal(await membersPanel.locator('.orb').count(), 0, 'the member list keeps pictures and letters');
-    if (!panelWasOpen) {
-      await page.getByTitle('Members').click();
-      await page.locator('aside.panel').waitFor({ state: 'detached' });
-    }
     console.log('ok: people shown as spheres');
     // The published role data is never drawn
     assert.equal(await page.locator('img[src^="data:,mumh5roles"]').count(), 0);
@@ -2692,7 +2646,7 @@ try {
         check();
       }), 'bob back in Root');
       const selected = () => page.locator('.sidebar .user[aria-pressed="true"]').count();
-      assert.equal(await page.locator('.selection').count(), 1, `one selection bar (members panel open: ${await page.locator('aside.members').count() > 0})`);
+      assert.equal(await page.locator('.selection').count(), 1, 'one selection bar');
       await page.locator('.sidebar').getByLabel('Move selected people to').focus();
       await page.keyboard.press('Escape');
       assert.equal(await selected(), 0);
@@ -3187,7 +3141,7 @@ try {
   await menuItem('Mute for me').click();
   await bobTile.getByTitle('Muted for me', { exact: true }).waitFor({ state: 'detached' });
   await page.setViewportSize({ width: 1280, height: 800 });
-  await stage.waitFor({ state: 'detached' }); // wide layouts use the member list instead
+  await stage.waitFor({ state: 'detached' }); // wide windows have none while nobody shares
   console.log('ok: voice tiles on small windows show who is talking');
 
   // Display name: changes at once, on the same connection, and the account name stays

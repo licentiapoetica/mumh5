@@ -21,7 +21,6 @@
   ]);
   const ARRANGEMENTS: { id: Arrangement; name: string; note: string }[] = $derived([
     { id: 'side', name: t('appearance.modern'), note: t('appearance.modernNote') },
-    { id: 'classic', name: t('appearance.classic'), note: t('appearance.classicNote') },
     { id: 'stacked', name: t('appearance.stacked'), note: t('appearance.stackedNote') }
   ]);
 
@@ -30,9 +29,9 @@
     store.saveSettings();
   }
 
-  const classicLeft = $derived(store.settings.classicSide === 'left');
+  const listRight = $derived(store.settings.listSide === 'right');
   function placeList(side: 'left' | 'right') {
-    store.settings.classicSide = side;
+    store.settings.listSide = side;
     store.saveSettings();
   }
 
@@ -88,9 +87,9 @@
   {#each ARRANGEMENTS as a (a.id)}
     {@const on = store.settings.arrangement === a.id}
     <button role="radio" aria-checked={on} class:active={on} onclick={() => arrange(a.id)} aria-label={a.name}>
-      <span class="mini lay {a.id}" class:flip={a.id === 'classic' && classicLeft} aria-hidden="true">
+      <span class="mini lay {a.id}" class:flip={listRight} aria-hidden="true">
         <span class="m-rail"><span></span><span></span></span>
-        {#if a.id === 'side' || (a.id === 'classic' && classicLeft)}<span class="m-side"><i></i><i class="sel"></i><i></i></span>{/if}
+        {#if a.id === 'side' && !listRight}<span class="m-side"><i></i><i class="sel"></i><i></i></span>{/if}
         {#if a.id === 'stacked'}
           <span class="m-col">
             <span class="m-side"><i></i><i class="sel"></i></span>
@@ -99,19 +98,18 @@
         {:else}
           <span class="m-chat"><span class="m-head"></span><i class="a"></i><i></i><i class="short"></i><span class="m-box"></span></span>
         {/if}
-        {#if a.id === 'classic' && !classicLeft}<span class="m-side"><i></i><i class="sel"></i><i></i></span>{/if}
-        {#if a.id === 'side'}<span class="m-members"><i></i><i></i></span>{/if}
+        {#if a.id === 'side' && listRight}<span class="m-side"><i></i><i class="sel"></i><i></i></span>{/if}
       </span>
       <span class="name">{a.name}</span>
-      <span class="note">{a.id === 'classic' && classicLeft ? t('appearance.classicLeftNote') : a.note}</span>
+      <span class="note">{a.note}</span>
     </button>
   {/each}
 </div>
-{#if store.settings.arrangement === 'classic'}
-  <span class="pick-label" id="classic-side">{t('appearance.channelList')}</span>
-  <div class="shades pick" role="group" aria-labelledby="classic-side">
+{#if store.settings.arrangement === 'side'}
+  <span class="pick-label" id="list-side">{t('appearance.channelList')}</span>
+  <div class="shades pick" role="group" aria-labelledby="list-side">
     {#each ['left', 'right'] as const as k (k)}
-      <button class:on={store.settings.classicSide === k} aria-pressed={store.settings.classicSide === k} onclick={() => placeList(k)}>{k === 'left' ? t('common.left') : t('common.right')}</button>
+      <button class:on={store.settings.listSide === k} aria-pressed={store.settings.listSide === k} onclick={() => placeList(k)}>{k === 'left' ? t('common.left') : t('common.right')}</button>
     {/each}
   </div>
 {/if}
@@ -204,9 +202,7 @@
   .m-col { flex: 1; display: flex; flex-direction: column; min-width: 0; }
   .m-col .m-chat { flex: 1; }
   .m-col .m-side { width: auto; height: 34%; flex: none; padding: 5px; gap: 4px; border-bottom: 1px solid var(--line); }
-  .m-members { width: 18%; background: var(--bg-1); display: flex; flex-direction: column; gap: 5px; padding: 8px 4px; border-left: 1px solid var(--line); }
-  .m-members i { height: 4px; background: var(--text-faint); width: 80%; }
-  .lay.classic:not(.flip) .m-side { border-left: 1px solid var(--line); }
+  .lay.side.flip .m-side { border-left: 1px solid var(--line); }
   .pick-label { display: block; margin: 16px 0 6px; font-size: 13px; font-weight: 600; color: var(--text-dim); }
   .shades.pick { display: inline-flex; }
   .shades.pick button { min-width: 72px; min-height: var(--control-h); }

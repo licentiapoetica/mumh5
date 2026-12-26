@@ -1,5 +1,4 @@
 import { MAX_DISPLAY_NAME } from '../core/display-name.ts';
-import { userLists } from './user-selection.svelte.ts';
 import { session, sessions, type Session } from './session.svelte.ts';
 import { share } from './share.svelte.ts';
 import { ui } from './ui.svelte.ts';
@@ -157,7 +156,7 @@ export function channelMenu(c: Channel): MenuItem[] {
     { header: true, label: c.name || t('userBar.root') },
     ...open,
     ...(!session.isText(c.id) ? [{ label: t('menu.selectPeople'), disabled: session.movingUsers || !session.usersIn(c.id).length,
-      action: () => { userLists.last = 'tree'; session.selectChannelUsers(c.id); } }] : []),
+      action: () => session.selectChannelUsers(c.id) }] : []),
     ...(hasDescription(c) ? [{ label: t('tree.showDescription'), action: () => { ui.pinnedChannel = null; toggleDescription(c.id); } }] : []),
     { separator: true, label: '' },
     { label: session.isExpanded(c.id) ? t('tree.collapse') : t('tree.expand'), action: () => session.toggleExpanded(c.id), disabled: c.id === 0 },

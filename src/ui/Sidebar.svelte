@@ -18,7 +18,7 @@
   import { t } from '../lib/i18n.svelte.ts';
 
   // resizable: false in the phone drawer, which keeps a fixed width
-  // handleEdge: which side the resize handle sits on (left when the list is on the right, classic layout)
+  // handleEdge: which side the resize handle sits on (left when the list is on the right)
   // fill: take the whole area (stacked layout, where the parent sizes it)
   // serverButton: the current server leads the header while the server list is hidden
   // chats: list private chats here; where the chat shows them as tabs it is off
@@ -131,7 +131,7 @@
   <!-- The background starts under the header with the connection wave -->
   <div class="tree-bg" data-background>
     <Background area="tree" />
-    <div class="scroll" data-user-list="tree" role="presentation" oncontextmenu={listMenu} onkeydown={channelKeys}>
+    <div class="scroll" role="presentation" oncontextmenu={listMenu} onkeydown={channelKeys}>
       {#if session.status === 'connected'}
         <ul class="tree">
           {#each roots as c (c.id)}<ChannelNode channel={c} {onnavigate} />{/each}
@@ -154,7 +154,7 @@
             {/each}
           </ul>
         {/if}
-        <UserSelection list="tree" visibleIds={visiblePeople} />
+        <UserSelection visibleIds={visiblePeople} />
       {/if}
     </div>
   </div>

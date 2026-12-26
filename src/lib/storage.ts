@@ -62,6 +62,13 @@ export function changedFrom<T extends object>(value: T, defaults: T): Partial<T>
   return Object.fromEntries(Object.entries(value).filter(([k, v]) => !same(v, (defaults as Record<string, unknown>)[k]))) as Partial<T>;
 }
 
+/** Classic was a layout of its own; it is Modern with the channel list on the side chosen for it (right by default). */
+export function fromClassic<T extends { arrangement: string; listSide: string }>(settings: T): T {
+  const { classicSide, ...rest } = settings as T & { classicSide?: string };
+  const kept = rest as unknown as T;
+  return settings.arrangement === 'classic' ? { ...kept, arrangement: 'side', listSide: classicSide === 'left' ? 'left' : 'right' } : kept;
+}
+
 /** Whether these keys of `value` hold their defaults. */
 export function atDefaults<T extends object>(value: T, defaults: T, keys: (keyof T)[]): boolean {
   return keys.every(k => same(value[k], defaults[k]));

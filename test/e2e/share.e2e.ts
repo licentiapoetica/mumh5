@@ -242,7 +242,8 @@ try {
     const map = document.querySelector('.spot .map')!.getBoundingClientRect(), seen = document.querySelector('.spot .seen')!.getBoundingClientRect();
     return { w: seen.width / map.width, h: seen.height / map.height, x: (seen.left - map.left) / map.width };
   });
-  const at = { x: spotBox.x + spotBox.width * 0.3, y: spotBox.y + spotBox.height * 0.4 };
+  // The view is wider than the picture: near enough to its middle, and zoomed until it fills the width
+  const at = { x: spotBox.x + spotBox.width * 0.4, y: spotBox.y + spotBox.height * 0.4 };
   const before = await under(at.x, at.y);
   await bob.page.mouse.move(at.x, at.y);
   // The panel only appears once zoomed, not on hover
@@ -255,7 +256,7 @@ try {
   await bob.page.mouse.move(spotBox.x + spotBox.width / 2, spotBox.y - 60);
   await bob.page.waitForFunction(() => getComputedStyle(document.querySelector('.spot .zoom-btn')!).visibility === 'hidden');
   await bob.page.mouse.move(at.x, at.y);
-  await bob.page.mouse.wheel(0, -400);
+  await bob.page.mouse.wheel(0, -800);
   await bob.page.waitForFunction(() => Number((document.querySelector('.spot .zoom input') as HTMLInputElement).value) > 1, null, { timeout: 3000 });
   const level = Math.round(Number(await slider.inputValue()) * 100);
   const after = await under(at.x, at.y);
