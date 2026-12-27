@@ -513,8 +513,8 @@ class Sounds {
       const finished = () => { if (generation === this.generation) this.stop(); };
       for (const type of ['ended', 'error', 'pause']) el.addEventListener(type, finished, { once: true });
       el.volume = Math.max(0, Math.min(1, this.settings.volume));
-      const sink = voice.settings.outputDevice;
-      if (sink && sink !== 'default' && el.setSinkId) await el.setSinkId(sink).catch(() => {});
+      const sink = voice.sink;
+      if (sink && el.setSinkId) await el.setSinkId(sink).catch(() => {});
       if (generation !== this.generation) return;
       if (!force && (!this.settings.enabled || !this.isOn(ev))) { this.stop(); return; }
       await el.play();

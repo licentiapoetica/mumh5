@@ -170,6 +170,10 @@
       node.volume = store.settings.shareVolume;
       node.muted = store.settings.shareVolume === 0;
     });
+    $effect(() => {
+      const sink = voice.sink;
+      (node as HTMLMediaElement & { setSinkId?: (id: string) => Promise<void> }).setSinkId?.(sink).catch(() => { /* the system's device then */ });
+    });
   }
   const focusWatch = $derived(focus != null ? watchOf(focus) : undefined);
 

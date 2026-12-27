@@ -7,6 +7,7 @@ import denoiseUrl from './denoise.worklet.ts?worker&url';
 import { loadDeepFilter } from './denoise-load.ts';
 import { MicSilence, describeSamples } from './mic-silence.ts';
 import { encodeVoice, decodeVoice } from '../../core/voice-packet.ts';
+import { VoiceOrder, opusFrames, type Ordered } from '../../core/voice-order.ts';
 import type { MumbleClient } from '../../core/client.ts';
 import { atDefaults, changedFrom, load, save } from '../storage.ts';
 import { desktop } from '../native.ts';
@@ -81,7 +82,20 @@ const PACKET_OVERHEAD_BYTES = 60;
 
 export const userKey = (u: { hash: string; name: string }) => u.hash || `name:${u.name}`;
 
+// How long a packet may wait for one that is missing before it. Short, since most missing packets
+// are lost and waiting drains the playback buffer; longer, with a buffer to match, once packets
+// turn out to arrive late.
+const WAIT_MS = 10, MAX_WAIT_MS = 40, WAIT_CALM_MS = 60000;
+
 export interface DeviceInfo { id: string; label: string }
+
+interface Incoming {
+  decoder: AudioDecoder | WasmDecoder;
+  order: VoiceOrder<Uint8Array>;
+  gaps: Map<number, number>;   // by packet timestamp: samples lost before it, until it is decoded
+  timer: ReturnType<typeof setTimeout> | null;   // speaking ends
+  wait: ReturnType<typeof setTimeout> | null;    // a missing packet is given up
+}
 
 class VoiceEngine {
   settings = $state<VoiceSettings>(load('mumh5.voice', structuredClone(defaults)));
@@ -89,7 +103,16 @@ class VoiceEngine {
   outputDevices = $state<DeviceInfo[]>([]);
   running = $state(false);
   micOpen = $state(false);     // the microphone is held right now
-  error = $state('');
+  // Each part reports its own trouble, so one that works does not hide another that does not
+  private engineError = $state('');
+  private inputError = $state('');
+  private outputError = $state('');
+  get error(): string { return this.engineError || this.inputError || this.outputError; }
+  // The chosen device is not there: the system's default stands in until it is back
+  inputMissing = $state(false);
+  outputMissing = $state(false);
+  // The output for everything that plays, as setSinkId wants it
+  get sink(): string { return this.outputMissing || this.settings.outputDevice === 'default' ? '' : this.settings.outputDevice; }
   denoise = $state<DenoiseState>('off');
   level = $state(-100);        // current input level, dBFS
   transmitting = $state(false);
@@ -118,7 +141,7 @@ class VoiceEngine {
   // The browser's Opus codec (WebCodecs), or our own in WebAssembly where the browser has none
   private opus: Opus | null = null;
   private encoder: AudioEncoder | WasmEncoder | null = null;
-  private decoders = new Map<number, { decoder: AudioDecoder | WasmDecoder; lastFrame: number; timer: ReturnType<typeof setTimeout> | null }>();
+  private decoders = new Map<number, Incoming>();
   private client: MumbleClient | null = null;
   private sessionGains = new Map<number, number>();
   private unsubscribe: (() => void)[] = [];
@@ -158,7 +181,7 @@ class VoiceEngine {
     });
     window.addEventListener('pointerdown', wake, { passive: true });
     window.addEventListener('keydown', wake, { passive: true });
-    navigator.mediaDevices?.addEventListener('devicechange', () => { this.refreshDevices(); this.checkMicDevice(); });
+    navigator.mediaDevices?.addEventListener('devicechange', () => { void this.onDevices(); });
   }
 
   save(): void {
@@ -178,10 +201,11 @@ class VoiceEngine {
     Object.assign(this.settings, patch);
     this.save();
     if ('inputGain' in patch && this.inputGainNode) this.inputGainNode.gain.value = this.settings.inputGain;
-    if ('outputVolume' in patch && this.outputGainNode) this.outputGainNode.gain.value = this.settings.outputVolume;
-    if ('jitterMs' in patch) this.playback?.port.postMessage({ jitterMs: this.settings.jitterMs });
+    if ('outputVolume' in patch) this.playback?.port.postMessage({ volume: this.settings.outputVolume });
+    if ('jitterMs' in patch) this.playback?.port.postMessage({ jitterMs: this.bufferMs });
     if ('keepAwake' in patch) this.syncAwake();
-    if ('outputDevice' in patch) this.applyOutputDevice();
+    if ('inputDevice' in patch) this.inputMissing = false;
+    if ('outputDevice' in patch) { this.outputMissing = false; this.applyOutputDevice(); }
     if ('bitrate' in patch || 'frameMs' in patch) this.configureEncoder();
     if ('noiseSuppression' in patch || 'noiseEngine' in patch) {
       // A new choice gets a new try after a failure
@@ -207,6 +231,47 @@ class VoiceEngine {
     };
     this.inputDevices = map('audioinput');
     this.outputDevices = map('audiooutput');
+    // Before the microphone is allowed, browsers hide the ids, which says nothing about a device
+    const missing = (kind: MediaDeviceKind, id: string) =>
+      id !== 'default' && all.some(d => d.kind === kind && d.deviceId) && !all.some(d => d.kind === kind && d.deviceId === id);
+    this.inputMissing = missing('audioinput', this.settings.inputDevice);
+    const gone = missing('audiooutput', this.settings.outputDevice);
+    if (gone === this.outputMissing) return;
+    this.outputMissing = gone;
+    connLog.add(gone ? 'chosen output device is gone, using the default' : 'chosen output device is back');
+    await this.applyOutputDevice();
+  }
+
+  private async onDevices(): Promise<void> {
+    await this.refreshDevices().catch(() => {});
+    await this.checkMicDevice();
+  }
+
+  private lastLook = 0;
+  private lastResume = 0;
+
+  // Two things the browser leaves to us. A device that comes back may be announced before the sound
+  // server has it, which Chromium then never reports, so a missing one is looked for. And losing
+  // the output in use suspends the whole audio context, the microphone with it.
+  private tendDevices(now: number): void {
+    if ((this.inputMissing || this.outputMissing) && now - this.lastLook > 3000) {
+      this.lastLook = now;
+      void this.refreshDevices().then(() => this.useReturnedMic()).catch(() => {});
+    }
+    if (this.ctx?.state === 'suspended' && now - this.lastResume > 1000) {
+      this.lastResume = now;
+      this.ctx.resume().catch(() => {});
+    }
+  }
+
+  // Goes back to the chosen microphone when the default stands in for it and it is there again
+  private useReturnedMic(): boolean {
+    const chosen = this.settings.inputDevice;
+    const id = this.stream?.getAudioTracks()[0]?.getSettings().deviceId;
+    if (chosen === 'default' || !id || id === chosen || !this.inputDevices.some(d => d.id === chosen)) return false;
+    connLog.add('chosen microphone is back, opening it');
+    this.reopenNow();
+    return true;
   }
 
   // ─── Screen wake lock ───────────────────────────────────────────────────────
@@ -231,12 +296,23 @@ class VoiceEngine {
 
   // ─── Lifecycle ──────────────────────────────────────────────────────────────
 
+  private starting: { run: number; done: Promise<void> } | null = null;
+  private run = 0;               // raised by every stop, so a start still under way notices
+
   // Starts the audio graph; safe to call repeatedly
-  async start(): Promise<void> {
+  start(): Promise<void> {
+    if (this.starting?.run === this.run) return this.starting.done;
+    const starting = { run: this.run, done: this.boot(this.run) };
+    this.starting = starting;
+    return starting.done.finally(() => { if (this.starting === starting) this.starting = null; });
+  }
+
+  private async boot(run: number): Promise<void> {
     // A stop still closing the old context (a reconnect right after a drop) must finish first
     await this.pendingStop;
-    if (this.ctx) return;
-    this.error = '';
+    const stopped = () => run !== this.run;
+    if (stopped() || this.ctx) return;
+    this.engineError = '';
     try {
       const builtIn = typeof AudioEncoder !== 'undefined' && typeof AudioDecoder !== 'undefined' &&
         (await AudioEncoder.isConfigSupported(this.encoderConfig()).catch(() => ({ supported: false }))).supported;
@@ -251,15 +327,18 @@ class VoiceEngine {
           throw new Error(t('voice.noOpus', { error: (e as Error).message }));
         }
       }
+      if (stopped()) return;
       const ctx = new AudioContext({ sampleRate: SAMPLE_RATE, latencyHint: 'interactive' });
       this.ctx = ctx;
       await ctx.audioWorklet.addModule(captureUrl);
       await ctx.audioWorklet.addModule(playbackUrl);
+      if (stopped()) return;
 
-      this.outputGainNode = new GainNode(ctx, { gain: this.settings.outputVolume });
+      this.outputGainNode = new GainNode(ctx);
       this.playback = new AudioWorkletNode(ctx, 'mumh5-playback', { numberOfInputs: 0, outputChannelCount: [2] });
-      this.playback.port.onmessage = e => this.onLevels(e.data.levels);
-      this.playback.port.postMessage({ jitterMs: this.settings.jitterMs });
+      this.wait = WAIT_MS;
+      this.playback.port.postMessage({ jitterMs: this.bufferMs });
+      this.playback.port.postMessage({ volume: this.settings.outputVolume });
       for (const [s, g] of this.sessionGains) this.playback.port.postMessage({ session: s, gain: g });
       this.playback.connect(this.outputGainNode).connect(ctx.destination);
       this.direct = true;
@@ -275,6 +354,7 @@ class VoiceEngine {
         if ((ctx.state as string) === 'interrupted') ctx.resume().catch(() => {});
       });
       await this.applyOutputDevice();
+      if (stopped()) return;
       // Not awaited: a browser may hold the request while the tab is hidden, and the watchdog
       // opens the microphone later if it did not come
       void this.syncInput();
@@ -289,7 +369,9 @@ class VoiceEngine {
       this.syncDenoise();
       await this.refreshDevices();
     } catch (e) {
-      this.error = (e as Error).message;
+      // Stopped meanwhile: the error is about the closed context, and a newer engine may run
+      if (stopped()) return;
+      this.engineError = (e as Error).message;
       await this.stop();
     }
   }
@@ -297,10 +379,17 @@ class VoiceEngine {
   private pendingStop: Promise<void> | null = null;
 
   stop(): Promise<void> {
-    return this.pendingStop = this.halt();
+    const earlier = this.pendingStop, halted = this.halt();
+    return this.pendingStop = Promise.all([earlier, halted]).then(() => {});
+  }
+
+  // For whoever started the engine without a connection (the settings): ends it unless voice uses it
+  stopUnused(): void {
+    if (!this.client) void this.stop();
   }
 
   private async halt(): Promise<void> {
+    this.run++;
     this.endTransmission();
     if (this.levelTimer) clearInterval(this.levelTimer);
     this.levelTimer = null;
@@ -312,7 +401,7 @@ class VoiceEngine {
     // A request still out belongs to this graph; the next start asks anew
     this.inputRequest++;
     this.openingSince = 0;
-    for (const d of this.decoders.values()) { try { d.decoder.close(); } catch { /* closed */ } }
+    for (const d of this.decoders.values()) this.closeIncoming(d);
     this.decoders.clear();
     try { this.encoder?.close(); } catch { /* closed */ }
     this.encoder = null;
@@ -321,10 +410,10 @@ class VoiceEngine {
     // A device that was too slow stays on the browser's filter until the setting changes
     if (this.denoise !== 'overloaded') this.denoise = 'off';
     this.stopOutputElement();
-    await this.ctx?.close().catch(() => {});
+    // Let go of everything before waiting, so an engine started meanwhile keeps its own
+    const ctx = this.ctx;
     this.ctx = null;
-    // Kept, it would let a later routeMic connect this closed context's nodes into the next one
-    this.inputGainNode = null;
+    this.outputGainNode = this.inputGainNode = null;
     this.capture = this.playback = null;
     this.running = false;
     androidVoiceStop();
@@ -332,6 +421,7 @@ class VoiceEngine {
     this.transmitting = false;
     this.talking = {};
     this.level = -100;
+    await ctx?.close().catch(() => {});
   }
 
   private wasSilent = false;
@@ -378,6 +468,8 @@ class VoiceEngine {
     if (!this.ctx || !this.inputGainNode) return;
     // The graph this request is for; a stop and a new start can replace it while the browser answers
     const ctx = this.ctx, gain = this.inputGainNode;
+    // Nothing more comes from the old microphone; the new one starts its own transmission
+    this.endTransmission();
     this.source?.disconnect();
     this.source = null;
     this.stream?.getTracks().forEach(t => t.stop());
@@ -389,21 +481,29 @@ class VoiceEngine {
     // Only the newest request counts, also for the time it took
     const request = ++this.inputRequest;
     const since = this.openingSince = performance.now();
+    const chosen = s.inputDevice && s.inputDevice !== 'default' ? s.inputDevice : null;
+    const open = (id: string | null) => navigator.mediaDevices.getUserMedia({
+      audio: {
+        deviceId: id ? { exact: id } : undefined,
+        echoCancellation: s.echoCancellation,
+        noiseSuppression: browserNoise,
+        autoGainControl: s.autoGainControl,
+        channelCount: 1,
+        sampleRate: SAMPLE_RATE
+      }
+    });
     try {
-      stream = await navigator.mediaDevices.getUserMedia({
-        audio: {
-          deviceId: s.inputDevice && s.inputDevice !== 'default' ? { exact: s.inputDevice } : undefined,
-          echoCancellation: s.echoCancellation,
-          noiseSuppression: browserNoise,
-          autoGainControl: s.autoGainControl,
-          channelCount: 1,
-          sampleRate: SAMPLE_RATE
-        }
+      stream = await open(chosen).catch(e => {
+        // Unplugged: the default stands in. onDevices goes back once the chosen one returns.
+        const gone = chosen && ['OverconstrainedError', 'NotFoundError'].includes((e as Error).name);
+        if (!gone || request !== this.inputRequest) throw e;
+        connLog.add('chosen microphone is not there, using the default');
+        return open(null);
       });
     } catch (e) {
       if (request !== this.inputRequest) return;
       this.openingSince = 0;
-      this.error = t('voice.micUnavailable', { error: (e as Error).message });
+      this.inputError = t('voice.micUnavailable', { error: (e as Error).message || (e as Error).name });
       connLog.add(`microphone unavailable (${(e as Error).name})${document.hidden ? ' while the page was hidden' : ''}`);
       return;
     }
@@ -432,7 +532,7 @@ class VoiceEngine {
     this.micNoise = browserNoise;
     this.micOpen = true;
     // A silent microphone stays reported until sound comes (onSilence)
-    if (this.error !== t('voice.micSilent')) this.error = '';
+    if (this.inputError !== t('voice.micSilent')) this.inputError = '';
     this.source = ctx.createMediaStreamSource(this.stream);
     this.source.connect(gain);
     this.refreshDevices();
@@ -445,11 +545,25 @@ class VoiceEngine {
   private async checkMicDevice(): Promise<void> {
     const track = this.stream?.getAudioTracks()[0];
     const id = track?.getSettings().deviceId;
-    if (!track || !id) return connLog.add('audio devices changed');
+    if (!track) {
+      connLog.add('audio devices changed');
+      // The one that was missing may be here now
+      if (this.running && !this.openingSince && this.micWanted()) this.reopenNow();
+      return;
+    }
+    if (!id) return connLog.add('audio devices changed');
+    if (this.useReturnedMic()) return;
     const all = await navigator.mediaDevices.enumerateDevices().catch(() => null);
     if (!all || this.stream?.getAudioTracks()[0] !== track) return;
     if (all.some(d => d.kind === 'audioinput' && d.deviceId === id)) return connLog.add('audio devices changed');
     connLog.add('audio devices changed, the microphone in use is gone, opening it again');
+    this.reopenNow();
+  }
+
+  // Without the wait between tries: something changed, so this one can work
+  private reopenNow(): void {
+    this.autoOpens = 0;
+    this.lastHeal = -Infinity;
     this.reopenInput();
   }
 
@@ -610,7 +724,7 @@ class VoiceEngine {
   // whenever the element is paused (blocked autoplay, or the system took the audio).
   private wantsOutputElement(ctx: AudioContext): boolean {
     if (android && !inAndroidShell()) return true;
-    return this.settings.outputDevice !== 'default' && !('setSinkId' in ctx) && 'setSinkId' in HTMLMediaElement.prototype;
+    return !!this.sink && !('setSinkId' in ctx) && 'setSinkId' in HTMLMediaElement.prototype;
   }
 
   // Not played here: the device is set first, so nothing starts on the wrong one
@@ -661,8 +775,9 @@ class VoiceEngine {
   }
 
   private async applyOutputDevice(): Promise<void> {
-    const device = this.settings.outputDevice === 'default' ? '' : this.settings.outputDevice;
+    const device = this.sink;
     const ctx = this.ctx as (AudioContext & { setSinkId?: (id: string) => Promise<void> }) | null;
+    this.outputError = '';
     if (ctx) {
       const want = this.wantsOutputElement(ctx);
       if (want && !this.outputEl) this.startOutputElement(ctx);
@@ -674,7 +789,7 @@ class VoiceEngine {
         if (el.setSinkId) await el.setSinkId(device);
       } catch (e) {
         // Only the element carries voice where the context cannot change its device
-        if (!ctx?.setSinkId) this.error = t('voice.outputUnavailable', { error: (e as Error).message });
+        if (!ctx?.setSinkId) this.outputError = t('voice.outputUnavailable', { error: (e as Error).message });
       }
       if (this.outputEl === el && el.paused) el.play().catch(e => this.mediaNote(`blocked (${(e as Error).name}), waiting for a tap`));
     }
@@ -682,7 +797,7 @@ class VoiceEngine {
     try {
       await ctx.setSinkId(device);
     } catch (e) {
-      this.error = t('voice.outputUnavailable', { error: (e as Error).message });
+      this.outputError = t('voice.outputUnavailable', { error: (e as Error).message });
     }
   }
 
@@ -746,7 +861,7 @@ class VoiceEngine {
       sampleRate: SAMPLE_RATE,
       numberOfChannels: 1,
       bitrate: this.effectiveBitrate || this.allowedBitrate(),
-      opus: { frameDuration: this.settings.frameMs * 1000, complexity: 10, useinbandfec: true, usedtx: false }
+      opus: { frameDuration: this.settings.frameMs * 1000, complexity: 10, usedtx: false }
     } as AudioEncoderConfig;
   }
 
@@ -762,7 +877,7 @@ class VoiceEngine {
       output: chunk => this.onEncoded(chunk),
       // A browser may take back the codec of a tab in the background that sat idle (quiet in voice
       // activity mode); onFrame builds a new one when speech starts. Only real faults are shown.
-      error: e => { if (e.name !== 'QuotaExceededError') this.error = `Encoder: ${e.message}`; }
+      error: e => { if (e.name !== 'QuotaExceededError') this.engineError = `Encoder: ${e.message}`; }
     });
     encoder.configure(this.encoderConfig());
     this.encoder = encoder;
@@ -773,7 +888,7 @@ class VoiceEngine {
   private lastFrameAt = 0;       // when the capture worklet last delivered audio
   private lastSentAt = 0;        // when a voice packet last left
   private talkingSince = 0;
-  private lastHeal = 0;
+  private lastHeal = -Infinity;
   private rebuilds = 0;          // audio engine restarts since the microphone last opened
   private lastRms = 0;           // of the last capture frame; NaN when it held samples that are not a number
   private inputRequest = 0;      // counts microphone requests; an answer to an older one is dropped
@@ -792,6 +907,7 @@ class VoiceEngine {
   // although it is open), and speech that reaches the encoder but never leaves
   private watchdog(): void {
     const now = performance.now();
+    this.tendDevices(now);
     // Wanted but not open: the request failed or was held while the page was hidden (a reconnect
     // that happened in the background), or never came. Only tried with the page visible, where the
     // browser answers; a request still out after 10 s is tried again.
@@ -810,9 +926,9 @@ class VoiceEngine {
         this.rebuilds++;
         connLog.add('microphone requests unanswered, restarting the audio engine');
         void this.rebuild();
-      } else if (unanswered && !this.error) {
+      } else if (unanswered && !this.inputError) {
         connLog.add('microphone requests still unanswered after restarting the audio engine');
-        this.error = t('voice.micStuck');
+        this.inputError = t('voice.micStuck');
       }
     }
     if (this.micOpen && this.ctx?.state === 'running' && now - this.lastFrameAt > 2000) {
@@ -834,8 +950,7 @@ class VoiceEngine {
       if (this.client !== client || this.ctx !== ctx) return;
       if (report === 'reopen') {
         connLog.add(`microphone gives only silence (${found}), opening it again`);
-        this.lastHeal = 0;
-        this.reopenInput();
+        this.reopenNow();
       } else {
         // What a reload renews: the audio context, the noise model and the microphone
         connLog.add(`microphone still gives only silence (${found}), restarting the audio engine`);
@@ -843,10 +958,10 @@ class VoiceEngine {
       }
     } else if (report === 'stuck') {
       connLog.add(`microphone still gives only silence after restarting the audio engine (${this.noiseState()})`);
-      this.error = t('voice.micSilent');
+      this.inputError = t('voice.micSilent');
     } else if (report === 'back') {
       connLog.add('microphone gives audio again');
-      if (this.error === t('voice.micSilent')) this.error = '';
+      if (this.inputError === t('voice.micSilent')) this.inputError = '';
     }
   }
 
@@ -866,7 +981,7 @@ class VoiceEngine {
     if (!this.ctx || now - this.lastRebuild < 1000) return false;
     this.lastRebuild = now;
     connLog.add(`encoder rebuilt: ${why}`);
-    try { this.configureEncoder(); } catch (e) { this.error = `Encoder: ${(e as Error).message}`; }
+    try { this.configureEncoder(); } catch (e) { this.engineError = `Encoder: ${(e as Error).message}`; }
     return this.encoder?.state === 'configured';
   }
 
@@ -908,7 +1023,8 @@ class VoiceEngine {
       this.lastMutedReminder = now;
       this.onTalkingWhileMuted?.();
     }
-    wanted &&= this.canTalk() && this.encoderReady();
+    // Not while testing: that is for your own ears. Frames of a closed microphone may still arrive.
+    wanted &&= this.micOpen && !this.testing && this.canTalk() && this.encoderReady();
 
     if (wanted && !this.open) { this.open = true; this.transmitting = true; this.talkingSince = this.lastSentAt = performance.now(); }
     if (!wanted && this.open) { this.endTransmission(); return; }
@@ -940,6 +1056,7 @@ class VoiceEngine {
     const client = this.client;
     if (!client) return;
     this.lastSentAt = performance.now();
+    if (this.engineError) this.engineError = '';  // it works again
     client.sendVoice(encodeVoice({ target: 0, frame: this.frameCounter, opus, last }, client.protobufVoice));
     this.frameCounter += this.settings.frameMs / 10;
     this.stats.sent++;
@@ -987,81 +1104,128 @@ class VoiceEngine {
     const user = this.client?.users.get(p.session);
     if (user && this.settings.localMutes[userKey(user)]) return;
 
-    let d = this.decoders.get(p.session);
-    if (!d) {
-      const session = p.session;
-      let decoder: AudioDecoder | WasmDecoder;
-      if (this.opus) decoder = new WasmDecoder(this.opus);
-      else {
-        decoder = new AudioDecoder({
-          output: data => this.onDecoded(session, data),
-          error: () => this.replaceDecoder(session, 'decoder failed')
-        });
-        decoder.configure({ codec: 'opus', sampleRate: SAMPLE_RATE, numberOfChannels: 1 });
-      }
-      d = { decoder, lastFrame: -1, timer: null };
-      this.decoders.set(session, d);
-      if (user) this.setSessionGain(session, this.settings.userVolumes[userKey(user)] ?? 1);
-    }
-    // The browser took the decoder back (a tab in the background): start a new one
-    if (d.decoder instanceof WasmDecoder === false && (d.decoder as AudioDecoder).state === 'closed') {
-      this.replaceDecoder(p.session, 'decoder was closed');
-      return this.receive(raw);
-    }
-    if (d.lastFrame >= 0 && p.frame > d.lastFrame + 6 && p.frame - d.lastFrame < 500) this.stats.lost++;
-    d.lastFrame = p.frame;
+    const d = this.incoming(p.session);
+    const now = performance.now(), late = d.order.late;
+    this.decode(p.session, d, d.order.push(p.opus, p.frame, opusFrames(p.opus), p.last, now, this.wait));
+    if (d.order.late > late) this.setWait(Math.min(MAX_WAIT_MS, this.wait + 10), now);
+    else if (this.wait > WAIT_MS && now - this.waitSetAt > WAIT_CALM_MS) this.setWait(this.wait - 10, now);
+    if (d.wait) clearTimeout(d.wait);
+    d.wait = d.order.waiting ? setTimeout(() => {
+      d.wait = null;
+      if (this.decoders.get(p.session) === d) this.decode(p.session, d, d.order.due(Infinity, 0));
+    }, this.wait) : null;
 
-    if (p.opus.length) {
-      if (d.decoder instanceof WasmDecoder) {
-        const pcm = d.decoder.decode(p.opus);
-        if (pcm) {
-          this.stats.decoded++;
-          this.playback?.port.postMessage({ session: p.session, pcm }, [pcm.buffer]);
-        }
-      } else {
-        try { d.decoder.decode(new EncodedAudioChunk({ type: 'key', timestamp: p.frame * 10000, data: p.opus })); }
-        catch { this.replaceDecoder(p.session, 'decoder failed'); }
-      }
-    }
     if (!this.talking[p.session]) this.talking[p.session] = true;
     if (d.timer) clearTimeout(d.timer);
     // Speaking ends with the terminator, or when packets stop arriving
-    d.timer = setTimeout(() => { delete this.talking[p.session]; }, p.last ? this.settings.jitterMs + 60 : 400);
+    d.timer = setTimeout(() => { delete this.talking[p.session]; }, p.last ? this.bufferMs + 60 : 400);
+  }
+
+  private wait = WAIT_MS;
+  private waitSetAt = 0;
+
+  // The buffer grows with the wait, so waiting does not make it run dry
+  private setWait(ms: number, now: number): void {
+    this.waitSetAt = now;
+    if (ms === this.wait) return;
+    this.wait = ms;
+    this.playback?.port.postMessage({ jitterMs: this.bufferMs, network: true });
+  }
+
+  private get bufferMs(): number { return this.settings.jitterMs + this.wait - WAIT_MS; }
+
+  private incoming(session: number): Incoming {
+    const known = this.decoders.get(session);
+    if (known) return known;
+    const d: Incoming = { decoder: this.makeDecoder(session), order: new VoiceOrder(), gaps: new Map(), timer: null, wait: null };
+    this.decoders.set(session, d);
+    const user = this.client?.users.get(session);
+    if (user) this.setSessionGain(session, this.settings.userVolumes[userKey(user)] ?? 1);
+    return d;
+  }
+
+  private makeDecoder(session: number): AudioDecoder | WasmDecoder {
+    if (this.opus) return new WasmDecoder(this.opus);
+    const decoder: AudioDecoder = new AudioDecoder({
+      output: data => this.onDecoded(session, data),
+      error: () => { if (this.decoders.get(session)?.decoder === decoder) this.replaceDecoder(session, 'decoder failed'); }
+    });
+    decoder.configure({ codec: 'opus', sampleRate: SAMPLE_RATE, numberOfChannels: 1 });
+    return decoder;
+  }
+
+  private decode(session: number, d: Incoming, packets: Ordered<Uint8Array>[]): void {
+    for (const p of packets) {
+      if (p.gap) this.stats.lost++;
+      const gap = p.gap * FRAME;
+      if (d.decoder instanceof WasmDecoder) {
+        const pcm = d.decoder.decode(p.item);
+        if (pcm) this.play(session, pcm, gap);
+        if (p.last) this.playback?.port.postMessage({ end: session });
+        continue;
+      }
+      // The browser took the decoder back (a tab in the background): start a new one
+      if (d.decoder.state === 'closed') this.replaceDecoder(session, 'decoder was closed');
+      const decoder = d.decoder;
+      try {
+        const timestamp = p.frame * 10000;
+        if (p.item.length) {
+          if (gap) d.gaps.set(timestamp, gap);
+          decoder.decode(new EncodedAudioChunk({ type: 'key', timestamp, data: p.item }));
+        }
+        // The end counts once everything before it is decoded
+        if (p.last) decoder.flush().then(() => {
+          d.gaps.clear();
+          if (this.decoders.get(session) === d) this.playback?.port.postMessage({ end: session });
+        }).catch(() => { /* closed meanwhile */ });
+      } catch { this.replaceDecoder(session, 'decoder failed'); }
+    }
+  }
+
+  private play(session: number, pcm: Float32Array<ArrayBuffer>, gap: number): void {
+    this.stats.decoded++;
+    this.playback?.port.postMessage({ session, pcm, gap }, [pcm.buffer]);
   }
 
   private onDecoded(session: number, data: AudioData): void {
     const pcm = new Float32Array(data.numberOfFrames);
     data.copyTo(pcm, { planeIndex: 0, format: 'f32-planar' });
+    const gaps = this.decoders.get(session)?.gaps, gap = gaps?.get(data.timestamp) ?? 0;
+    gaps?.delete(data.timestamp);
     data.close();
-    this.stats.decoded++;
-    this.playback?.port.postMessage({ session, pcm }, [pcm.buffer]);
+    this.play(session, pcm, gap);
   }
 
   private lastDecoderLog = 0;
 
-  // The one way to replace a closed or failing decoder: dropped here, made again on the next packet
+  // The one way to replace a closed or failing decoder. The order of the packets goes on.
   private replaceDecoder(session: number, why: string): void {
     const now = performance.now();
     if (now - this.lastDecoderLog >= 1000) {
       this.lastDecoderLog = now;
       connLog.add(`${why}, replacing it`);
     }
-    this.dropSession(session);
+    const d = this.decoders.get(session);
+    if (!d) return;
+    try { d.decoder.close(); } catch { /* closed */ }
+    d.gaps.clear();
+    d.decoder = this.makeDecoder(session);
+  }
+
+  private closeIncoming(d: Incoming): void {
+    if (d.timer) clearTimeout(d.timer);
+    if (d.wait) clearTimeout(d.wait);
+    try { d.decoder.close(); } catch { /* closed */ }
   }
 
   private dropSession(session: number): void {
     const d = this.decoders.get(session);
     if (d) {
-      if (d.timer) clearTimeout(d.timer);
-      try { d.decoder.close(); } catch { /* closed */ }
+      this.closeIncoming(d);
       this.decoders.delete(session);
     }
     this.playback?.port.postMessage({ drop: session });
     delete this.talking[session];
-  }
-
-  private onLevels(_levels: Record<number, number>): void {
-    // Per-speaker peaks from the playback worklet, for future meters
   }
 
   // ─── Per-user controls ──────────────────────────────────────────────────────
