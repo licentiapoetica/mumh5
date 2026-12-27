@@ -31,8 +31,8 @@
     const install = updates.install;
     if (install.phase === 'downloading') return t('update.downloading', { percent: install.percent });
     if (install.phase === 'ready') return t('update.ready');
-    if (install.phase === 'error' && updates.info?.newer) return t('update.failed', { error: install.error });
     if (updates.checking) return t('about.checking');
+    if (install.phase === 'error' && updates.info?.newer) return t('update.failed', { error: install.error });
     if (updates.info?.newer) {
       const newer = tn('about.newer', updates.info.changes);
       return updates.error ? `${newer} ${t('about.checkFailed', { error: reasonText(updates.error) })}` : newer;

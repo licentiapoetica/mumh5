@@ -150,6 +150,7 @@
       view.setTimeout(() => { logCopied = false; }, 1500);
     }, () => {});
   }
+  const checkFailed = $derived(updates.error ? t('about.checkFailed', { error: reasonText(updates.error) }) : '');
   const checkedAt = $derived(updates.lastCheck ? new Date(updates.lastCheck).toLocaleString() : '');
 
   // Narrow layout: the tab row has no scrollbar; the wheel and dragging move it sideways
@@ -319,13 +320,13 @@
         : t('about.updateHelp')}</p>
       <div class="row kept">
         <p class="help" role="status">
-          {#if updates.checking}{t('about.checking')}
-          {:else if updates.error}{t('about.checkFailed', { error: reasonText(updates.error) })}
-          {:else if updates.info?.newer && updates.web}{t('about.siteNewer')} <button class="link" onclick={() => updates.reload()}>{t('common.reload')}</button>
-          {:else if updates.install.phase === 'downloading'}{t('update.downloading', { percent: updates.install.percent })}
+          {#if updates.install.phase === 'downloading'}{t('update.downloading', { percent: updates.install.percent })}
           {:else if updates.install.phase === 'ready'}{t('update.ready')} <button class="link" onclick={() => updates.restart()}>{t('update.restart')}</button>
-          {:else if updates.info?.newer && updates.canInstall}{tn('about.newer', updates.info.changes)} <button class="link" onclick={() => updates.download()}>{t('update.install')}</button> <a href={updates.info.url} target="_blank" rel="noreferrer">{t('common.download')}</a>{#if updates.install.phase === 'error'} {t('update.failed', { error: updates.install.error })}{/if}
-          {:else if updates.info?.newer}{tn('about.newer', updates.info.changes)} <a href={updates.info.url} target="_blank" rel="noreferrer">{t('common.download')}</a>
+          {:else if updates.checking}{t('about.checking')}
+          {:else if updates.info?.newer && updates.web}{t('about.siteNewer')} <button class="link" onclick={() => updates.reload()}>{t('common.reload')}</button> {checkFailed}
+          {:else if updates.info?.newer && updates.canInstall}{tn('about.newer', updates.info.changes)} <button class="link" onclick={() => updates.download()}>{t('update.install')}</button> <a href={updates.info.url} target="_blank" rel="noreferrer">{t('common.download')}</a>{#if updates.install.phase === 'error'} {t('update.failed', { error: updates.install.error })}{/if} {checkFailed}
+          {:else if updates.info?.newer}{tn('about.newer', updates.info.changes)} <a href={updates.info.url} target="_blank" rel="noreferrer">{t('common.download')}</a> {checkFailed}
+          {:else if checkFailed}{checkFailed}
           {:else if updates.info}{checkedAt ? t('about.upToDateAt', { time: checkedAt }) : t('about.upToDate')}
           {:else}{t('about.notChecked')}{/if}
         </p>

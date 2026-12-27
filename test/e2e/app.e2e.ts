@@ -1034,7 +1034,7 @@ try {
   await page.getByTitle('Settings').click();
   await page.getByRole('tab', { name: 'About' }).click();
   await page.getByRole('status').getByText('A newer build is available (3 changes).').waitFor();
-  assert.ok(await page.getByLabel('Check for updates').isChecked());
+  assert.ok(await page.getByRole('checkbox', { name: 'Check for updates' }).isChecked());
   await page.getByRole('button', { name: 'Check now' }).click();
   for (let i = 0; i < 50 && updateAsks.length < 2; i++) await page.waitForTimeout(100);
   assert.equal(updateAsks.length, 2, 'Check now asks again');
@@ -1060,13 +1060,43 @@ try {
   await railUpdate.click();
   await checkTip.getByText('A newer build is available (5 changes). Could not check: GitHub answered 403').waitFor();
   await updateBar.getByText('A newer mumh5 is available (5 changes).').waitFor();
-  github.status = 200;
   await page.mouse.move(600, 400);
   await checkTip.waitFor({ state: 'detached' });
+  // Settings > About keeps its links after a failed check too
+  const about = async () => { await page.getByTitle('Settings').click(); await page.getByRole('tab', { name: 'About' }).click(); };
+  const done = () => page.getByRole('button', { name: 'Done', exact: true }).click();
+  const aboutStatus = page.getByRole('dialog', { name: 'Settings' }).getByRole('status');
+  await about();
+  await aboutStatus.getByText('Could not check: GitHub answered 403').waitFor();
+  await aboutStatus.getByRole('button', { name: 'Download and restart' }).waitFor();
+  // A click during another check waits for its answer, also with the automatic check off
+  github.status = 200;
+  github.changes = 0;
+  await page.getByRole('button', { name: 'Check now' }).click();
+  await aboutStatus.getByText('Up to date').waitFor();
+  await updateBar.waitFor({ state: 'detached' });
+  await page.getByRole('checkbox', { name: 'Check for updates' }).uncheck();
+  github.hold = new Promise<void>(res => { answer = res; });
+  github.changes = 5;
+  await page.getByRole('button', { name: 'Check now' }).click();
+  await aboutStatus.getByText('Checking...').waitFor();
+  await done();
+  await page.locator('.rail').getByRole('button', { name: 'Checking for updates' }).click();
+  answer();
+  await updateBar.getByText('A newer mumh5 is available (5 changes).').waitFor();
+  await about();
+  await page.getByRole('checkbox', { name: 'Check for updates' }).check();
+  await done();
   console.log('ok: the rail update button checks again while an update is waiting');
   // Install in place: nothing is fetched from the feed until the button is pressed
   assert.equal(feedAsks.length, 0);
-  await updateBar.getByRole('button', { name: 'Download and restart' }).click();
+  await updateBar.getByRole('button', { name: 'Download and restart' }).waitFor();
+  // Put aside and then downloaded from Settings, the bar still offers the restart
+  await updateBar.getByRole('button', { name: 'Not now' }).click();
+  await updateBar.waitFor({ state: 'detached' });
+  await about();
+  await aboutStatus.getByRole('button', { name: 'Download and restart' }).click();
+  await done();
   await updateBar.getByText('The update is downloaded.').waitFor({ timeout: 20000 });
   assert.deepEqual(feedAsks.filter(n => !n.endsWith('.blockmap')), [process.platform === 'win32' ? 'latest.yml' : 'latest-linux.yml', installerName]);
   assert.ok(!feedAsks.some(n => n.endsWith('.blockmap')), 'no differential download');
