@@ -51,8 +51,7 @@
     // The page never answered: it is not there, or does not work
     const silent = setTimeout(() => { if (!mine.ready && media && current) { media.addonFailed = true; media.report(current.item.id, { failed: true }); } }, 20000);
     if (mine instanceof RadioPlayer) {
-      const device = untrack(() => voice.settings.outputDevice);
-      mine.setDevice(device === 'default' ? '' : device);
+      mine.setDevice(untrack(() => voice.sink));
       if (owner) owner.radio = mine;
       heard({ type: 'ready' });
     } else node!.src = src;

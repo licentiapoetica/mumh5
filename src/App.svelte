@@ -83,7 +83,7 @@
   });
   // Here, since the sound goes on while no player is shown
   $effect(() => {
-    void voice.settings.outputDevice;
+    void voice.sink;
     untrack(() => { for (const server of sessions.list) server.media.applyDevice(); });
   });
 

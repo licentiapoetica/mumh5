@@ -48,6 +48,7 @@ jobs:
         run: |
           npm run test:e2e:private-chats
           npm run test:e2e:media-cards
+          npm run test:e2e:voice
 
   # The web gateway (crates/web and the crates it uses). The workspace tests build crates/core with
   # its video feature, hence libvpx; the gateway itself does not need it.

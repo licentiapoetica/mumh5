@@ -530,10 +530,10 @@ export class MediaSession {
     this.audio.muted = this.muted;
   }
   applyDevice(): void {
-    const device = voice.settings.outputDevice;
-    this.radio?.setDevice(device === 'default' ? '' : device);
+    const device = voice.sink;
+    this.radio?.setDevice(device);
     const audio = this.audio as (HTMLAudioElement & { setSinkId?: (id: string) => Promise<void> }) | null;
-    audio?.setSinkId?.(device === 'default' ? '' : device).catch(() => { /* the system's device then */ });
+    audio?.setSinkId?.(device).catch(() => { /* the system's device then */ });
   }
   setVolume(v: number): void { store.settings.channelMediaVolume = v; this.muted = false; this.applyVolume(); }
   toggleMute(): void { this.muted = !this.muted; this.applyVolume(); }

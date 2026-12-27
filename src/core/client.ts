@@ -246,7 +246,15 @@ export class MumbleClient extends Emitter<ClientEvents> {
   udpOk = false;
   udpRtt = 0;
   // Force the TCP tunnel even when UDP would work (for networks that mangle UDP)
-  forceTcp = false;
+  private tcpOnly = false;
+  private udpKeys: [Uint8Array, Uint8Array, Uint8Array] | null = null;  // came while TCP only was on
+  get forceTcp(): boolean { return this.tcpOnly; }
+  set forceTcp(on: boolean) {
+    this.tcpOnly = on;
+    if (on || !this.udpKeys || this.closed) return;
+    this.transport?.udp?.setup(...this.udpKeys, this.protobufVoice);
+    this.udpKeys = null;
+  }
   rtt = 0;
   readonly link = new LinkMeter();
   config: ServerConfig = { allowHtml: true, messageLength: 5000, imageMessageLength: 131072, maxUsers: 0, recordingAllowed: true };
@@ -830,9 +838,10 @@ export class MumbleClient extends Emitter<ClientEvents> {
         break;
       case 'CryptSetup': {
         const udp = this.transport?.udp;
-        if (!udp || this.forceTcp) break;
+        if (!udp) break;
         if (msg.key?.length && msg.client_nonce?.length && msg.server_nonce?.length) {
-          udp.setup(msg.key, msg.client_nonce, msg.server_nonce, this.protobufVoice);
+          if (this.forceTcp) this.udpKeys = [msg.key, msg.client_nonce, msg.server_nonce];
+          else udp.setup(msg.key, msg.client_nonce, msg.server_nonce, this.protobufVoice);
         } else if (msg.server_nonce?.length) {
           udp.setServerNonce(msg.server_nonce);
         } else {
