@@ -246,7 +246,6 @@ export class MediaSession {
         const state = m.state as MediaState;
         this.received.set(state.id, performance.now());
         this.channels[state.id] = state;
-        if (this.listening?.channel === state.id) this.applyVolume();
         this.tick();
         break;
       }
@@ -408,11 +407,9 @@ export class MediaSession {
   /** Whether the media server sends media itself; otherwise listening needs no connection for it. */
   get sendsFiles(): boolean { return this.features.includes('files'); }
   report(item: string, fields: object): void { this.ask('report', { ...fields, item }).catch(() => {}); }
-  /** Own and shared volume together, 0 to 1. */
-  loudness(channel: number): number {
-    const own = Math.min(1, Math.max(0, Number(store.settings.channelMediaVolume) || 0));
-    return this.muted ? 0 : own * (this.channels[channel]?.volume ?? 100) / 100;
-  }
+  private get ownVolume(): number { return Math.min(1, Math.max(0, Number(store.settings.channelMediaVolume) || 0)); }
+  /** What an add-on plays at, 0 to 1. */
+  get loudness(): number { return this.muted ? 0 : this.ownVolume; }
 
   // Listening: only after a click, and only in our own channel
 
@@ -528,10 +525,8 @@ export class MediaSession {
   }
 
   applyVolume(): void {
-    const channel = this.listening && this.channels[this.listening.channel];
     if (!this.audio) return;
-    const own = Math.min(1, Math.max(0, Number(store.settings.channelMediaVolume) || 0));
-    this.audio.volume = own * (channel ? channel.volume : 100) / 100;
+    this.audio.volume = this.ownVolume;
     this.audio.muted = this.muted;
   }
   applyDevice(): void {
