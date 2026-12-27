@@ -4,24 +4,28 @@ import type { IpcMain, IpcMainEvent, IpcMainInvokeEvent, WebContents } from 'ele
 
 type Page = () => WebContents | null | undefined;
 
-// Without a frame the page is just unloading, which is when it saves for the last time
-export const fromPage = (e: Pick<IpcMainEvent | IpcMainInvokeEvent, 'sender' | 'senderFrame'>, page: Page): boolean =>
-  e.sender === page() && (!e.senderFrame || e.senderFrame === e.sender.mainFrame);
+// unloading: a page on its way out has no frame any more, and neither has a removed subframe, so
+// that is only for channels it saves on for the last time
+export const fromPage = (e: Pick<IpcMainEvent | IpcMainInvokeEvent, 'sender' | 'senderFrame'>, page: Page, unloading = false): boolean =>
+  e.sender === page() && (e.senderFrame ? e.senderFrame === e.sender.mainFrame : unloading);
 
-export type AppIpc = Pick<IpcMain, 'handle'> & { on(channel: string, fn: (e: IpcMainEvent, ...args: any[]) => void): void };
+export type AppIpc = {
+  handle(channel: string, fn: (e: IpcMainInvokeEvent, ...args: any[]) => unknown, unloading?: boolean): void;
+  on(channel: string, fn: (e: IpcMainEvent, ...args: any[]) => void, unloading?: boolean): void;
+};
 
 /** ipcMain, for the app's page only. */
 export function appIpc(ipc: Pick<IpcMain, 'handle' | 'on'>, page: Page): AppIpc {
   return {
-    handle(channel, fn) {
+    handle(channel, fn, unloading = false) {
       ipc.handle(channel, (e, ...args) => {
-        if (!fromPage(e, page)) throw new Error('Not allowed');
+        if (!fromPage(e, page, unloading)) throw new Error('Not allowed');
         return fn(e, ...args);
       });
     },
-    on(channel, fn) {
+    on(channel, fn, unloading = false) {
       ipc.on(channel, (e, ...args) => {
-        if (fromPage(e, page)) fn(e, ...args);
+        if (fromPage(e, page, unloading)) fn(e, ...args);
         // Whoever asked synchronously would wait for ever
         else e.returnValue = null;
       });

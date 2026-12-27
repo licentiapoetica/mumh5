@@ -34,7 +34,7 @@ All notable changes to mumh5. Versions follow the `version` in `package.json`.
 ### Fixed
 
 - Desktop: only the app's own page can use the app's native functions and open its windows. Player add-ons can no longer open windows, so links inside an add-on's page that open a new one do nothing.
-- Desktop: identities are saved so that a crash cannot leave a half-written file, and a damaged file is kept beside the new one instead of being written over.
+- Desktop: identities are saved so that a crash cannot leave a half-written file, and a damaged file is kept beside the new one instead of being written over. When they cannot be read, the start screen says so and offers to try again.
 - Browser version: identities sent to the gateway are limited in size and in the time they may take, so one visitor cannot hold up the others.
 - The desktop app no longer downloads spellchecker dictionaries from Google (redirector.gvt1.com); the spellchecker is off.
 - Dependencies with security advisories updated: DOMPurify 3.4.17 (it cleans the HTML of messages and descriptions), and for development and building Vite 8.3.5, markdown-it 14.3.3 and http-cache-semantics 4.3.0. node-forge has an advisory without a fixed version; it is about RSA signature verification, which mumh5 does not use (it only creates and reads certificates and .p12 files).

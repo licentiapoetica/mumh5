@@ -36,6 +36,7 @@ export const en = {
   'home.open': 'Open',
   'home.connect': 'Connect',
   'home.editServer': 'Edit {name}',
+  'home.identitiesUnreadable': 'Your identities could not be read',
   'home.noServers': 'No saved servers yet.',
   // settings
   'settings.saved': 'Saved',

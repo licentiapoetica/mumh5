@@ -68,7 +68,7 @@ ipc.on('state:sync', (e, key: unknown, local: unknown, merge: unknown) => {
   } catch {
     e.returnValue = null;
   }
-});
+}, true);
 ipc.on('state:write', (e, key: unknown, raw: unknown) => {
   try {
     if (!isSavedKey(key) || !isSavedValue(raw)) throw new Error('Invalid saved state');
@@ -77,12 +77,12 @@ ipc.on('state:write', (e, key: unknown, raw: unknown) => {
   } catch {
     e.returnValue = false;
   }
-});
+}, true);
 
 let soundStore: SoundStore | null = null;
 const soundFiles = () => (soundStore ??= new SoundStore(app.getPath('userData')));
 ipc.handle('sounds:load', () => soundFiles().load());
-ipc.handle('sounds:save', (_e, settings: unknown) => soundFiles().save(settings));
+ipc.handle('sounds:save', (_e, settings: unknown) => soundFiles().save(settings), true);
 ipc.handle('sounds:read', (_e, key: string) => soundFiles().read(key));
 ipc.handle('sounds:write', (_e, key: string, bytes: Uint8Array) => soundFiles().write(key, bytes));
 ipc.handle('sounds:remove', (_e, key: string) => soundFiles().remove(key));

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, readdirSync, readFileSync, writeFileSync, statSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readdirSync, readFileSync, rmdirSync, writeFileSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { generateIdentity, identityFromP12, identityToP12 } from '../electron/identity.ts';
@@ -85,7 +85,11 @@ test('a damaged store is kept aside, never written over', async () => {
 test('a store that cannot be read is an error, not an empty one', async () => {
   const dir = tmp();
   mkdirSync(path.join(dir, 'identities.json'));
-  await assert.rejects(new IdentityStore(dir).list(), /EISDIR/);
+  const store = new IdentityStore(dir);
+  await assert.rejects(store.list(), /EISDIR/);
+  // Trying again reads it anew
+  rmdirSync(path.join(dir, 'identities.json'));
+  assert.deepEqual(await store.list(), { identities: [], setupDone: false });
 });
 
 test('changes at the same time all reach the file', async () => {

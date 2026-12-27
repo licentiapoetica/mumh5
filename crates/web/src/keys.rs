@@ -8,18 +8,24 @@ use mumh5_platform::certificates;
 use openssl::pkey::{Id, PKey};
 use serde_json::{Value, json};
 use std::{
-    collections::HashSet,
+    collections::HashMap,
     io::Read,
-    net::IpAddr,
+    net::{IpAddr, Ipv6Addr},
     process::Stdio,
     sync::{Arc, Mutex},
     time::Duration,
 };
-use tokio::{io::AsyncWriteExt, process::Command, sync::Semaphore};
+use tokio::{
+    io::AsyncWriteExt,
+    process::Command,
+    sync::{OwnedSemaphorePermit, Semaphore},
+};
 
 /// The first argument that makes this program do one job from its input and end
 pub const WORKER: &str = "--key-worker";
 const TIME: Duration = Duration::from_secs(5);
+/// How long a job may wait for its turn
+const WAIT: Duration = Duration::from_secs(10);
 const AT_ONCE: usize = 4;
 const MAX_KEY_PEM: usize = 16 * 1024;
 const MAX_CERT_PEM: usize = 64 * 1024;
@@ -27,34 +33,42 @@ const MAX_RSA_BITS: i32 = 8192;
 const BUSY: &str = "Identity service busy; try again";
 
 pub struct Keys {
-    slots: Semaphore,
-    /// Addresses with a job running: one each, so nobody takes all the slots
-    clients: Arc<Mutex<HashSet<IpAddr>>>,
+    slots: Arc<Semaphore>,
+    /// One job at a time for each address, so a single one cannot take all the slots
+    clients: Mutex<HashMap<IpAddr, Arc<Semaphore>>>,
 }
 impl Default for Keys {
     fn default() -> Self {
         Self {
-            slots: Semaphore::new(AT_ONCE),
+            slots: Arc::new(Semaphore::new(AT_ONCE)),
             clients: Default::default(),
         }
     }
 }
-struct Turn(Arc<Mutex<HashSet<IpAddr>>>, IpAddr);
-impl Drop for Turn {
-    fn drop(&mut self) {
-        if let Ok(mut clients) = self.0.lock() {
-            clients.remove(&self.1);
-        }
+/// Who counts as one visitor: an IPv6 connection usually has a whole /64 to itself.
+fn visitor(ip: IpAddr) -> IpAddr {
+    match ip.to_canonical() {
+        IpAddr::V6(a) => Ipv6Addr::from_bits(a.to_bits() & !(u64::MAX as u128)).into(),
+        v4 => v4,
     }
 }
 impl Keys {
-    fn turn(&self, ip: IpAddr) -> Option<Turn> {
-        let new = self.clients.lock().ok()?.insert(ip);
-        new.then(|| Turn(self.clients.clone(), ip))
+    async fn turn(&self, ip: IpAddr, wait: Duration) -> Result<[OwnedSemaphorePermit; 2]> {
+        let own = {
+            let mut clients = self.clients.lock().map_err(|_| anyhow!(BUSY))?;
+            // Whoever runs or waits holds a reference
+            clients.retain(|_, s| Arc::strong_count(s) > 1);
+            clients
+                .entry(visitor(ip))
+                .or_insert_with(|| Arc::new(Semaphore::new(1)))
+                .clone()
+        };
+        let slots = self.slots.clone();
+        let both = async { anyhow::Ok([own.acquire_owned().await?, slots.acquire_owned().await?]) };
+        tokio::time::timeout(wait, both).await.context(BUSY)?
     }
     pub async fn run(&self, ip: IpAddr, action: &str, input: Value) -> Result<Value> {
-        let _turn = self.turn(ip).context(BUSY)?;
-        let _slot = self.slots.try_acquire().context(BUSY)?;
+        let _turn = self.turn(ip, WAIT).await?;
         // Still this program after an update replaced its file
         let program = if cfg!(target_os = "linux") {
             "/proc/self/exe".into()
@@ -135,10 +149,10 @@ fn check_key(identity: &Identity, max_bits: i32) -> Result<()> {
         identity.key_pem.len() <= MAX_KEY_PEM && identity.cert_pem.len() <= MAX_CERT_PEM,
         "The identity is too large"
     );
-    // OpenSSL would ask for its password on the terminal
+    // OpenSSL would ask for the password on the terminal, for a certificate too
     ensure!(
-        !identity.key_pem.contains("ENCRYPTED"),
-        "The private key is encrypted"
+        !identity.key_pem.contains("ENCRYPTED") && !identity.cert_pem.contains("ENCRYPTED"),
+        "The identity is encrypted"
     );
     let key = PKey::private_key_from_pem(identity.key_pem.as_bytes())?;
     match key.id() {
@@ -188,15 +202,34 @@ mod tests {
             .unwrap();
         let error = check(&with(String::from_utf8(locked).unwrap())).unwrap_err();
         assert!(error.to_string().contains("encrypted"), "{error}");
+        let marked = Identity {
+            cert_pem: identity
+                .cert_pem
+                .replacen('\n', "\nProc-Type: 4,ENCRYPTED\n", 1),
+            key_pem: identity.key_pem.clone(),
+        };
+        let error = check(&marked).unwrap_err();
+        assert!(error.to_string().contains("encrypted"), "{error}");
     }
-    #[test]
-    fn one_job_per_address() {
+    #[tokio::test]
+    async fn jobs_of_one_visitor_take_turns() {
         let keys = Keys::default();
-        let (a, b) = ([192, 0, 2, 1].into(), [192, 0, 2, 2].into());
-        let turn = keys.turn(a);
-        assert!(turn.is_some() && keys.turn(a).is_none() && keys.turn(b).is_some());
-        drop(turn);
-        assert!(keys.turn(a).is_some());
+        let at = |ip: &str| ip.parse::<IpAddr>().unwrap();
+        let (soon, later) = (Duration::from_millis(20), Duration::from_secs(5));
+        let first = keys.turn(at("2001:db8::1"), soon).await.unwrap();
+        // The same /64, then others
+        let error = keys.turn(at("2001:db8::2"), soon).await.unwrap_err();
+        assert_eq!(error.to_string(), BUSY);
+        assert!(keys.turn(at("2001:db8:0:1::1"), soon).await.is_ok());
+        assert!(keys.turn(at("192.0.2.1"), soon).await.is_ok());
+        let (next, ()) = tokio::join!(keys.turn(at("2001:db8::2"), later), async {
+            tokio::time::sleep(soon).await;
+            drop(first);
+        });
+        assert!(next.is_ok());
+        drop(next);
+        let _ = keys.turn(at("192.0.2.1"), soon).await;
+        assert_eq!(keys.clients.lock().unwrap().len(), 1, "others forgotten");
     }
     #[cfg(unix)]
     #[tokio::test]

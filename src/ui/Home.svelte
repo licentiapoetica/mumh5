@@ -8,6 +8,7 @@
   import { session, sessions } from '../lib/session.svelte.ts';
   import { serverInitials as initials, store, type SavedServer } from '../lib/settings.svelte.ts';
   import { ui } from '../lib/ui.svelte.ts';
+  import { identities } from '../lib/identities.svelte.ts';
   import { desktop, isWeb } from '../lib/native.ts';
   import { serverStatus, peopleOn } from '../lib/server-status.svelte.ts';
 
@@ -51,6 +52,14 @@
         <button class="btn" onclick={() => { ui.settingsTab = 'identities'; ui.settingsOpen = true; }}>{t('home.manageIdentities')}</button>
       </div>
     </header>
+
+    {#if identities.error}
+      <div class="ended bad" role="alert">
+        <h2>{t('home.identitiesUnreadable')}</h2>
+        <p class="reason">{identities.error}</p>
+        <div class="row"><button class="btn primary" onclick={() => identities.refresh().catch(() => {})}>{t('common.tryAgain')}</button></div>
+      </div>
+    {/if}
 
     {#if d}
       <div class="ended" class:bad={d.kind === 'kicked' || d.kind === 'banned'}>
