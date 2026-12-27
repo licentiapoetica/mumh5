@@ -20,6 +20,11 @@ test('swapped packets are put back, a late one is dropped', () => {
   assert.deepEqual(feed([[0, 0], [4, 20], [2, 25], [6, 60]]), ['0', '2', '4', '6']);
   assert.deepEqual(feed([[0, 0], [4, 20], [6, 40], [8, 61], [2, 65], [10, 80]]), ['0', '+2 4', '6', '8', '10']);
 });
+test('packets given up too early are counted, lost ones are not', () => {
+  const o = new VoiceOrder<number>();
+  for (const [f, at] of [[0, 0], [4, 20], [6, 40], [2, 45], [10, 60], [12, 80]]) o.push(f, f, 2, false, at, 10);
+  assert.equal(o.late, 1);
+});
 test('a lost packet is given up after the wait, or once enough wait behind it', () => {
   assert.deepEqual(feed([[0, 0], [4, 20], [6, 30], [8, 61]]), ['0', '+2 4', '6', '8']);
   assert.deepEqual(feed([[0, 0], [4, 1], [6, 2], [8, 3], [10, 4]]), ['0', '+2 4', '6', '8', '10']);

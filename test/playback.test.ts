@@ -77,9 +77,20 @@ test('delay left by a stall is taken out without clicks while someone keeps talk
   const out: number[] = [];
   for (let i = 0; i < 250; i++) { out.push(...x.run(40)); x.sine(40, 0.5); }
   const queued = x.p.speakers.get(1).queued / 48;
-  assert.ok(queued < 150, `${queued} ms still wait`);
+  // The buffer, the 60 ms that are left alone and the packet that just came
+  assert.ok(queued <= 160, `${queued} ms still wait`);
   assert.ok(steepest(out) < 0.03, `no click (${steepest(out)})`);   // the sine itself moves 0.013 a sample
   assert.ok(!out.slice(4800).some((_, i, a) => i > 200 && a.slice(i - 100, i).every(v => v === 0)), 'no hole');
+});
+
+test('a buffer raised for the network keeps what it has grown to, the slider does not', () => {
+  const x = player();
+  x.push(100, 0.1); x.run(150); x.push(20, 0.1);
+  assert.equal(x.p.jitter, 90 * 48, 'grown after an underrun');
+  x.send({ jitterMs: 70, network: true });
+  assert.equal(x.p.jitter, 90 * 48);
+  x.send({ jitterMs: 70 });
+  assert.equal(x.p.jitter, 70 * 48);
 });
 
 test('steady speech is not shortened', () => {

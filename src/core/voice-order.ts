@@ -29,12 +29,13 @@ export class VoiceOrder<T> {
   private heardAt = -Infinity;
   private waitingSince = 0;
   private odd = 0;
+  late = 0;                  // packets that came after they were given up: waiting longer would help
 
   push(item: T, frame: number, length: number, last: boolean, now: number, holdMs: number): Ordered<T>[] {
     const quiet = now - this.heardAt;
     const behind = this.at >= 0 && frame < this.at && this.at - frame <= LATE;
     if (!this.held.length && (quiet > IDLE_MS || (this.ended && !(behind && quiet < STRAGGLER_MS)))) this.at = -1;
-    else if (behind) { this.odd = 0; return []; }
+    else if (behind) { this.odd = 0; this.late++; return []; }
     this.heardAt = now;
     // Far away in either direction: what waited goes first, then the new start
     const out: Ordered<T>[] = [];

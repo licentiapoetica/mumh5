@@ -125,6 +125,27 @@ await Promise.all([
     });
     assert.deepEqual(seen, { first: true, unplugged: { flows: true, asked: 'default', error: '' }, back: { flows: true, asked: 'usb' }, chosen: 'usb' });
   }),
+  // Both seen with real devices in a virtual machine (Chromium on PipeWire)
+  step('devices that come back without an event are found', async page => {
+    const seen = await page.evaluate(async () => {
+      const w = window as any, v = w.voice;
+      v.update({ inputDevice: 'usb', outputDevice: 'usb' }); v.attach(w.client()); await w.sleep(1000);
+      w.plug(false); await w.sleep(700);
+      const gone = [w.asked.at(-1), w.sinks.at(-1)];
+      w.plugged = true; await w.sleep(4000);
+      return { gone, back: [w.asked.at(-1), w.sinks.at(-1)] };
+    });
+    assert.deepEqual(seen, { gone: ['default', ''], back: ['usb', 'usb'] });
+  }),
+  step('voice goes on when losing the output suspended the audio', async page => {
+    const sent = await page.evaluate(async () => {
+      const w = window as any, c = w.client();
+      w.voice.attach(c); await w.sleep(1000);
+      await w.contexts.at(-1).suspend(); await w.sleep(1500);
+      const n = c.sent; await w.sleep(500); return c.sent - n;
+    });
+    assert.ok(sent > 10, `sends again (${sent})`);
+  }),
   step('a microphone that cannot open ends the transmission and says why', async page => {
     const seen = await page.evaluate(async () => {
       const w = window as any, v = w.voice;
@@ -209,15 +230,25 @@ await Promise.all([
       // 5 is lost, 10 and 11 arrive swapped
       for (const i of [0, 1, 2, 3, 4, 6, 7, 8, 9, 11, 10, 12, 13, 14, 15]) {
         c.handlers.voice(relayAsServer(encodeVoice({ target: 0, frame: i * 2, opus: packets[i], last: i === 15 }, true), 2, true));
-        await w.sleep(20);
+        if (i !== 11) await w.sleep(20);
       }
       await w.sleep(400);
-      return { posts, order, lost: v.stats.lost };
+      const seen = { posts: [...posts], order: [...order], lost: v.stats.lost };
+      // Packets that keep coming late, after they were given up: the player gets a larger buffer
+      const buffers: number[] = [];
+      const before = port.postMessage;
+      port.postMessage = (m: any, t: any) => { if (m.network) buffers.push(m.jitterMs); before(m, t ?? []); };
+      for (const i of [0, 1, 3, 2, 4, 6, 5, 7]) {
+        c.handlers.voice(relayAsServer(encodeVoice({ target: 0, frame: 100 + i * 2, opus: packets[i], last: false }, true), 2, true));
+        await w.sleep(25);
+      }
+      return { ...seen, buffers };
     }, codec);
     if (codec === 'browser') assert.deepEqual(seen.order, [0, 1, 2, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15], 'decoded in the order they were spoken');
     assert.equal(seen.lost, 1, 'one gap counted');
     assert.deepEqual(seen.posts.map((p: any) => p.gap).filter(Boolean), [960], 'the gap reaches the player, in samples');
     assert.equal(seen.posts.at(-1), 'end', 'and so does the end of the transmission');
+    assert.equal(seen.buffers[0], 70, `the buffer grows (${seen.buffers})`);
   }))
 ]);
 

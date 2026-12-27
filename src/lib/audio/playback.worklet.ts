@@ -48,7 +48,11 @@ class PlaybackProcessor extends AudioWorkletProcessor {
         this.gains.set(m.session, m.gain);
         const s = this.speakers.get(m.session);
         if (s) s.gain = m.gain;
-      } else if (m.jitterMs !== undefined) this.jitter = this.base = Math.round(sampleRate * m.jitterMs / 1000);
+      } else if (m.jitterMs !== undefined) {
+        this.base = Math.round(sampleRate * m.jitterMs / 1000);
+        // A network that needs more keeps what the buffer has grown to; the slider sets it anew
+        this.jitter = m.network ? Math.max(this.jitter, this.base) : this.base;
+      }
       else if (m.end !== undefined) {
         const s = this.speakers.get(m.end);
         if (s) this.finish(s);
@@ -162,13 +166,13 @@ class PlaybackProcessor extends AudioWorkletProcessor {
       this.sinceUnderrun = 0;
     }
 
-    // Audio that waited longer than the buffer for a whole second is only delay
+    // Audio that waited well beyond the buffer for two whole seconds is only delay
     this.sinceWindow += n;
-    if (this.sinceWindow >= sampleRate) {
+    if (this.sinceWindow >= sampleRate * 2) {
       this.sinceWindow = 0;
       for (const s of this.speakers.values()) {
         const over = s.least - this.jitter;
-        s.excess = s.playing && over > sampleRate * 0.02 && over < Infinity ? over : 0;
+        s.excess = s.playing && over > sampleRate * 0.06 && over < Infinity ? over : 0;
         s.least = Infinity;
       }
     }

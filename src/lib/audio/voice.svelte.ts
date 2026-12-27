@@ -82,8 +82,10 @@ const PACKET_OVERHEAD_BYTES = 60;
 
 export const userKey = (u: { hash: string; name: string }) => u.hash || `name:${u.name}`;
 
-// How long a packet may wait for one that is missing before it; the playback buffer covers it
-const REORDER_MS = 40;
+// How long a packet may wait for one that is missing before it. Short, since most missing packets
+// are lost and waiting drains the playback buffer; longer, with a buffer to match, once packets
+// turn out to arrive late.
+const WAIT_MS = 10, MAX_WAIT_MS = 40, WAIT_CALM_MS = 60000;
 
 export interface DeviceInfo { id: string; label: string }
 
@@ -200,7 +202,7 @@ class VoiceEngine {
     this.save();
     if ('inputGain' in patch && this.inputGainNode) this.inputGainNode.gain.value = this.settings.inputGain;
     if ('outputVolume' in patch) this.playback?.port.postMessage({ volume: this.settings.outputVolume });
-    if ('jitterMs' in patch) this.playback?.port.postMessage({ jitterMs: this.settings.jitterMs });
+    if ('jitterMs' in patch) this.playback?.port.postMessage({ jitterMs: this.bufferMs });
     if ('keepAwake' in patch) this.syncAwake();
     if ('inputDevice' in patch) this.inputMissing = false;
     if ('outputDevice' in patch) { this.outputMissing = false; this.applyOutputDevice(); }
@@ -243,6 +245,33 @@ class VoiceEngine {
   private async onDevices(): Promise<void> {
     await this.refreshDevices().catch(() => {});
     await this.checkMicDevice();
+  }
+
+  private lastLook = 0;
+  private lastResume = 0;
+
+  // Two things the browser leaves to us. A device that comes back may be announced before the sound
+  // server has it, which Chromium then never reports, so a missing one is looked for. And losing
+  // the output in use suspends the whole audio context, the microphone with it.
+  private tendDevices(now: number): void {
+    if ((this.inputMissing || this.outputMissing) && now - this.lastLook > 3000) {
+      this.lastLook = now;
+      void this.refreshDevices().then(() => this.useReturnedMic()).catch(() => {});
+    }
+    if (this.ctx?.state === 'suspended' && now - this.lastResume > 1000) {
+      this.lastResume = now;
+      this.ctx.resume().catch(() => {});
+    }
+  }
+
+  // Goes back to the chosen microphone when the default stands in for it and it is there again
+  private useReturnedMic(): boolean {
+    const chosen = this.settings.inputDevice;
+    const id = this.stream?.getAudioTracks()[0]?.getSettings().deviceId;
+    if (chosen === 'default' || !id || id === chosen || !this.inputDevices.some(d => d.id === chosen)) return false;
+    connLog.add('chosen microphone is back, opening it');
+    this.reopenNow();
+    return true;
   }
 
   // ─── Screen wake lock ───────────────────────────────────────────────────────
@@ -307,7 +336,8 @@ class VoiceEngine {
 
       this.outputGainNode = new GainNode(ctx);
       this.playback = new AudioWorkletNode(ctx, 'mumh5-playback', { numberOfInputs: 0, outputChannelCount: [2] });
-      this.playback.port.postMessage({ jitterMs: this.settings.jitterMs });
+      this.wait = WAIT_MS;
+      this.playback.port.postMessage({ jitterMs: this.bufferMs });
       this.playback.port.postMessage({ volume: this.settings.outputVolume });
       for (const [s, g] of this.sessionGains) this.playback.port.postMessage({ session: s, gain: g });
       this.playback.connect(this.outputGainNode).connect(ctx.destination);
@@ -522,11 +552,7 @@ class VoiceEngine {
       return;
     }
     if (!id) return connLog.add('audio devices changed');
-    const chosen = this.settings.inputDevice;
-    if (chosen !== 'default' && id !== chosen && this.inputDevices.some(d => d.id === chosen)) {
-      connLog.add('chosen microphone is back, opening it');
-      return this.reopenNow();
-    }
+    if (this.useReturnedMic()) return;
     const all = await navigator.mediaDevices.enumerateDevices().catch(() => null);
     if (!all || this.stream?.getAudioTracks()[0] !== track) return;
     if (all.some(d => d.kind === 'audioinput' && d.deviceId === id)) return connLog.add('audio devices changed');
@@ -881,6 +907,7 @@ class VoiceEngine {
   // although it is open), and speech that reaches the encoder but never leaves
   private watchdog(): void {
     const now = performance.now();
+    this.tendDevices(now);
     // Wanted but not open: the request failed or was held while the page was hidden (a reconnect
     // that happened in the background), or never came. Only tried with the page visible, where the
     // browser answers; a request still out after 10 s is tried again.
@@ -1078,19 +1105,34 @@ class VoiceEngine {
     if (user && this.settings.localMutes[userKey(user)]) return;
 
     const d = this.incoming(p.session);
-    const now = performance.now(), hold = Math.min(REORDER_MS, this.settings.jitterMs);
-    this.decode(p.session, d, d.order.push(p.opus, p.frame, opusFrames(p.opus), p.last, now, hold));
+    const now = performance.now(), late = d.order.late;
+    this.decode(p.session, d, d.order.push(p.opus, p.frame, opusFrames(p.opus), p.last, now, this.wait));
+    if (d.order.late > late) this.setWait(Math.min(MAX_WAIT_MS, this.wait + 10), now);
+    else if (this.wait > WAIT_MS && now - this.waitSetAt > WAIT_CALM_MS) this.setWait(this.wait - 10, now);
     if (d.wait) clearTimeout(d.wait);
     d.wait = d.order.waiting ? setTimeout(() => {
       d.wait = null;
       if (this.decoders.get(p.session) === d) this.decode(p.session, d, d.order.due(Infinity, 0));
-    }, hold) : null;
+    }, this.wait) : null;
 
     if (!this.talking[p.session]) this.talking[p.session] = true;
     if (d.timer) clearTimeout(d.timer);
     // Speaking ends with the terminator, or when packets stop arriving
-    d.timer = setTimeout(() => { delete this.talking[p.session]; }, p.last ? this.settings.jitterMs + 60 : 400);
+    d.timer = setTimeout(() => { delete this.talking[p.session]; }, p.last ? this.bufferMs + 60 : 400);
   }
+
+  private wait = WAIT_MS;
+  private waitSetAt = 0;
+
+  // The buffer grows with the wait, so waiting does not make it run dry
+  private setWait(ms: number, now: number): void {
+    this.waitSetAt = now;
+    if (ms === this.wait) return;
+    this.wait = ms;
+    this.playback?.port.postMessage({ jitterMs: this.bufferMs, network: true });
+  }
+
+  private get bufferMs(): number { return this.settings.jitterMs + this.wait - WAIT_MS; }
 
   private incoming(session: number): Incoming {
     const known = this.decoders.get(session);
