@@ -21,8 +21,18 @@ const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PAT
 
 let failed = 0;
 const only = process.env.ONLY;
+// The steps wait fixed times for voice, so a few at a time: all at once, a slow machine is late for
+// every one of them. The first runs alone, while Vite compiles the engine.
+const AT_ONCE = 3;
+let running = 0, warm = false;
+const waiting: (() => void)[] = [];
+const next = () => { while (waiting.length && running < (warm ? AT_ONCE : 1)) { running++; waiting.shift()!(); } };
 async function step(name: string, run: (page: Page) => Promise<void>): Promise<void> {
   if (only && !name.includes(only)) return;
+  await new Promise<void>(go => { waiting.push(go); next(); });
+  try { await runStep(name, run); } finally { running--; warm = true; next(); }
+}
+async function runStep(name: string, run: (page: Page) => Promise<void>): Promise<void> {
   // A fresh context each time: the engine keeps its settings in localStorage
   const context = await browser.newContext({ permissions: ['microphone'], locale: 'en-US' });
   const page = await context.newPage();
