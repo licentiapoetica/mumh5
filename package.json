@@ -155,6 +155,12 @@
   "dependencies": {
     "x11": "^4.4.1"
   },
+  "overrides": {
+    "tar@^7.0.0": "^8.2.2",
+    "semver@~7.7.3": "^7.8.6",
+    "minimatch@^9.0.3": "^11.0.28",
+    "minimatch@^10.2.5": "^11.0.28"
+  },
   "allowScripts": {
     "electron": true,
     "esbuild": true,
