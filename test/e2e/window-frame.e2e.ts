@@ -74,6 +74,8 @@ try {
   const native = await frame();
   assert.equal(await caption.count(), 0);
   assert.equal(await appFrame.getAttribute('data-window-frame'), 'system');
+  // The app announces its windows; one that nobody announced does not open
+  assert.equal(await page.evaluate(() => window.open('', 'mumh5-roles')), null);
   const [settings] = await Promise.all([app.waitForEvent('window'), configure.click()]);
   const importPlugin = async (file: ReturnType<typeof plugin>) => {
     await settings.getByRole('tab', { name: 'Plugins', exact: true }).click();

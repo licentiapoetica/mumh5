@@ -3,7 +3,7 @@
 // install.sh); the deb, the copy in /opt and macOS keep the link to the release page. Nothing is
 // contacted until the user asks: the renderer's check says a build is out, and "Download and
 // restart" is the first request for the update files.
-import { app, ipcMain } from 'electron';
+import { app } from 'electron';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { autoUpdater as builtinUpdater, BaseUpdater, type AppUpdater } from 'electron-updater';
@@ -11,6 +11,7 @@ import type { InstallOptions } from 'electron-updater/out/BaseUpdater';
 import type { DownloadExecutorResult, DownloadExecutorTask, DownloadUpdateOptions } from 'electron-updater/out/AppUpdater';
 import { findFile } from 'electron-updater/out/providers/Provider';
 import { IDLE_INSTALL, type InstallState } from '../src/core/update-check.ts';
+import type { AppIpc } from './app-ipc.ts';
 import { installTarGz, tarInstallDir } from './tar-install.ts';
 
 // A feed to use instead of the baked-in one: only in an unpackaged app (the E2E), so nobody can
@@ -115,12 +116,12 @@ async function download(): Promise<void> {
   }
 }
 
-export function setupUpdater(report: (state: InstallState) => void): void {
+export function setupUpdater(ipc: AppIpc, report: (state: InstallState) => void): void {
   reportState = report;
-  ipcMain.handle('update:supported', () => installSupported());
-  ipcMain.handle('update:state', () => state);
-  ipcMain.handle('update:download', () => download());
-  ipcMain.on('update:install', () => {
+  ipc.handle('update:supported', () => installSupported());
+  ipc.handle('update:state', () => state);
+  ipc.handle('update:download', () => download());
+  ipc.on('update:install', () => {
     if (state.phase !== 'ready') return;
     // silent, then start again; the tray's hide-on-close gives way because quitting is under way
     updater?.quitAndInstall(true, true);
