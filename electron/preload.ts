@@ -18,7 +18,7 @@ contextBridge.exposeInMainWorld('mumh5Native', {
   updater: {
     supported: (): Promise<boolean> => ipcRenderer.invoke('update:supported'),
     state: () => ipcRenderer.invoke('update:state'),
-    download: (): Promise<void> => ipcRenderer.invoke('update:download'),
+    download: (changes: number): Promise<void> => ipcRenderer.invoke('update:download', changes),
     install: () => ipcRenderer.send('update:install'),
     onState: (fn: (state: unknown) => void) => { ipcRenderer.on('update:state', (_e, state) => fn(state)); }
   },

@@ -321,7 +321,7 @@
       <div class="row kept">
         <p class="help" role="status">
           {#if updates.install.phase === 'downloading'}{t('update.downloading', { percent: updates.install.percent })}
-          {:else if updates.install.phase === 'ready'}{t('update.ready')} <button class="link" onclick={() => updates.restart()}>{t('update.restart')}</button>
+          {:else if updates.install.phase === 'ready'}{#if updates.outdated}{t('update.outdated')} <button class="link" onclick={() => updates.download()}>{t('update.install')}</button>{:else}{t('update.ready')}{/if} <button class="link" onclick={() => updates.restart()}>{t('update.restart')}</button> {checkFailed}
           {:else if updates.checking}{t('about.checking')}
           {:else if updates.info?.newer && updates.web}{t('about.siteNewer')} <button class="link" onclick={() => updates.reload()}>{t('common.reload')}</button> {checkFailed}
           {:else if updates.info?.newer && updates.canInstall}{tn('about.newer', updates.info.changes)} <button class="link" onclick={() => updates.download()}>{t('update.install')}</button> <a href={updates.info.url} target="_blank" rel="noreferrer">{t('common.download')}</a>{#if updates.install.phase === 'error'} {t('update.failed', { error: updates.install.error })}{/if} {checkFailed}

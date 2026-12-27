@@ -60,7 +60,7 @@ interface NativeApi extends PlatformApi {
   updater: {
     supported(): Promise<boolean>;
     state(): Promise<InstallState>;
-    download(): Promise<void>;
+    download(changes: number): Promise<void>;
     install(): void;
     onState(fn: (state: InstallState) => void): void;
   };

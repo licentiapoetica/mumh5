@@ -50,6 +50,11 @@ class Updates {
     return !!this.info?.newer || this.install.phase === 'downloading' || this.install.phase === 'ready';
   }
 
+  // The build waiting for a restart is no longer the newest
+  get outdated(): boolean {
+    return this.install.phase === 'ready' && !!this.info?.newer && this.info.changes > this.install.changes;
+  }
+
   // The marker on the update button, and where that button is out of sight
   get marked(): boolean {
     return this.inRail && this.available;
@@ -59,7 +64,7 @@ class Updates {
     if (this.revealed && this.available) return true;
     // A download in progress stays on screen; a finished one can be put aside (Settings > About still has the restart)
     if (this.install.phase === 'downloading') return true;
-    if (this.install.phase === 'ready') return !this.readyHidden;
+    if (this.install.phase === 'ready' && !(this.readyHidden && this.outdated)) return !this.readyHidden;
     if (!this.info?.newer || !store.settings.updateCheck) return false;
     return this.web ? this.info.build !== this.dismissedBuild : this.info.changes > this.dismissed;
   }
@@ -123,17 +128,12 @@ class Updates {
     this.persist();
   }
 
-  // A click on the update button asks again, unless a build is already on its way or waiting to be installed
-  get rechecks(): boolean {
-    return this.install.phase !== 'downloading' && this.install.phase !== 'ready';
-  }
-
   // The rail's update button: a known update shows at once, and a check runs behind it, since
   // more may have been published. Without one, the check brings the bar if it finds something.
   async reveal(): Promise<void> {
     const known = this.available;
     if (known) this.revealed = true;
-    if (this.rechecks) await this.check();
+    await this.check();
     // A bar put aside during the check comes back only if there is more than it showed (showBar)
     if (!known || !this.available) this.revealed = this.available;
   }
@@ -141,7 +141,7 @@ class Updates {
   // Desktop: fetch the build and verify it, then offer the restart (install.phase 'ready')
   download(): void {
     this.readyHidden = false;
-    if (desktop) void desktop.updater.download();
+    if (desktop) void desktop.updater.download(this.info?.changes ?? 0);
   }
 
   restart(): void {

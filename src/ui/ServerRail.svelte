@@ -30,8 +30,11 @@
   const tipStatus = $derived.by(() => {
     const install = updates.install;
     if (install.phase === 'downloading') return t('update.downloading', { percent: install.percent });
-    if (install.phase === 'ready') return t('update.ready');
     if (updates.checking) return t('about.checking');
+    if (install.phase === 'ready') {
+      const ready = updates.outdated ? t('update.outdated') : t('update.ready');
+      return updates.error ? `${ready} ${t('about.checkFailed', { error: reasonText(updates.error) })}` : ready;
+    }
     if (install.phase === 'error' && updates.info?.newer) return t('update.failed', { error: install.error });
     if (updates.info?.newer) {
       const newer = tn('about.newer', updates.info.changes);
@@ -41,7 +44,7 @@
     if (updates.info) return updates.lastCheck ? t('about.upToDateAt', { time: new Date(updates.lastCheck).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) }) : t('about.upToDate');
     return t('about.notChecked');
   });
-  const tipAction = $derived(updates.available ? (updates.rechecks ? t('rail.tipShowCheck') : t('rail.tipShow')) : updates.checking ? '' : t('rail.tipCheck'));
+  const tipAction = $derived(updates.available ? t('rail.tipShowCheck') : updates.checking ? '' : t('rail.tipCheck'));
 
   const tipId = $props.id();
   let tipFor = $state<HTMLElement | null>(null);

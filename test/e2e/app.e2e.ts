@@ -80,12 +80,14 @@ function within<T>(p: Promise<T>, label: string, ms = 10000): Promise<T> {
 const feedFiles = new Map<string, Buffer>();
 const feedAsks: string[] = [];
 const installerName = process.platform === 'win32' ? 'mumh5-win-x64.exe' : 'mumh5-linux-x64.AppImage';
-const installerBytes = randomBytes(200_000);
-feedFiles.set(installerName, installerBytes);
-feedFiles.set(process.platform === 'win32' ? 'latest.yml' : 'latest-linux.yml', Buffer.from([
-  'version: 99.0.0', 'files:', `  - url: ${installerName}`, `    sha512: ${createHash('sha512').update(installerBytes).digest('base64')}`,
-  `    size: ${installerBytes.length}`, `path: ${installerName}`, `sha512: ${createHash('sha512').update(installerBytes).digest('base64')}`,
-  `releaseDate: '${new Date().toISOString()}'`, ''].join('\n')));
+const publish = (version: string) => {
+  const bytes = randomBytes(200_000), sha512 = createHash('sha512').update(bytes).digest('base64');
+  feedFiles.set(installerName, bytes);
+  feedFiles.set(process.platform === 'win32' ? 'latest.yml' : 'latest-linux.yml', Buffer.from([
+    `version: ${version}`, 'files:', `  - url: ${installerName}`, `    sha512: ${sha512}`, `    size: ${bytes.length}`,
+    `path: ${installerName}`, `sha512: ${sha512}`, `releaseDate: '${new Date().toISOString()}'`, ''].join('\n')));
+};
+publish('99.0.0');
 const feedServer = http.createServer((req, res) => {
   const name = new URL(req.url ?? '/', 'http://x').pathname.slice(1);
   feedAsks.push(name);
@@ -1112,13 +1114,33 @@ try {
   // Its tooltip shows without hints: how the update stands and what a click does
   await railUpdate.hover();
   const railTip = page.getByRole('tooltip').filter({ hasText: 'The update is downloaded.' });
-  await railTip.getByText('Shows the update.').waitFor();
+  await railTip.getByText('Shows the update and checks again.').waitFor();
   assert.equal(await railUpdate.getAttribute('title'), null, 'no native tooltip on top of it');
   await page.mouse.move(600, 400);
   await railTip.waitFor({ state: 'detached' });
   await railUpdate.click();
   await updateBar.getByRole('button', { name: 'Restart to update' }).waitFor();
-  assert.equal(updateAsks.length, asked, 'a downloaded update is not checked again');
+  for (let i = 0; i < 50 && updateAsks.length === asked; i++) await page.waitForTimeout(100);
+  assert.equal(updateAsks.length, asked + 1, 'a downloaded update is checked again too');
+  // Published after the download: the bar offers it beside the restart
+  github.changes = 7;
+  await railUpdate.click();
+  await updateBar.getByText('A newer build than the downloaded one is available.').waitFor();
+  await updateBar.getByRole('button', { name: 'Restart to update' }).waitFor();
+  // Not in the feed yet: the downloaded one stays the one to install, without another download
+  const installers = () => feedAsks.filter(n => n === installerName).length;
+  await updateBar.getByRole('button', { name: 'Download and restart' }).click();
+  await updateBar.getByText('The update is downloaded.').waitFor();
+  assert.equal(installers(), 1);
+  // In the feed: it replaces the downloaded one
+  publish('99.0.1');
+  github.changes = 8;
+  await railUpdate.click();
+  await updateBar.getByRole('button', { name: 'Download and restart' }).click();
+  await updateBar.getByText('The update is downloaded.').waitFor({ timeout: 20000 });
+  assert.equal(installers(), 2);
+  assert.equal(await page.evaluate(async () => (await (window as any).mumh5Native.updater.state()).version), '99.0.1');
+  console.log('ok: a build published after the download is offered and replaces it');
   await updateBar.getByRole('button', { name: 'Not now' }).click();
   await updateBar.waitFor({ state: 'detached' });
   // With the list hidden, the server button carries the marker
