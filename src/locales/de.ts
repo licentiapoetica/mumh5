@@ -38,6 +38,7 @@ export const de: Partial<Record<Key, string>> = {
   'home.open': 'Öffnen',
   'home.connect': 'Verbinden',
   'home.editServer': '{name} bearbeiten',
+  'home.identitiesUnreadable': 'Deine Identitäten konnten nicht gelesen werden',
   'home.noServers': 'Noch keine gespeicherten Server.',
   'settings.shareRouteHelp': 'Wenn beide Clients „Automatisch“ verwenden, bevorzugt die App ein Relay, das auf dem Host des Mumble-Servers angekündigt wird. Fällt das Relay aus, versucht die App die übliche Verbindung. Der Betreiber des Relays kann deine IP-Adresse sehen. Kameras nutzen nie mumpeer: Bei „Nur Mumpeer“ verwenden sie nur das Relay unten, bei „Nur direkt“ kein eigenes Relay. Eine Änderung dieser Einstellung beendet laufende Bildschirmfreigaben und Kameras, wenn sich ihre Route ändert.',
   'settings.shareRouteHelpWeb': 'Wenn beide Clients „Automatisch“ verwenden, bevorzugt die App ein Relay, das auf dem Host des Mumble-Servers angekündigt wird. Fällt das Relay aus, versucht die App die übliche Verbindung. Die Seite, auf der du bist, hält die Verbindung zum Relay für dich, sodass das Relay die Adresse der Seite sieht, nicht deine, und die Seite den Verkehr zwischen dir und dem Relay sieht. Kameras nutzen nie mumpeer: Bei „Nur Mumpeer“ verwenden sie nur das Relay unten, bei „Nur direkt“ kein eigenes Relay. Eine Änderung dieser Einstellung beendet laufende Bildschirmfreigaben und Kameras, wenn sich ihre Route ändert.',

@@ -71,6 +71,8 @@ interface NativeApi extends PlatformApi {
   attention(): void;
   // Restore and focus the window (a click on a system notification)
   showWindow(): void;
+  // Say that window.open is about to ask for one of the app's windows; others are refused
+  expectWindow(name: string): void;
   // Bring one of the app's pop-up windows forward, by its frame name
   raiseWindow(name: string): void;
   // The player add-ons imported on this device (electron/addons.ts)

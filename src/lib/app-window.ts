@@ -61,6 +61,7 @@ export class AppWindow {
     // One that went away without telling
     this.close();
     const { name, width, height, build } = this.options;
+    desktop?.expectWindow(name);
     const w = from.open('', name, `popup,width=${width},height=${height}`);
     if (!w) return 'blocked';
     this.win = w;

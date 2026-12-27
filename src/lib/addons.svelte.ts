@@ -73,7 +73,7 @@ addons.load().catch(() => {});
 
 /** What a page of an add-on may do: play, and nothing with the app around it. */
 export function setUpFrame(frame: HTMLIFrameElement): void {
-  frame.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-presentation allow-popups');
+  frame.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-presentation');
   frame.allow = 'autoplay *; encrypted-media *; picture-in-picture *; fullscreen *';
   frame.referrerPolicy = 'strict-origin-when-cross-origin';
 }

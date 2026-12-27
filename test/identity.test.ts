@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, statSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readdirSync, readFileSync, rmdirSync, writeFileSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { generateIdentity, identityFromP12, identityToP12 } from '../electron/identity.ts';
@@ -67,4 +67,36 @@ test('imports the desktop Mumble client certificate', async () => {
       if (v === undefined) delete process.env[k]; else process.env[k] = v;
     }
   }
+});
+
+test('a damaged store is kept aside, never written over', async () => {
+  const dir = tmp(), file = path.join(dir, 'identities.json');
+  await new IdentityStore(dir).create('alice', '');
+  const cut = readFileSync(file, 'utf8').slice(0, -20);
+  writeFileSync(file, cut);
+  const store = new IdentityStore(dir);
+  assert.deepEqual(await store.list(), { identities: [], setupDone: false });
+  await store.create('bob', '');
+  const kept = readdirSync(dir).filter(n => n.startsWith('identities.json.damaged-'));
+  assert.equal(kept.length, 1);
+  assert.equal(readFileSync(path.join(dir, kept[0]), 'utf8'), cut);
+});
+
+test('a store that cannot be read is an error, not an empty one', async () => {
+  const dir = tmp();
+  mkdirSync(path.join(dir, 'identities.json'));
+  const store = new IdentityStore(dir);
+  await assert.rejects(store.list(), /EISDIR/);
+  // Trying again reads it anew
+  rmdirSync(path.join(dir, 'identities.json'));
+  assert.deepEqual(await store.list(), { identities: [], setupDone: false });
+});
+
+test('changes at the same time all reach the file', async () => {
+  const dir = tmp(), store = new IdentityStore(dir);
+  await Promise.all([store.create('alice', ''), store.create('bob', ''), store.finishSetup()]);
+  const { identities, setupDone } = await new IdentityStore(dir).list();
+  assert.deepEqual(identities.map(i => i.name).sort(), ['alice', 'bob']);
+  assert.equal(setupDone, true);
+  assert.deepEqual(readdirSync(dir), ['identities.json'], 'no temporary files left');
 });

@@ -45,6 +45,7 @@ contextBridge.exposeInMainWorld('mumh5Native', {
     add: (source: string) => ipcRenderer.invoke('addons:add', source),
     remove: (id: string): Promise<void> => ipcRenderer.invoke('addons:remove', id)
   },
+  expectWindow: (name: string) => { ipcRenderer.sendSync('window:expect', name); },
   raiseWindow: (name: string) => ipcRenderer.send('window:raise', name),
   windowFrame: {
     setMode: (mode: DesktopFrame) => ipcRenderer.send('window:setFrameMode', mode),

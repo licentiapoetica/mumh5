@@ -1,5 +1,6 @@
 mod addons;
 mod config;
+mod keys;
 mod relay;
 // Browser frontend and Mumble WebSocket gateway, implemented entirely in Rust.
 use anyhow::{Context, Result};
@@ -21,8 +22,8 @@ use base64::{Engine, engine::general_purpose::STANDARD};
 use clap::Parser;
 use futures_util::SinkExt;
 use mumh5_core::{identity::Identity, transport};
+use mumh5_platform::network;
 use mumh5_platform::turn::TurnServer;
-use mumh5_platform::{certificates, network};
 use serde_json::{Value, json};
 use std::{
     collections::HashMap,
@@ -40,7 +41,7 @@ struct App {
     addons: Option<addons::Addons>,
     config: Arc<config::Config>,
     turn: Option<TurnServer>,
-    crypto: Arc<Semaphore>,
+    keys: keys::Keys,
     connections: Arc<Semaphore>,
     addresses: Mutex<HashMap<IpAddr, Arc<Semaphore>>>,
     rates: Mutex<Rates>,
@@ -267,19 +268,11 @@ async fn relay(State(app): State<Shared>, Extension(client): Extension<SocketAdd
 }
 async fn identity(
     State(app): State<Shared>,
+    Extension(client): Extension<SocketAddr>,
     axum::extract::Path(action): axum::extract::Path<String>,
     Json(v): Json<Value>,
 ) -> ApiResult {
-    let permit = app
-        .crypto
-        .clone()
-        .try_acquire_owned()
-        .map_err(|_| anyhow::anyhow!("Identity service busy; try again"))?;
-    Ok(Json(tokio::task::spawn_blocking(move||->Result<Value>{let _permit=permit;match action.as_str(){
- "create"=>certificates::fresh(&certificates::create(text(&v,"name"),text(&v,"email"))?),
- "import"=>certificates::fresh(&certificates::import(&STANDARD.decode(text(&v,"p12"))?,text(&v,"password"))?),
- "export"=>{let i=Identity{cert_pem:text(&v,"certPem").into(),key_pem:text(&v,"keyPem").into()};Ok(json!({"p12":STANDARD.encode(certificates::export(&i,text(&v,"password"),text(&v,"name"))?)}))},_=>anyhow::bail!("Unknown identity operation")
- }}).await??))
+    Ok(Json(app.keys.run(client.ip(), &action, v).await?))
 }
 async fn describe(Json(v): Json<Value>) -> ApiResult {
     let mut out = vec![];
@@ -353,6 +346,7 @@ async fn tunnel(mut ws: WebSocket, app: Shared, address: SocketAddr) -> Result<(
             cert_pem: text(&hello, "certPem").into(),
             key_pem: text(&hello, "keyPem").into(),
         };
+        keys::check(&identity)?;
         // One task owns both ends: no channel hop, split lock or cross-thread wakeup per packet.
         let mut link = transport::Link::open(
             host,
@@ -455,6 +449,9 @@ async fn tunnel(mut ws: WebSocket, app: Shared, address: SocketAddr) -> Result<(
     result
 }
 fn main() -> Result<()> {
+    if std::env::args().nth(1).as_deref() == Some(keys::WORKER) {
+        return keys::worker();
+    }
     // Settings are read before the runtime starts its threads (see forget_empty_settings).
     config::forget_empty_settings();
     let cfg = config::Config::from_options(config::Options::parse())?;
@@ -502,7 +499,7 @@ async fn run(cfg: config::Config) -> Result<()> {
     );
     let app = Arc::new(App {
         addons,
-        crypto: Arc::new(Semaphore::new(4)),
+        keys: Default::default(),
         connections: Arc::new(Semaphore::new(cfg.max_connections)),
         addresses: Default::default(),
         rates: Default::default(),
