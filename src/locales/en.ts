@@ -1503,6 +1503,7 @@ export const en = {
   'chat.dmHelp': 'Messages here are only visible to the two of you.',
   'chat.textHelp': 'A text channel: everyone on this server who uses mumh5 can read and write here, from any channel. Other Mumble clients do not see these messages.',
   'chat.channelHelp': 'Messages go to everyone in this channel. Drop files here to share them.',
+  'chat.toBottom': 'Scroll to the bottom',
   'chat.drop': 'Drop to send to {target}',
   'chat.closeDm': 'Close conversation',
   'chat.deleteHistory': 'Delete history',

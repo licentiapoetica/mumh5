@@ -847,6 +847,23 @@ try {
   await page.waitForFunction(() => { const el = document.querySelector('.chat .list')!; return el.scrollHeight - el.scrollTop - el.clientHeight < 4; });
   assert.ok(await fromBottom() < 4, 'a chat opens at its bottom after scrolling up in another');
   console.log('ok: a chat opened after scrolling up in another starts at the bottom');
+
+  // The button shows only while scrolled up, and new messages are followed again after it
+  const toBottom = page.getByRole('button', { name: 'Scroll to the bottom' });
+  await toBottom.waitFor({ state: 'detached' });
+  await chatList.evaluate(el => { el.scrollTop = 0; });
+  await toBottom.waitFor();
+  bob.sendText({ users: [alice.session] }, 'while scrolled up');
+  await page.locator('.msg', { hasText: 'while scrolled up' }).waitFor();
+  assert.equal(await chatList.evaluate(el => el.scrollTop), 0, 'a new message does not move a scrolled up chat');
+  if (shots) await page.screenshot({ path: path.join(shots, 'scroll-down.png') });
+  await toBottom.click();
+  await toBottom.waitFor({ state: 'detached' });
+  assert.ok(await fromBottom() < 4, 'the button scrolls to the bottom');
+  bob.sendText({ users: [alice.session] }, 'followed again');
+  await page.locator('.msg', { hasText: 'followed again' }).waitFor();
+  await page.waitForFunction(() => { const el = document.querySelector('.chat .list')!; return el.scrollHeight - el.scrollTop - el.clientHeight < 4; });
+  console.log('ok: the scroll button goes to the bottom and new messages are followed again');
   const soundLog = () => page.evaluate(() => [...((window as any).__mumh5Sounds ?? [])] as string[]);
   const played = await soundLog();
   for (const ev of ['connected', 'message', 'privateMessage']) assert.ok(played.includes(ev), `sound for ${ev}: ${played}`);

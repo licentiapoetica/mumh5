@@ -1505,6 +1505,7 @@ export const de: Partial<Record<Key, string>> = {
   'chat.dmHelp': 'Nachrichten hier sehen nur ihr beide.',
   'chat.textHelp': 'Ein Textkanal: Alle auf diesem Server, die mumh5 nutzen, können hier aus jedem Kanal lesen und schreiben. Andere Mumble-Clients sehen diese Nachrichten nicht.',
   'chat.channelHelp': 'Nachrichten gehen an alle in diesem Kanal. Ziehe Dateien hierher, um sie zu teilen.',
+  'chat.toBottom': 'Nach unten scrollen',
   'chat.drop': 'Loslassen, um an {target} zu senden',
   'chat.closeDm': 'Unterhaltung schließen',
   'chat.deleteHistory': 'Verlauf löschen',

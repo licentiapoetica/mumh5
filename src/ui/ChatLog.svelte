@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { tick, type Snippet } from 'svelte';
+  import { tick, untrack, type Snippet } from 'svelte';
   import Icon from './Icon.svelte';
   import Message from './Message.svelte';
   import EmojiPicker from './EmojiPicker.svelte';
@@ -14,7 +14,7 @@
   const title = $derived(session.viewTitle(key));
 
   let list: HTMLDivElement;
-  let pinned = true; // stick to the bottom unless the user scrolled up
+  let pinned = $state(true); // stick to the bottom unless the user scrolled up
   let dragging = $state(0);
 
   // This component is reused when the view changes, so a new chat starts at the bottom
@@ -22,8 +22,17 @@
   $effect(() => {
     void entries.length;
     if (key !== shownKey) { if (shownKey !== undefined) pinned = true; shownKey = key; }
-    if (pinned) tick().then(() => list && (list.scrollTop = list.scrollHeight));
+    // Untracked: coming near the bottom by hand must not snap to it
+    if (untrack(() => pinned)) tick().then(() => list && (list.scrollTop = list.scrollHeight));
   });
+
+  // A hidden list measures 0 and says nothing about where it was
+  function measure() { if (list.clientHeight) pinned = list.scrollHeight - list.scrollTop - list.clientHeight < 40; }
+
+  function toBottom() {
+    pinned = true;
+    list.scrollTop = list.scrollHeight;
+  }
 
   // Media loads after insertion and grows the list; keep the bottom pinned
   function onload() { if (pinned && list) list.scrollTop = list.scrollHeight; }
@@ -31,9 +40,12 @@
   // Reactions, edits and other late DOM changes grow a message without a new entry
   $effect(() => {
     if (!list) return;
-    const mo = new MutationObserver(() => { if (pinned) list.scrollTop = list.scrollHeight; });
+    const mo = new MutationObserver(() => { if (pinned) list.scrollTop = list.scrollHeight; else measure(); });
     mo.observe(list, { childList: true, subtree: true, characterData: true });
-    return () => mo.disconnect();
+    // A taller list can reach its bottom without a scroll event
+    const ro = new ResizeObserver(() => { if (!pinned) measure(); });
+    ro.observe(list);
+    return () => { mo.disconnect(); ro.disconnect(); };
   });
 
   function ondrop(e: DragEvent) {
@@ -73,7 +85,7 @@
   ondragenter={e => { if (e.dataTransfer?.types.includes('Files')) dragging++; }}
   ondragleave={() => (dragging = Math.max(0, dragging - 1))}
   ondragover={e => e.preventDefault()} {ondrop}>
-  <div class="list" bind:this={list} onscroll={e => { const el = e.currentTarget; pinned = el.scrollHeight - el.scrollTop - el.clientHeight < 40; }}
+  <div class="list" bind:this={list} onscroll={measure}
     onloadcapture={onload} onloadedmetadatacapture={onload}>
     {#if !entries.length}{@render empty()}{/if}
     {#each entries as entry, i (entry.id)}
@@ -85,6 +97,9 @@
     {/each}
     <div class="end"></div>
   </div>
+  {#if !pinned}
+    <button class="icon-btn to-bottom" aria-live="off" onclick={toBottom} title={t('chat.toBottom')} aria-label={t('chat.toBottom')}><Icon name="arrow-down" /></button>
+  {/if}
   {#if reacting}
     <EmojiPicker anchor={reacting.anchor} onpick={pick} onclose={refocus => { if (refocus) reacting?.anchor.focus(); reacting = null; }} />
   {/if}
@@ -97,6 +112,9 @@
   .wrap { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
   .list { flex: 1; overflow-y: auto; overflow-x: hidden; padding-bottom: 12px; }
   .end { height: 4px; }
+  .to-bottom { position: absolute; right: 20px; bottom: 8px; z-index: 2; background: var(--bg-1); border: 1px solid var(--line-strong); }
+  .to-bottom:hover { background: var(--bg-hover); }
+  .to-bottom:active { background: var(--bg-active); }
   .drop { position: absolute; inset: 0; z-index: 10; background: rgb(13 14 16 / 0.8); display: flex; align-items: center; justify-content: center; padding: 16px; pointer-events: none; }
   .drop div { border: 2px dashed var(--accent); padding: 32px 48px; text-align: center; color: var(--text); }
   .drop p { margin: 8px 0 0; font-weight: 600; }
