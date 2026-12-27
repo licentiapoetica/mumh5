@@ -21,7 +21,7 @@ input:not([type=checkbox], [type=radio], [type=range], [type=color], [type=file]
 
 .msg, .msg .stamp, .msg .react { border-radius: var(--r-messages) !important; }
 
-.msg .html img, .msg .card, .media-card, .yt, .code, .channel-player .top img, .channel-player .noart { border-radius: var(--r-media) !important; }
+.msg .html img, .msg .card, .media-card, .yt, .code, .channel-player .top img { border-radius: var(--r-media) !important; }
 .yt, .code { overflow: clip; }
 .yt > * { border-radius: inherit !important; }
 

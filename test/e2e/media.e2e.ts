@@ -20,6 +20,7 @@ import { generateIdentity } from '../../electron/identity.ts';
 import { MumbleClient } from '../../src/core/client.ts';
 import { createCodec } from '../../src/core/proto.ts';
 import type { Transport } from '../../src/core/transport.ts';
+import { ICON_PATHS } from '../../src/lib/icons.ts';
 import { startGateway, type Gateway } from './gateway.ts';
 
 const { MUMBLE_TEST_HOST, MUMBLE_SUPERUSER_PASSWORD, MUMBLE_ICE, MUMBLE_ICE_SECRET, MEDIA_SERVER_DIR, MUMPEER_API, MUMPEER_API_SECRET } = process.env;
@@ -200,6 +201,17 @@ try {
   carol.on('text', m => heard.push(m.html));
 
   const [boss, bob] = await Promise.all([launch('SuperUser', MUMBLE_SUPERUSER_PASSWORD), launch(`bob${tag}`, '', gateway)]);
+  /** The icon in front of the title, which a long title leaves its size. */
+  const titleIcon = async (name: string) => {
+    const icon = await player(boss).locator('.names strong').evaluate(el => {
+      const text = el.querySelector('span')!.firstChild as Text, was = text.data, svg = el.querySelector('svg')!;
+      text.data = 'A long title '.repeat(40);
+      const { width, height } = svg.getBoundingClientRect();
+      text.data = was;
+      return [svg.querySelector('path')!.getAttribute('d'), width, height];
+    });
+    assert.deepEqual(icon, [ICON_PATHS[name], 13, 13], `the ${name} icon in front of the title`);
+  };
   for (const page of [boss, bob]) await row(page).dblclick();
 
   // Without a media server there is no trace of it
@@ -775,6 +787,7 @@ try {
   await player(boss).getByRole('button', { name: 'Next', exact: true }).click();
   await player(boss).getByText('Short song').waitFor();
   await boss.locator('.media-stage').waitFor({ state: 'detached' });
+  await titleIcon('note');
   if (process.env.SHOTS_DIR) await boss.screenshot({ path: path.join(process.env.SHOTS_DIR, 'media-audio.png') });
   await player(bob).getByText('Short song').waitFor();
   await player(bob).locator('.byline').getByText('The Testers', { exact: true }).waitFor();
@@ -846,7 +859,7 @@ try {
     await player(boss).getByRole('button', { name: 'Play', exact: true }).click();
     await together('a pause');
     if (process.env.SHOTS_DIR) await boss.screenshot({ path: path.join(process.env.SHOTS_DIR, 'media-addon.png') });
-    assert.equal(await player(boss).locator('.noart').count(), 0, 'no icon in front of a video without a thumbnail');
+    await titleIcon('video');
     // In the player's window the add-on starts anew and gets back in step, and again on the way back.
     // Bob had hidden the picture before
     await player(bob).getByRole('button', { name: 'Show the picture' }).click();
@@ -1025,6 +1038,7 @@ try {
   assert.equal((await radio(bob))!.volume, 0);
   await player(bob).getByRole('button', { name: 'Unmute the media player for yourself' }).click();
   await until(async () => Math.abs((await radio(bob))!.volume - 0.7 * 0.2) < 0.01, 'the shared volume at bob');
+  await titleIcon('globe');
   if (process.env.SHOTS_DIR) await boss.screenshot({ path: path.join(process.env.SHOTS_DIR, 'media-radio.png') });
   for (const s of stations) s.destroy();
   await until(() => stations.size === 2, 'both to connect again');

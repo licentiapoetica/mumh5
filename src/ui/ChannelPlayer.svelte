@@ -207,9 +207,9 @@
         </div>
       {/if}
       <div class="top">
-        {#if media.art(item)}<img src={media.art(item)} alt="" />{:else if item?.kind !== 'video'}<span class="noart"><Icon name="note" size={20} /></span>{/if}
+        {#if media.art(item)}<img src={media.art(item)} alt="" />{/if}
         <div class="names">
-          <strong title={title}>{title}</strong>
+          <strong title={title}>{#if item}<Icon name={item.kind === 'video' ? 'video' : item.live ? 'globe' : 'note'} size={13} />{/if}<span>{title}</span></strong>
           {#if artist || adder}
             <span class="byline">
               {#if artist}<span class="artist" title={artist}>{artist}</span>{/if}
@@ -338,10 +338,13 @@
   .view { flex: none; display: flex; align-items: center; gap: 2px; }
   .row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; margin-top: 4px; }
   .top { display: flex; gap: 8px; }
-  .top img, .noart { flex: none; width: 40px; height: 40px; object-fit: cover; background: var(--bg-0); }
-  .noart { display: grid; place-items: center; color: var(--text-faint); }
+  .top img { flex: none; width: 40px; height: 40px; object-fit: cover; background: var(--bg-0); }
   .names { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 1px; }
   .names > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* The icon in front of a title, as in the queue */
+  .names strong { display: flex; align-items: center; gap: 6px; }
+  .names strong > :global(svg) { flex: none; }
+  .names strong > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .names > span { color: var(--text-dim); font-size: 12px; }
   .names .byline { display: flex; gap: 4px; }
   .byline > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
