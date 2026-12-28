@@ -79,6 +79,19 @@ async fn frame<R: tokio::io::AsyncRead + Unpin>(r: &mut R) -> Result<(u8, Vec<u8
     r.read_exact(&mut b).await?;
     Ok((h[0], b))
 }
+/// Checks a control message that arrives after `ready`. A newer relay may send types this
+/// version does not know; those are ignored.
+fn late_control(b: &[u8]) -> Result<()> {
+    let msg: Value = serde_json::from_slice(b).context("Invalid mumpeer control")?;
+    if msg["v"] != 1 {
+        bail!("Invalid mumpeer version");
+    }
+    match msg["t"].as_str() {
+        Some("error") => bail!("Mumpeer refused the link: {}", msg["code"]),
+        None | Some("waiting" | "ready") => bail!("Invalid mumpeer control"),
+        Some(_) => Ok(()),
+    }
+}
 fn packet(kind: u8, b: &[u8]) -> Vec<u8> {
     let n = b.len() as u16;
     let mut p = vec![kind, (n >> 8) as u8, n as u8];
@@ -192,8 +205,12 @@ impl Link {
             let read = async {
                 loop {
                     let (kind, b) = frame(&mut r).await?;
-                    if kind != 1 || b.len() < 2 {
-                        bail!("Unexpected mumpeer control or empty packet");
+                    if kind == 0 {
+                        late_control(&b)?;
+                        continue;
+                    }
+                    if b.len() < 2 {
+                        bail!("Empty mumpeer packet");
                     }
                     if let Some(tx) = receivers
                         .lock()
@@ -334,6 +351,8 @@ mod tests {
     enum Relay {
         /// Speaks mumpeer/1, answers `waiting` then `ready`, then sends one media frame.
         Ready,
+        /// Like `Ready`, but follows with an unknown control message and then an error.
+        Newer,
         /// Negotiates no ALPN protocol at all and only records what it receives.
         NoAlpn,
         /// Negotiates mumpeer/1 but only records what it receives.
@@ -405,6 +424,14 @@ mod tests {
                     tls.write_all(&reply(json!({"v":1,"t":"ready"})))
                         .await
                         .unwrap();
+                    if matches!(mode, Relay::Newer) {
+                        for v in [
+                            json!({"v":1,"t":"notice","text":"later"}),
+                            json!({"v":1,"t":"error","code":"bot_gone"}),
+                        ] {
+                            tls.write_all(&reply(v)).await.unwrap();
+                        }
+                    }
                     tls.write_all(&packet(1, &[3, 0xAA, 0xBB])).await.unwrap();
                 }
             }
@@ -471,6 +498,44 @@ mod tests {
         assert!(!reason.is_empty());
         assert!(link.cancel.is_cancelled());
         assert!(link.turn(4).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn unknown_control_after_ready_is_ignored() {
+        let (port, fp, _) = relay(Relay::Newer).await;
+        let (closed_tx, closed_rx) = oneshot::channel();
+        let _link = Link::open(
+            endpoint(port, &fp),
+            "secret-token".into(),
+            client(),
+            true,
+            CancellationToken::new(),
+            move |reason| {
+                let _ = closed_tx.send(reason);
+            },
+        )
+        .await
+        .unwrap();
+        // The error after the unknown message ends the link, so the unknown one did not.
+        let reason = timeout(Duration::from_secs(5), closed_rx)
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(reason.contains("bot_gone"), "{reason}");
+    }
+
+    #[test]
+    fn invalid_control_after_ready_is_refused() {
+        for bad in [
+            "not json",
+            "null",
+            r#"{"v":1}"#,
+            r#"{"v":2,"t":"notice"}"#,
+            r#"{"v":1,"t":"ready"}"#,
+            r#"{"v":1,"t":"waiting"}"#,
+        ] {
+            assert!(late_control(bad.as_bytes()).is_err(), "{bad}");
+        }
     }
 
     #[tokio::test]
