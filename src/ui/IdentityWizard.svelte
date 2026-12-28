@@ -6,6 +6,7 @@
   import { store } from '../lib/settings.svelte.ts';
   import { identities } from '../lib/identities.svelte.ts';
   import { t } from '../lib/i18n.svelte.ts';
+  import { CERT_TEXT_LIMITS, KEY_SIZES, MAX_CERT_YEARS, cleanCertOptions } from '../core/cert-options.ts';
 
   // setup: first start (marks setup as done at the end); add: adding another identity from Settings
   let { mode = 'setup', onclose }: { mode?: 'setup' | 'add'; onclose: () => void } = $props();
@@ -19,7 +20,9 @@
 
   // create
   let name = $state('');
-  let email = $state('');
+  const details = $state({ organization: '', unit: '', locality: '', state: '', country: '', email: '' });
+  let years = $state<number | null>(null);
+  let keyBits = $state<number>(KEY_SIZES[0]);
   // import
   let file = $state<File | null>(null);
   let filePassword = $state('');
@@ -52,10 +55,16 @@
   const create = (e: SubmitEvent) => {
     e.preventDefault();
     run(async () => {
-      const created = await native!.identities.create(name.trim(), email.trim());
+      const created = await native!.identities.create(name.trim(), cleanCertOptions({ ...details, years, keyBits }));
       if (useAsUsername) store.setIdentityName(created.id, name);
       return created;
     }, 'backup');
+  };
+
+  // A field in the closed part cannot take the focus, so the form would refuse without a word
+  const showInvalid = (e: Event) => {
+    const part = (e.target as HTMLElement).closest('details');
+    if (part) part.open = true;
   };
 
   const importFile = async (e: SubmitEvent) => {
@@ -122,14 +131,28 @@
       {/if}
     </div>
   {:else if step === 'create'}
-    <form id="w-create" onsubmit={create}>
+    <form id="w-create" onsubmit={create} oninvalidcapture={showInvalid}>
       <p>{t('wizard.nameHelp')}</p>
       <label for="w-name">{t('common.name')}</label>
       <!-- svelte-ignore a11y_autofocus -->
       <input id="w-name" bind:value={name} required autofocus placeholder={t('wizard.namePlaceholder')} />
       <label class="check"><input type="checkbox" bind:checked={useAsUsername} /> {t('wizard.useAsUsername')}</label>
-      <label for="w-email">{t('wizard.email')} <span class="opt">{t('wizard.emailNote')}</span></label>
-      <input id="w-email" type="email" bind:value={email} />
+      <details>
+        <summary>{t('wizard.advanced')}</summary>
+        <p class="dim">{t('wizard.advancedNote')}</p>
+        <div class="fields">
+          <div><label for="w-o">{t('cert.o')}</label><input id="w-o" bind:value={details.organization} maxlength={CERT_TEXT_LIMITS.organization} autocomplete="off" /></div>
+          <div><label for="w-ou">{t('cert.ou')}</label><input id="w-ou" bind:value={details.unit} maxlength={CERT_TEXT_LIMITS.unit} autocomplete="off" /></div>
+          <div><label for="w-l">{t('cert.l')}</label><input id="w-l" bind:value={details.locality} maxlength={CERT_TEXT_LIMITS.locality} autocomplete="off" /></div>
+          <div><label for="w-st">{t('cert.st')}</label><input id="w-st" bind:value={details.state} maxlength={CERT_TEXT_LIMITS.state} autocomplete="off" /></div>
+          <div><label for="w-c">{t('cert.c')}</label><input id="w-c" bind:value={details.country} maxlength="2" pattern="[A-Za-z]{'{2}'}" title={t('wizard.countryHelp')} placeholder={t('wizard.countryPlaceholder')} autocomplete="off" /></div>
+          <div><label for="w-email">{t('cert.email')}</label><input id="w-email" type="email" bind:value={details.email} maxlength={CERT_TEXT_LIMITS.email} autocomplete="off" /></div>
+          <!-- The gateway's certificates last 10 years, the desktop app's 20 -->
+          <div><label for="w-years">{t('wizard.years')}</label><input id="w-years" type="number" min="1" max={MAX_CERT_YEARS} step="1" bind:value={years} placeholder={isWeb ? '10' : '20'} /></div>
+          <div><label for="w-bits">{t('wizard.keySize')}</label>
+            <select id="w-bits" bind:value={keyBits}>{#each KEY_SIZES as n (n)}<option value={n}>RSA {n} bit</option>{/each}</select></div>
+        </div>
+      </details>
     </form>
   {:else if step === 'import'}
     <form id="w-import" onsubmit={importFile}>
@@ -176,6 +199,12 @@
 
 <style>
   .check { display: flex; align-items: center; gap: 8px; text-transform: none; font-weight: 400; letter-spacing: 0; font-size: 14px; color: var(--text); margin-top: 14px; }
+  details { margin-top: 18px; }
+  summary { width: fit-content; cursor: pointer; font-size: 14px; color: var(--text-dim); }
+  summary:hover { color: var(--text); }
+  .fields { display: grid; grid-template-columns: 1fr 1fr; gap: 0 14px; }
+  .fields > div { min-width: 0; }
+  @media (max-width: 480px) { .fields { grid-template-columns: 1fr; } }
   p { color: var(--text-dim); margin: 10px 0 0; }
   p strong { color: var(--text); }
   .choices { display: flex; flex-direction: column; gap: 8px; margin-top: 16px; }

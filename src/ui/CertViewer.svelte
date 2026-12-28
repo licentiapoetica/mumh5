@@ -9,12 +9,12 @@
   let index = $state(0);
   const cert = $derived(chain[index]);
 
-  // "CN=foo\nO=bar" -> [["CN","foo"],["O","bar"]]
-  const parts = (dn: string) => dn.split('\n').filter(Boolean).map(l => {
+  // "CN=foo\nO=bar" (the gateway writes "CN=foo, O=bar") -> [["CN","foo"],["O","bar"]]
+  const parts = (dn: string) => dn.split(/\n|, (?=[A-Za-z]+=)/).filter(Boolean).map(l => {
     const i = l.indexOf('=');
     return [l.slice(0, i), l.slice(i + 1)];
   });
-  const names: Record<string, string> = $derived({ CN: t('cert.cn'), O: t('cert.o'), OU: t('cert.ou'), C: t('cert.c'), ST: t('cert.st'), L: t('cert.l'), emailAddress: t('wizard.email') });
+  const names: Record<string, string> = $derived({ CN: t('cert.cn'), O: t('cert.o'), OU: t('cert.ou'), C: t('cert.c'), ST: t('cert.st'), L: t('cert.l'), emailAddress: t('cert.email') });
   const date = (iso: string) => new Date(iso).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
   const expired = $derived(cert ? new Date(cert.validTo) < new Date() : false);
 

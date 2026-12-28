@@ -24,6 +24,7 @@ import { watchX11Snap } from './x11-snap.ts';
 import { AddonStore } from './addons.ts';
 import { appIpc, PopupGate } from './app-ipc.ts';
 import { ADDON_SCHEME } from '../src/core/addon.ts';
+import { cleanCertOptions } from '../src/core/cert-options.ts';
 
 const devUrl = process.env.VITE_DEV_SERVER_URL;
 
@@ -100,7 +101,7 @@ const conns = new Map<string, Conn>();
 // ─── Identities (client certificates) ─────────────────────────────────────────
 
 ipc.handle('identities:list', () => identities().list());
-ipc.handle('identities:create', (_e, name: string, email: string) => identities().create(String(name), String(email ?? '')));
+ipc.handle('identities:create', (_e, name: string, options: unknown) => identities().create(String(name), cleanCertOptions(options)));
 ipc.handle('identities:import', (_e, bytes: Uint8Array, password: string, name: string) =>
   identities().importP12(new Uint8Array(bytes), String(password ?? ''), String(name ?? '')));
 ipc.handle('identities:findMumble', () => identities().findMumbleCertificate().then(f => f && { name: f.name }));

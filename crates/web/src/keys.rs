@@ -5,7 +5,14 @@ use anyhow::{Context, Result, anyhow, bail, ensure};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use mumh5_core::identity::Identity;
 use mumh5_platform::certificates;
-use openssl::pkey::{Id, PKey};
+use openssl::{
+    asn1::Asn1Time,
+    bn::{BigNum, MsbOption},
+    hash::MessageDigest,
+    pkey::{Id, PKey},
+    rsa::Rsa,
+    x509::{X509, X509NameBuilder},
+};
 use serde_json::{Value, json};
 use std::{
     collections::HashMap,
@@ -119,7 +126,7 @@ pub fn worker() -> Result<()> {
 fn work(action: &str, v: &Value) -> Result<Value> {
     let text = |k: &str| v[k].as_str().unwrap_or("");
     match action {
-        "create" => certificates::fresh(&certificates::create(text("name"), text("email"))?),
+        "create" => certificates::fresh(&make(v)?),
         "import" => {
             let p12 = STANDARD.decode(text("p12"))?;
             let identity = certificates::import(&p12, text("password"))?;
@@ -137,6 +144,62 @@ fn work(action: &str, v: &Value) -> Result<Value> {
         }
         _ => bail!("Unknown identity operation"),
     }
+}
+
+/// A new self-signed identity: the name, and whatever was filled in under Advanced
+/// (`src/core/cert-options.ts` has the same limits).
+fn make(v: &Value) -> Result<Identity> {
+    const INVALID: &str = "Invalid certificate details";
+    let text = |k: &str| v[k].as_str().unwrap_or("").trim();
+    let number = |k: &str, default: u32| match &v[k] {
+        Value::Null => Ok(default),
+        n => n
+            .as_u64()
+            .and_then(|n| u32::try_from(n).ok())
+            .context(INVALID),
+    };
+    let years = number("years", 10)?;
+    let bits = number("keyBits", 2048)?;
+    ensure!(
+        (1..=50).contains(&years) && [2048, 3072, 4096].contains(&bits),
+        INVALID
+    );
+    let mut subject = X509NameBuilder::new()?;
+    subject.append_entry_by_text("CN", text("name"))?;
+    for (field, key, max) in [
+        ("O", "organization", 64),
+        ("OU", "unit", 64),
+        ("L", "locality", 128),
+        ("ST", "state", 128),
+        ("C", "country", 2),
+        ("emailAddress", "email", 128),
+    ] {
+        let value = text(key);
+        if !value.is_empty() {
+            ensure!(value.chars().count() <= max, INVALID);
+            // OpenSSL checks the letters, and that a country has two
+            subject
+                .append_entry_by_text(field, value)
+                .map_err(|_| anyhow!(INVALID))?;
+        }
+    }
+    let subject = subject.build();
+    let key = PKey::from_rsa(Rsa::generate(bits)?)?;
+    let mut serial = BigNum::new()?;
+    serial.rand(128, MsbOption::MAYBE_ZERO, false)?;
+    let mut cert = X509::builder()?;
+    cert.set_version(2)?;
+    cert.set_serial_number(&*serial.to_asn1_integer()?)?;
+    cert.set_subject_name(&subject)?;
+    cert.set_issuer_name(&subject)?;
+    cert.set_pubkey(&key)?;
+    cert.set_not_before(&*Asn1Time::days_from_now(0)?)?;
+    cert.set_not_after(&*Asn1Time::days_from_now(years * 365 + years / 4)?)?;
+    cert.sign(&key, MessageDigest::sha256())?;
+    Ok(Identity {
+        cert_pem: String::from_utf8(cert.build().to_pem()?)?,
+        key_pem: String::from_utf8(key.private_key_to_pem_pkcs8()?)?,
+    })
 }
 
 /// Whether an identity is one to sign with here. A handshake runs on the thread that serves
@@ -210,6 +273,33 @@ mod tests {
         };
         let error = check(&marked).unwrap_err();
         assert!(error.to_string().contains("encrypted"), "{error}");
+    }
+    #[test]
+    fn advanced_details_are_optional_and_checked() {
+        let subject = |v: Value| {
+            let made = certificates::fresh(&make(&v).unwrap()).unwrap();
+            made["cert"]["subject"].as_str().unwrap().to_owned()
+        };
+        assert_eq!(subject(json!({"name":"a"})), "CN=a");
+        let all = json!({"name":"Jörg","organization":"Kübel","unit":"Ops","locality":"Köln",
+            "state":"NRW","country":"DE","email":"a@example.com","years":50,"keyBits":3072});
+        assert_eq!(
+            subject(all.clone()),
+            "CN=Jörg, O=Kübel, OU=Ops, L=Köln, ST=NRW, C=DE, emailAddress=a@example.com"
+        );
+        let made = certificates::fresh(&make(&all).unwrap()).unwrap();
+        assert_eq!(made["cert"]["keyBits"], 3072);
+        for bad in [
+            json!({"name":"a","country":"DEU"}),
+            json!({"name":"a","country":"D"}),
+            json!({"name":"a","organization":"x".repeat(65)}),
+            json!({"name":"a","years":0}),
+            json!({"name":"a","years":51}),
+            json!({"name":"a","keyBits":16384}),
+        ] {
+            let error = make(&bad).err().expect("refused").to_string();
+            assert_eq!(error, "Invalid certificate details", "{bad}");
+        }
     }
     #[tokio::test]
     async fn jobs_of_one_visitor_take_turns() {

@@ -1,4 +1,5 @@
 import type { Addon } from '../core/addon.ts';
+import type { CertOptions } from '../core/cert-options.ts';
 import type { LocalTurn, RelayEndpoint } from '../core/mumpeer-signal.ts';
 import { HeldData, type Transport, type ServerCertInfo, type CertDetails, type UdpChannel, type RelayTransport } from '../core/transport.ts';
 import type { LoadedSoundSettings, SoundSettings } from '../core/sound-events.ts';
@@ -29,7 +30,7 @@ export interface PlatformApi {
   pingServer(host: string, port: number): Promise<PingResult | null>;
   identities: {
     list(): Promise<{ identities: IdentitySummary[]; setupDone: boolean }>;
-    create(name: string, email: string): Promise<IdentitySummary>;
+    create(name: string, options?: CertOptions): Promise<IdentitySummary>;
     importP12(bytes: Uint8Array, password: string, name: string): Promise<IdentitySummary>;
     findMumble(): Promise<{ name: string } | null>;
     importMumble(name: string): Promise<IdentitySummary>;

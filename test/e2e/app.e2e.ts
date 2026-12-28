@@ -129,10 +129,23 @@ try {
   await page.getByRole('button', { name: /Create a new identity/ }).click();
   await page.getByLabel('Name', { exact: true }).fill('alice');
   assert.ok(await page.getByLabel('Use this name as my username').isChecked());
+  // Only the name is asked; the rest is folded away, but a mistake in there shows
+  assert.equal(await page.getByLabel('Email').isVisible(), false, 'no email field in the basic form');
+  await page.getByText('Advanced', { exact: true }).click();
+  await page.getByLabel('Organization').fill('Kübel');
+  await page.getByLabel('Country').fill('d');
+  await page.getByText('Advanced', { exact: true }).click();
+  await page.getByLabel('Country').waitFor({ state: 'hidden' });
+  await page.getByRole('button', { name: 'Create', exact: true }).click();
+  await page.getByLabel('Country').waitFor();
+  if (process.env.WIZARD_SHOT) await page.screenshot({ path: process.env.WIZARD_SHOT });
+  await page.getByLabel('Country').fill('de');
   await page.getByRole('button', { name: 'Create', exact: true }).click();
   await page.getByRole('button', { name: 'Skip for now' }).click();
   await page.getByRole('button', { name: 'Done' }).click();
   await page.getByRole('dialog', { name: 'Set up your identity' }).waitFor({ state: 'detached' });
+  const [made] = (await page.evaluate(() => (window as any).mumh5Native.identities.list())).identities;
+  assert.equal(made.cert.subject, 'CN=alice\nO=Kübel\nC=DE');
   console.log('ok: identity wizard creates an identity');
 
   // Stacked is the default layout; the steps below were written for Modern

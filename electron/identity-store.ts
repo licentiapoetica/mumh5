@@ -2,7 +2,8 @@ import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { generateIdentity, identityFromP12, identityToP12, certCommonName, type Identity } from './identity.ts';
+import type { CertOptions } from '../src/core/cert-options.ts';
+import { generateIdentity, generateIdentityAsync, identityFromP12, identityToP12, certCommonName, type Identity } from './identity.ts';
 import { describeCert, type CertDetails } from './certs.ts';
 
 export interface StoredIdentity extends Identity {
@@ -130,8 +131,8 @@ export class IdentityStore {
     return this.summary(d, stored);
   }
 
-  create(name: string, email: string): Promise<IdentitySummary> {
-    return this.add(generateIdentity(name, email), name);
+  async create(name: string, options: CertOptions = {}): Promise<IdentitySummary> {
+    return this.add(await generateIdentityAsync(name, options), name);
   }
 
   importP12(bytes: Uint8Array, password: string, name: string): Promise<IdentitySummary> {

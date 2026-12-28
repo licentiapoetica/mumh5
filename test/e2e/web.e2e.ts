@@ -80,6 +80,8 @@ try {
   await page.getByText(/passed to the proxy at/).waitFor();
   await page.getByRole('button', { name: /Create a new identity/ }).click();
   await page.getByLabel('Name', { exact: true }).fill('alice');
+  await page.getByText('Advanced', { exact: true }).click();
+  await page.getByLabel('Organization').fill('Kübel');
   await page.getByRole('button', { name: 'Create', exact: true }).click();
   // Backup: downloaded as a .p12 file
   await page.getByLabel(/^Backup password/).fill('backup-pass');
@@ -100,6 +102,7 @@ try {
   await page.getByRole('button', { name: 'Done', exact: true }).click();
   const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('mumh5.identities')!));
   assert.equal(stored.identities.length, 1);
+  assert.equal(stored.identities[0].cert.subject, 'CN=alice, O=Kübel');
   assert.equal(stored.setupDone, true);
   console.log('ok: identity created through the proxy and backed up');
 
