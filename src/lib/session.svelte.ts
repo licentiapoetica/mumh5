@@ -1945,7 +1945,7 @@ class Sessions {
   onClosed(s: Session, retrying = false): void {
     this.saved.delete(s);
     if (this.voiceId !== s.server?.id) return;
-    voice.detach();
+    voice.detach(retrying);
     if (retrying) return;
     // Hand voice to another connected server, if any
     const next = this.list.find(x => x !== s && x.client && x.status === 'connected');
