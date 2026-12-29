@@ -296,6 +296,25 @@ await Promise.all([
     assert.equal(seen.mutedAgain.error, '', 'muting takes the error away');
     assert.equal(seen.open, true);
   }),
+  step('a silent microphone is left alone while muted and reconnecting', async page => {
+    const seen = await page.evaluate(async () => {
+      const { voice, client, sleep, contexts } = window as any;
+      const { sessions } = await import('/src/lib/session.svelte.ts' as string);
+      const s = sessions.active, look = () => ({ error: voice.error, asked: (window as any).asked.length, contexts: contexts.length });
+      const media = navigator.mediaDevices, gum = media.getUserMedia.bind(media);
+      media.getUserMedia = async (o: any) => { const m = await gum(o); for (const track of m.getAudioTracks()) track.enabled = false; return m; };
+      s.server = { id: 'x', host: 'h', port: 1, label: 'x' };
+      s.client = Object.assign(client(), { channels: new Map() });
+      s.client.self.selfMute = true;
+      sessions.setVoice(s, true); await sleep(1500);
+      const before = look();
+      s.client = null; sessions.onClosed(s, true); await sleep(17000);
+      return { before, waiting: look(), open: voice.micOpen };
+    });
+    assert.deepEqual(seen.waiting, seen.before, 'no error, the microphone and the engine are left alone');
+    assert.equal(seen.before.error, '');
+    assert.equal(seen.open, true);
+  }),
   step('the microphone test is not sent to the channel', async page => {
     const sent = await page.evaluate(async () => {
       const w = window as any, c = w.client();

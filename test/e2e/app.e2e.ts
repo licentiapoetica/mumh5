@@ -1168,6 +1168,17 @@ try {
   await updateBar.getByRole('button', { name: 'Download and restart' }).click();
   await updateBar.getByText('The update is downloaded.').waitFor();
   assert.equal(installers(), 1);
+  // The feed cannot be read: the reason shows, and the downloaded one can still be installed
+  const feedInfo = process.platform === 'win32' ? 'latest.yml' : 'latest-linux.yml', feedText = feedFiles.get(feedInfo)!;
+  feedFiles.delete(feedInfo);
+  github.changes = 8;
+  await railUpdate.click();
+  await updateBar.getByRole('button', { name: 'Download and restart' }).click();
+  await updateBar.getByText('The update failed:').waitFor();
+  await updateBar.getByRole('button', { name: 'Restart to update' }).waitFor();
+  assert.deepEqual(await page.evaluate(async () => { const s = await (window as any).mumh5Native.updater.state(); return [s.phase, s.version]; }), ['ready', '99.0.0']);
+  assert.equal(installers(), 1);
+  feedFiles.set(feedInfo, feedText);
   // In the feed: it replaces the downloaded one
   publish('99.0.1');
   github.changes = 8;

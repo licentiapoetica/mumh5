@@ -990,9 +990,10 @@ class VoiceEngine {
   }
 
   // Muted or deafened, a silent microphone is no fault: many headsets give exact zeros while muted on
-  // the device, and restarting the engine for it would interrupt the people you hear
+  // the device, and restarting the engine for it would interrupt the people you hear. Between two
+  // connections it counts as it was before the drop.
   private silenceMatters(): boolean {
-    return this.testing || !this.silent();
+    return this.testing || (this.waiting ? this.waiting.mic : !this.silent());
   }
 
   // Silence counts from the start again, and what was said about it is gone
