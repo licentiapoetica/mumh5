@@ -164,7 +164,7 @@ const defaults: Settings = {
   relayServer: '',
   stunServer: '',
   shareNoticeSeen: false,
-  lastChannel: true,
+  lastChannel: false,
   hints: false,
   updateCheck: true,
   pokeNotify: true,

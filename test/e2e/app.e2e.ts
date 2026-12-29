@@ -3373,7 +3373,7 @@ try {
   await page.keyboard.press('Escape');
   console.log('ok: registered on the server');
 
-  // The server puts a registered user back in their last channel; with the setting off the app goes to the root
+  // The server puts a registered user back in their last channel; the app goes on to the root unless the setting is on
   if (admin) {
     const room = `last${Date.now() % 100000}`;
     admin.createChannel(0, room);
@@ -3397,16 +3397,16 @@ try {
       await box.setChecked(on);
       await page.getByRole('button', { name: 'Done', exact: true }).click();
     };
+    await setLast(true);
     await again();
     await page.waitForTimeout(1500);
-    assert.equal(userState(newName)!.channelId, roomId(), 'back in the last channel by default');
+    assert.equal(userState(newName)!.channelId, roomId(), 'back in the last channel with the setting on');
     await setLast(false);
     await again();
-    await until2('moved to the root', () => userState(newName)?.channelId === 0);
-    await setLast(true);
+    await until2('moved to the root by default', () => userState(newName)?.channelId === 0);
     admin.removeChannel(roomId()!);
     await row.waitFor({ state: 'detached' });
-    console.log('ok: connecting returns to the last channel, or goes to the root when that is off');
+    console.log('ok: connecting goes to the root, or returns to the last channel when that is on');
   }
 
   // Giving the microphone back while muted (for Bluetooth headsets), and taking it again

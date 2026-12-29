@@ -76,7 +76,7 @@ export const en = {
   'settings.languageAuto': 'Automatic',
   'settings.languageHelp': 'Follows your browser or system language. Text not translated yet stays in English.',
   'settings.lastChannel': 'Return to my last channel when connecting',
-  'settings.lastChannelHelp': 'Servers put registered users back in the channel they were in last. Turned off, you are moved to the root channel right after connecting. An automatic reconnect always returns to the channel you were in.',
+  'settings.lastChannelHelp': 'Servers put registered users back in the channel they were in last. When this is off, you are moved to the root channel right after connecting. An automatic reconnect always returns to the channel you were in.',
   'settings.hints': 'Show hints when the pointer rests on buttons and icons',
   // userBar
   'userBar.cameraOff': 'Turn off your camera',
