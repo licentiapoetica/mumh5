@@ -32,7 +32,7 @@ const stubs = `
     return { secure: Promise.resolve({ fingerprint: control.fingerprint, authorized: false }),
       send() {}, close() {}, onData: null, onClose: null };
   }
-  export const store = { displayName: u => u.name, settings: { saveChatHistory: false, chatHistoryHours: 24 }, pins: {}, pin(key, value) { this.pins[key] = value; }, tokensFor: () => [], addToken() {}, removeToken() {} };
+  export const store = { displayName: u => u.name, settings: { saveChatHistory: false, chatHistoryHours: 24, lastChannel: true }, pins: {}, pin(key, value) { this.pins[key] = value; }, tokensFor: () => [], addToken() {}, removeToken() {} };
   const service = { isText() { return false; }, channelRemoved() {}, closed() {}, entered() {}, receive() {}, userMoved() {}, userLeft() {} };
   export const share = service, textChannels = service, files = service, reactions = service;
   export const chatHistory = { entered() {}, record() {}, hide() {}, forget() {}, userChanged() {}, userLeft() {}, closed() {} };
@@ -64,7 +64,7 @@ const { Session, sessions, control, store, ui } = await import(`data:text/javasc
   Session: new () => SessionType;
   sessions: { voiceId: string | null; activeId: string | null; open(s: SavedServer): void; connectOnStart(list: SavedServer[]): void; close(id: string): void; byServer(id: string): SessionType | undefined };
   control: { opens: number; failure: boolean; fingerprint: string; hold: Promise<void> | null; attached: unknown };
-  store: { pins: Record<string, string> };
+  store: { pins: Record<string, string>; settings: { lastChannel: boolean } };
   ui: { prompt: import('../src/lib/ui.svelte.ts').PromptRequest | null };
 };
 const server = (autoReconnect?: boolean, id = 'test'): SavedServer => ({
@@ -78,6 +78,7 @@ function setup(t: TestContext): SessionType {
   control.fingerprint = 'first';
   control.hold = null;
   store.pins = {};
+  store.settings.lastChannel = true;
   const s = new Session();
   t.after(() => { s.disconnect(); sessions.close('test'); sessions.close('other'); });
   return s;
@@ -230,6 +231,56 @@ test('an automatic reconnect keeps channel chats, drops direct chats and rejoins
   // A manual connect starts over
   await s.connect(server(true));
   assert.deepEqual(s.logs, {});
+});
+
+test('connecting stays in the remembered channel, or goes to the root when that is turned off', async t => {
+  const s = setup(t);
+  // Where system lines (here the welcome text) are written
+  let lines: string[] = [];
+  (s as any).system = (key: string) => { lines.push(key); };
+  // The server puts us in channel 4; returns the channels we asked to join
+  const login = (rootOpen = true, userId: number | null = 5) => {
+    const c = s.client!, joins: number[] = [];
+    lines = [];
+    c.joinChannel = (id: number) => { joins.push(id); };
+    c.channels.set(0, { id: 0, name: 'Root', canEnter: rootOpen } as never);
+    c.channels.set(4, { id: 4, name: 'Raid', canEnter: true } as never);
+    c.session = 7;
+    c.users.set(7, { session: 7, name: 'Tester', userId, channelId: 4 } as never);
+    c.welcomeText = 'Welcome';
+    sync(s);
+    return joins;
+  };
+  await s.connect(server(true));
+  assert.deepEqual(login(), []);
+  assert.deepEqual(lines, ['ch:4']);
+
+  store.settings.lastChannel = false;
+  await s.connect(server(true));
+  assert.deepEqual(login(), [0]);
+  assert.deepEqual(lines, ['ch:0'], 'the welcome text is in the root chat');
+
+  // A dropped connection comes back to the channel we were in
+  s.client!.emit('close', 'Connection lost');
+  t.mock.timers.tick(5000);
+  await flush();
+  assert.deepEqual(login(), []);
+
+  // A first attempt that fails has no channel to come back to
+  await s.connect(server(true));
+  s.client!.emit('close', 'Connection lost');
+  t.mock.timers.tick(5000);
+  await flush();
+  assert.deepEqual(login(), [0]);
+
+  // Not into a root we may not enter
+  await s.connect(server(true));
+  assert.deepEqual(login(false), []);
+
+  // A guest is where the server wants new arrivals
+  await s.connect(server(true));
+  assert.deepEqual(login(true, null), []);
+  assert.deepEqual(lines, ['ch:4']);
 });
 
 test('voice waits for a server that reconnects by itself', async t => {

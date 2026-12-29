@@ -74,6 +74,7 @@ export interface Settings {
   relayServer: string;    // a mumh5 web proxy whose STUN and relay to use for screen sharing
   stunServer: string;     // helps screen sharing connect through routers; empty contacts nobody
   shareNoticeSeen: boolean; // the note that screen sharing reveals IP addresses was confirmed
+  lastChannel: boolean;   // connecting leaves us in the channel the server remembers; off: registered users go to the root
   hints: boolean;         // tooltips (title attributes) when resting the pointer on buttons
   updateCheck: boolean;   // desktop: ask GitHub now and then for a newer build; browser: ask the site
   pokeNotify: boolean;    // a system notification for a poke while the window is not focused
@@ -163,6 +164,7 @@ const defaults: Settings = {
   relayServer: '',
   stunServer: '',
   shareNoticeSeen: false,
+  lastChannel: false,
   hints: false,
   updateCheck: true,
   pokeNotify: true,
@@ -200,6 +202,7 @@ const PARTS: Record<keyof Settings, SettingsPart> = {
   mediaVolume: 'files',
   mediaPlayerHidden: 'kept',
   mediaServer: 'files', channelMediaVolume: 'files', channelAddons: 'plugins', agreedPlayers: 'plugins',
+  lastChannel: 'accessibility',
   hints: 'accessibility',
   language: 'accessibility',
   updateCheck: 'about',
