@@ -31,6 +31,7 @@
 - If you are kicked, you see who did it and why, with a Reconnect button
 - Optional connect at start per server (Add/Edit server): the server connects when mumh5 starts; with several, the first in the list is shown
 - Optional automatic reconnect per server (Add/Edit server): retries connection loss, kicks and failed connections after 5 seconds, backing off to 30 seconds. Cancel a pending retry at any time; manual disconnects, bans, login rejections and certificate changes stop retries.
+- Start in the root channel instead of the last one (Settings, Accessibility): servers put registered users back in their last channel, and with this turned off mumh5 moves you to the root right after connecting. An automatic reconnect still returns to the channel you were in.
 
 ## Chat
 

@@ -261,6 +261,8 @@
       {#each LANGUAGES as l (l.id)}<option value={l.id}>{l.name}</option>{/each}
     </select>
     <p class="help">{t('settings.languageHelp')}</p>
+    <label class="check"><input type="checkbox" bind:checked={s.lastChannel} onchange={() => store.saveSettings()} /> {t('settings.lastChannel')}</label>
+    <p class="help">{t('settings.lastChannelHelp')}</p>
     <label class="check"><input type="checkbox" bind:checked={s.hints} onchange={() => store.saveSettings()} /> {t('settings.hints')}</label>
     <p class="help">{t('settings.hintsHelp')}</p>
   {:else if tab === 'files'}

@@ -3373,6 +3373,42 @@ try {
   await page.keyboard.press('Escape');
   console.log('ok: registered on the server');
 
+  // The server puts a registered user back in their last channel; with the setting off the app goes to the root
+  if (admin) {
+    const room = `last${Date.now() % 100000}`;
+    admin.createChannel(0, room);
+    const row = page.locator('.channel .name', { hasText: room });
+    await row.dblclick();
+    const roomId = () => [...bob.channels.values()].find(c => c.name === room)?.id;
+    await until2('in the room', () => roomId() != null && userState(newName)?.channelId === roomId());
+    const again = async () => {
+      const before = userState(newName)!.session;
+      await page.locator('.rail .tile[title^="Test Server"]').click({ button: 'right' });
+      await page.getByRole('menuitem', { name: 'Edit...' }).click();
+      await page.getByRole('button', { name: 'Save and connect' }).click();
+      await until2('connected again', () => (userState(newName)?.session ?? before) !== before);
+      await page.locator('.sidebar .status', { hasText: 'Connected' }).waitFor();
+    };
+    const setLast = async (on: boolean) => {
+      await page.getByTitle('Settings').click();
+      await page.getByRole('tab', { name: 'Accessibility' }).click();
+      const box = page.getByLabel('Return to my last channel when connecting');
+      assert.equal(await box.isChecked(), !on);
+      await box.setChecked(on);
+      await page.getByRole('button', { name: 'Done', exact: true }).click();
+    };
+    await again();
+    await page.waitForTimeout(1500);
+    assert.equal(userState(newName)!.channelId, roomId(), 'back in the last channel by default');
+    await setLast(false);
+    await again();
+    await until2('moved to the root', () => userState(newName)?.channelId === 0);
+    await setLast(true);
+    admin.removeChannel(roomId()!);
+    await row.waitFor({ state: 'detached' });
+    console.log('ok: connecting returns to the last channel, or goes to the root when that is off');
+  }
+
   // Giving the microphone back while muted (for Bluetooth headsets), and taking it again
   {
     const muteBtn = (name: 'Mute' | 'Unmute') => page.locator('.me').getByRole('button', { name, exact: true });
