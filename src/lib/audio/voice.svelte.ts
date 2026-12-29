@@ -87,6 +87,9 @@ export const userKey = (u: { hash: string; name: string }) => u.hash || `name:${
 // turn out to arrive late.
 const WAIT_MS = 10, MAX_WAIT_MS = 40, WAIT_CALM_MS = 60000;
 
+// How long an open microphone is kept for an automatic reconnect
+const KEEP_MS = 5 * 60000;
+
 export interface DeviceInfo { id: string; label: string }
 
 interface Incoming {
@@ -278,7 +281,7 @@ class VoiceEngine {
 
   // The browser drops the lock whenever the page is hidden, so it is asked for again on return
   private async syncAwake(): Promise<void> {
-    const want = this.settings.keepAwake && this.running && !!this.client && !document.hidden;
+    const want = this.settings.keepAwake && this.running && (!!this.client || !!this.waiting) && !document.hidden;
     if (!want) {
       const lock = this.wakeLock;
       this.wakeLock = null;
@@ -385,7 +388,7 @@ class VoiceEngine {
 
   // For whoever started the engine without a connection (the settings): ends it unless voice uses it
   stopUnused(): void {
-    if (!this.client) void this.stop();
+    if (!this.client && !this.waiting) void this.stop();
   }
 
   private async halt(): Promise<void> {
@@ -443,7 +446,7 @@ class VoiceEngine {
     // The Android app cannot open the microphone again with the screen off (getUserMedia just waits),
     // so unmuting from the notification would not bring it back
     if (!this.settings.releaseMicMuted || this.testing || inAndroidShell()) return true;
-    return !this.silent();
+    return this.waiting ? this.waiting.mic : !this.silent();
   }
 
   // Opens or gives back the microphone as the mute state asks. restart: open it anew (settings changed).
@@ -806,6 +809,7 @@ class VoiceEngine {
   attach(client: MumbleClient): void {
     this.unsubscribe.forEach(off => off());
     this.client = client;
+    this.endWaiting();
     this.autoOpens = this.rebuilds = 0;
     // Kept through an engine restart (the silence steps go on), new for each connection
     this.silence = new MicSilence();
@@ -826,9 +830,29 @@ class VoiceEngine {
     this.limitBitrate();
     this.syncDenoisePause();
     this.start();
+    // An engine kept through a reconnect has the microphone as it was before
+    void this.syncInput();
   }
 
-  detach(): void {
+  // Set while the server reconnects by itself: the engine stays, and the microphone if it was open.
+  // A browser may not open it again while the page is hidden, and then nobody would hear you.
+  private waiting: { mic: boolean; timer: ReturnType<typeof setTimeout> } | null = null;
+
+  private endWaiting(): void {
+    if (this.waiting) clearTimeout(this.waiting.timer);
+    this.waiting = null;
+  }
+
+  // retrying: an automatic reconnect follows. Called again before each try, which changes nothing.
+  detach(retrying = false): void {
+    if (retrying && this.waiting) return;
+    this.endWaiting();
+    if (retrying && this.client) {
+      this.waiting = { mic: !this.silent(), timer: setTimeout(() => {
+        connLog.add('still not connected, giving the microphone back');
+        this.detach();
+      }, KEEP_MS) };
+    }
     this.endTransmission();
     this.unsubscribe.forEach(off => off());
     this.unsubscribe = [];
@@ -839,7 +863,7 @@ class VoiceEngine {
     this.transmitting = false;
     this.syncDenoisePause();
     // Release the microphone while not connected (unless testing it)
-    if (!this.testing) this.stop();
+    if (!this.testing && !this.waiting) this.stop();
   }
 
   // Opus bitrate that keeps bitrate plus packet overhead inside the server's per-user limit
@@ -969,7 +993,7 @@ class VoiceEngine {
   private async rebuild(): Promise<void> {
     const client = this.client;
     await this.stop();
-    if (client && this.client === client) await this.start();
+    if ((client || this.waiting) && this.client === client) await this.start();
   }
 
   private lastRebuild = 0;
@@ -1255,7 +1279,7 @@ class VoiceEngine {
     if (on) this.start();
     else {
       this.playback?.port.postMessage({ drop: -1 });
-      if (!this.client) this.stop();
+      this.stopUnused();
     }
   }
 }

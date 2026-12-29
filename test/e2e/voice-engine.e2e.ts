@@ -156,6 +156,34 @@ await Promise.all([
     });
     assert.ok(sent > 10, `sends again (${sent})`);
   }),
+  // A browser may leave a request for the microphone unanswered while the page is hidden, so one given
+  // back when the connection drops would leave you hearing everyone and nobody hearing you
+  ...[false, true].map(muted => step(`voice is sent after a reconnect in the background${muted ? ', once unmuted' : ''}`, async page => {
+    const seen = await page.evaluate(async muted => {
+      const w = window as any, v = w.voice;
+      const { sessions } = await import('/src/lib/session.svelte.ts' as string);
+      const s = sessions.active, login = () => Object.assign(w.client(), { channels: new Map() });
+      s.server = { id: 'x', host: 'h', port: 1, label: 'x' };
+      s.client = login(); sessions.setVoice(s, true); await w.sleep(1000);
+      const before = s.client.sent;
+      // Muted with the microphone given back: the drop must not open it
+      if (muted) { v.update({ releaseMicMuted: true }); s.client.self.selfMute = true; s.client.handlers.user(s.client.self); await w.sleep(100); }
+      const answer = navigator.mediaDevices.getUserMedia;
+      Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
+      if (!muted) navigator.mediaDevices.getUserMedia = () => new Promise(() => {});
+      s.client = null; sessions.onClosed(s, true); await w.sleep(300);
+      // As connect() does before each try
+      sessions.onClosed(s, true); await w.sleep(700);
+      const waiting = v.micOpen;
+      s.client = login(); sessions.setVoice(s, true); await w.sleep(1500);
+      const sent = s.client.sent;
+      navigator.mediaDevices.getUserMedia = answer;
+      // Giving up lets go of the microphone
+      s.client = null; sessions.onClosed(s, true); sessions.onClosed(s); await w.sleep(300);
+      return { before: before > 10, waiting, sent: sent > 10, open: v.micOpen, running: v.running };
+    }, muted);
+    assert.deepEqual(seen, { before: true, waiting: !muted, sent: true, open: false, running: false });
+  })),
   step('a microphone that cannot open ends the transmission and says why', async page => {
     const seen = await page.evaluate(async () => {
       const w = window as any, v = w.voice;
