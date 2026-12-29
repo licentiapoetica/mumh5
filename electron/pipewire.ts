@@ -92,6 +92,8 @@ export class ShareAudio {
   private monitor: ChildProcess | null = null;
   private debounce: ReturnType<typeof setTimeout> | undefined;
   private busy: Promise<void> = Promise.resolve();
+  // Another copy of the app may have a microphone of the same name
+  private started = false;
   private ownPids: () => number[];
 
   constructor(ownPids: () => number[]) { this.ownPids = ownPids; }
@@ -103,6 +105,7 @@ export class ShareAudio {
   // Creates the microphone, links the target and keeps the links right while programs come and go
   async start(target: AudioTarget): Promise<void> {
     this.target = target;
+    this.started = true;
     if (!(await dump()).some(o => o.info?.props?.['node.name'] === VIRTUAL_MIC)) {
       await run('pw-cli', ['create-node', 'adapter',
         `{ factory.name=support.null-audio-sink node.name=${VIRTUAL_MIC} node.description="${VIRTUAL_MIC_LABEL}" media.class=Audio/Source/Virtual object.linger=1 audio.position=[FL,FR] audio.rate=48000 audio.channels=2 }`]);
@@ -144,6 +147,8 @@ export class ShareAudio {
   }
 
   async stop(): Promise<void> {
+    if (!this.started) return;
+    this.started = false;
     this.target = null;
     clearTimeout(this.debounce);
     this.monitor?.kill();

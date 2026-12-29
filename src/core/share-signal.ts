@@ -13,7 +13,8 @@ export const SHARE = {
   leave: 5,   // I stopped watching
   offer: 6,   // session description from the sharer
   answer: 7,  // session description from the viewer
-  flow: 8     // negotiated route and attempt-scoped signaling
+  flow: 8,    // negotiated route and attempt-scoped signaling
+  full: 9     // no room for another viewer (a camera's watch has no id a flow error could name)
 } as const;
 export type ShareType = typeof SHARE[keyof typeof SHARE];
 

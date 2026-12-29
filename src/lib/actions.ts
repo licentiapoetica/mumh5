@@ -193,7 +193,7 @@ export function userMenu(u: User): MenuItem[] {
     const sharing = session.sharing[u.session];
     if (sharing === 'camera') {
       // Cameras show by themselves; this is the per-person switch
-      const hidden = share.isHidden(sessions.active, u.session) || !share.watchOf(u.session);
+      const hidden = share.isHidden(sessions.active, u.session) || !share.watchOf(u.session, sessions.active);
       items.push({ label: hidden ? t('menu.showCamera') : t('menu.hideCamera'), action: () => share.hideCamera(sessions.active, u.session, !hidden) });
     } else if (sharing) items.push({ label: t('menu.watchScreen'), action: () => share.watch(sessions.active, u.session) });
     items.push(

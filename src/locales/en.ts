@@ -878,6 +878,7 @@ export const en = {
   'share.reason.viewerNoMumpeer': 'The viewer could not use mumpeer.',
   'share.reason.viewerRelay': 'The viewer offered a relay in direct-only mode.',
   'share.reason.noAnswer': 'Could not accept the viewer’s answer.',
+  'share.reason.full': 'The stream has no room for more viewers.',
   'share.reason.sharerNoMumpeer': 'The sharer does not support mumpeer for this share.',
   'stage.resetZoom': 'Reset zoom',
   'stage.popOut': 'Open in a separate window',

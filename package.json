@@ -23,6 +23,7 @@
     "test:e2e:window-frame": "node test/e2e/window-frame.e2e.ts",
     "test:e2e:voice": "node test/e2e/voice-engine.e2e.ts",
     "test:e2e:web": "node test/e2e/web.e2e.ts",
+    "test:e2e:share-engine": "node test/e2e/share-engine.e2e.ts",
     "test:e2e:share": "node test/e2e/share.e2e.ts",
     "test:e2e:mumpeer": "node test/e2e/mumpeer.e2e.ts",
     "test:e2e:media": "node test/e2e/media.e2e.ts",

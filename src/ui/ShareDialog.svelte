@@ -65,18 +65,37 @@
     });
   }
 
+  // Counts what was asked for: a capture can come up after the dialog closed or something else was
+  // chosen, and must not stay on or be shared then
+  let run = 0;
   function dropPreview() {
+    run++;
     preview?.getTracks().forEach(t => t.stop());
     preview = null;
   }
 
+  // The stream once it is the preview, or null when nobody wants it any more
+  async function capture(open: () => Promise<MediaStream>): Promise<MediaStream | null> {
+    dropPreview();
+    const mine = run;
+    try {
+      const stream = await open();
+      if (mine === run) return preview = stream;
+      stream.getTracks().forEach(t => t.stop());
+    } catch (e) {
+      if (mine === run) throw e;
+    }
+    return null;
+  }
+
   async function show(id: string) {
     error = '';
-    dropPreview();
     selected = id;
     try {
-      desktop!.pickScreenSource(id);
-      preview = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: CAPTURE_FPS }, audio: false });
+      await capture(() => {
+        desktop!.pickScreenSource(id);
+        return navigator.mediaDevices.getDisplayMedia({ video: { frameRate: CAPTURE_FPS }, audio: false });
+      });
     } catch (e) {
       error = t('share.captureThisFailed', { error: (e as Error).message });
     }
@@ -84,16 +103,18 @@
 
   async function showCamera(deviceId = camera || store.settings.cameraDevice) {
     error = '';
-    dropPreview();
     try {
       // The saved camera may be unplugged; nothing is sent yet, so the default one is shown instead
-      preview = await openCamera(deviceId).catch(e => {
+      const stream = await capture(() => openCamera(deviceId).catch(e => {
         if (!camera && deviceId && (e as Error).name === 'OverconstrainedError') return openCamera('');
         throw e;
-      });
+      }));
+      if (!stream) return;
       // Names are only given out once a camera was allowed
-      cameras = uniqueBy((await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput'), d => d.deviceId);
-      camera = preview.getVideoTracks()[0]?.getSettings().deviceId ?? deviceId;
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      if (preview !== stream) return;
+      cameras = uniqueBy(devices.filter(d => d.kind === 'videoinput'), d => d.deviceId);
+      camera = stream.getVideoTracks()[0]?.getSettings().deviceId ?? deviceId;
     } catch (e) {
       error = cameraError(e);
     }
@@ -115,13 +136,13 @@
     error = '';
     try {
       if (desktop) {
+        const asked = run;
         const { sources: picked } = await desktop.screenSources(false);
-        if (!picked.length) return;
+        if (asked !== run || !picked.length) return;
         sources = picked;
         await show(picked[0].id);
       } else {
-        dropPreview();
-        preview = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: CAPTURE_FPS }, audio: browserAudio });
+        await capture(() => navigator.mediaDevices.getDisplayMedia({ video: { frameRate: CAPTURE_FPS }, audio: browserAudio }));
       }
     } catch (e) {
       if ((e as Error).name !== 'NotAllowedError') error = t('share.captureScreenFailed', { error: (e as Error).message });
@@ -162,29 +183,36 @@
     if (!preview) return;
     if (kind === 'camera' && !(await share.confirmDirectShare())) return;
     if (!preview || share.dialog !== target) return;
+    const stream = preview;
     busy = true;
     error = '';
     let usesVirtualMic = false;
+    let sound: MediaStreamTrack | undefined;
     try {
       // A camera comes without extra sound: your voice already goes through the voice chat
       if (kind === 'camera') { /* nothing to add */ }
       else if (audio && info.audio === 'pipewire') {
         usesVirtualMic = true;
         await desktop!.shareAudioStart(virtualTarget());
-        preview.addTrack(await virtualMic());
-      } else if (audio && info.audio === 'loopback') {
-        const track = await loopback();
-        if (track) preview.addTrack(track);
-      }
+        sound = await virtualMic();
+      } else if (audio && info.audio === 'loopback') sound = await loopback();
     } catch (e) {
       if (usesVirtualMic) desktop!.shareAudioStop();
       error = t('share.soundFailed', { error: (e as Error).message });
       busy = false;
       return;
     }
+    // Closed, or another source chosen, while the sound was starting
+    if (preview !== stream || share.dialog !== target) {
+      sound?.stop();
+      if (usesVirtualMic) desktop!.shareAudioStop();
+      busy = false;
+      return;
+    }
+    if (sound) stream.addTrack(sound);
     handedOver = true;
     saveChoices();
-    share.go(target, preview, usesVirtualMic, kind, kind === 'screen' ? audio : '');
+    share.go(target, stream, usesVirtualMic, kind, kind === 'screen' ? audio : '');
     onclose();
   }
 
@@ -222,7 +250,7 @@
     onclose();
   }
 
-  onDestroy(() => { if (!handedOver) dropPreview(); });
+  onDestroy(() => { run++; if (!handedOver) dropPreview(); });
 </script>
 
 <Modal title={changing ? t('share.changeTitle') : t('share.title')} {onclose} width={760}>
