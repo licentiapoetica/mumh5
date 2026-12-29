@@ -204,7 +204,7 @@ try {
   else { await page.getByLabel('Address').fill(host); await page.getByLabel('Port').fill(port); }
   await page.getByLabel('Username').fill('n3on');
   await page.getByLabel('Label').fill('Community');
-  await page.getByRole('button', { name: 'Save and connect' }).click();
+  await page.locator('.modal footer').getByRole('button', { name: 'Connect', exact: true }).click();
   await page.getByText(/Connected/).first().waitFor();
   await page.locator('.channel .name', { hasText: 'Lobby' }).dblclick();
   await page.locator('.me .who span', { hasText: 'Lobby' }).waitFor();
@@ -313,7 +313,7 @@ try {
     else { await p.getByLabel('Address').fill(host); await p.getByLabel('Port').fill(port); }
     await p.getByLabel('Username').fill(name);
     await p.getByLabel('Label').fill('Community');
-    await p.getByRole('button', { name: 'Save and connect' }).click();
+    await p.locator('.modal footer').getByRole('button', { name: 'Connect', exact: true }).click();
     await p.getByText(/Connected/).first().waitFor();
     await p.locator('.channel .name', { hasText: 'Lobby' }).dblclick();
     await p.locator('.me .who span', { hasText: 'Lobby' }).waitFor();

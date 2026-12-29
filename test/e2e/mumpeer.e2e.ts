@@ -126,7 +126,7 @@ async function launch(name: string, admin: MumbleClient, address = host): Promis
   await page.getByTitle('Add a server').click();
   await page.getByLabel('Address').fill(address);
   await page.getByLabel('Port').fill(port || '64738');
-  await page.getByRole('button', { name: 'Save and connect' }).click();
+  await page.locator('.modal footer').getByRole('button', { name: 'Connect', exact: true }).click();
   await page.getByText(/Connected/).first().waitFor();
   const find = () => [...admin.users.values()].find(u => u.name === name);
   await waitFor(() => find()?.hash, name + ' on the Mumble server');

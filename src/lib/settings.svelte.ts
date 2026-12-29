@@ -16,6 +16,7 @@ export interface SavedServer {
   password: string;
   identityId?: string; // certificate to connect with; the default identity when unset
   icon?: string;       // custom rail icon, a small square data: image
+  color?: string;      // custom background of the tile (#rrggbb), behind the icon or the initials
   autoReconnect?: boolean; // retry unexpected disconnects; on unless turned off
   autoConnect?: boolean;   // connect when the app starts; off unless chosen
 }

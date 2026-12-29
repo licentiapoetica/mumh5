@@ -3,7 +3,7 @@
   import { serverInitials, store } from '../lib/settings.svelte.ts';
   import { sessions } from '../lib/session.svelte.ts';
   import { menu } from '../lib/menu.svelte.ts';
-  import { currentServerMenu, serverUnread } from '../lib/server-menu.ts';
+  import { currentServerMenu, tileStyle, serverUnread } from '../lib/server-menu.ts';
   import { t } from '../lib/i18n.svelte.ts';
   import { updates } from '../lib/updates.svelte.ts';
 
@@ -14,10 +14,10 @@
 </script>
 
 <!-- The list's update button is out of sight too, so its marker shows here (top left, apart from unread) -->
-<button class="server-btn" class:update={updates.marked}
+<button class="server-btn" class:update={updates.marked} style={tileStyle(server?.color)}
   title={`${server ? `${server.label}. ` : ''}${t('rail.show')}${updates.marked ? `\n${t('rail.update')}` : ''}`} aria-label={t('rail.show')}
   onclick={() => { store.settings.railHidden = false; store.saveSettings(); }}
-  oncontextmenu={e => menu.show(e, currentServerMenu(server))}>
+  oncontextmenu={e => menu.show(e, currentServerMenu(server, e.currentTarget))}>
   {#if server?.icon}<img src={server.icon} alt="" draggable="false" />
   {:else if server}{serverInitials(server.label)}
   {:else}<Icon name="server" size={18} />{/if}

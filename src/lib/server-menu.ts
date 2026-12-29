@@ -6,6 +6,7 @@ import { store, type SavedServer } from './settings.svelte.ts';
 import { ui } from './ui.svelte.ts';
 import { PERM } from '../core/client.ts';
 import { t } from './i18n.svelte.ts';
+import { labelOn } from './custom-themes.ts';
 
 // Waiting for an automatic reconnect counts as connecting, so it shows and can be stopped
 export function serverState(id: string): string {
@@ -17,6 +18,9 @@ export function serverUnread(id: string): number {
   const s = sessions.byServer(id);
   return s && sessions.activeId !== id ? Object.values(s.unread).reduce((a, b) => a + b, 0) : 0;
 }
+
+// Inline style of a server's tile: its own background, with initials that can be read on it
+export const tileStyle = (color: string | undefined) => color ? `background: ${color}; color: ${labelOn(color)}` : undefined;
 
 function pickIcon(id: string) {
   const input = document.createElement('input');
@@ -41,16 +45,18 @@ function connectionItems(s: SavedServer): MenuItem[] {
   ];
 }
 
-function editItems(s: SavedServer): MenuItem[] {
+// anchor: what was right-clicked; the emoji picker opens beside it
+function editItems(s: SavedServer, anchor: HTMLElement): MenuItem[] {
   return [
     { label: t('menu.changeIcon'), action: () => pickIcon(s.id) },
+    { label: t('menu.emojiIcon'), action: () => { ui.serverEmoji = { id: s.id, anchor }; } },
     ...(s.icon ? [{ label: t('menu.removeIcon'), action: () => store.setServerIcon(s.id, undefined) }] : []),
     { label: t('menu.edit'), action: () => { ui.editServer = s; } }
   ];
 }
 
 // A tile in the server list
-export function railMenu(s: SavedServer, i: number): MenuItem[] {
+export function railMenu(s: SavedServer, i: number, anchor: HTMLElement): MenuItem[] {
   return [
     { header: true, label: s.label },
     ...connectionItems(s),
@@ -58,15 +64,15 @@ export function railMenu(s: SavedServer, i: number): MenuItem[] {
     { label: t('common.moveUp'), disabled: i === 0, action: () => store.moveServer(s.id, i - 1) },
     { label: t('common.moveDown'), disabled: i === store.servers.length - 1, action: () => store.moveServer(s.id, i + 1) },
     { separator: true, label: '' },
-    ...editItems(s)
+    ...editItems(s, anchor)
   ];
 }
 
 // The current server's button: also what the hidden list would offer
-export function currentServerMenu(s: SavedServer | undefined): MenuItem[] {
+export function currentServerMenu(s: SavedServer | undefined, anchor: HTMLElement): MenuItem[] {
   const others = store.servers.filter(o => o.id !== s?.id);
   return [
-    ...(s ? [{ header: true, label: s.label }, ...connectionItems(s), { separator: true, label: '' }, ...editItems(s), { separator: true, label: '' }] : []),
+    ...(s ? [{ header: true, label: s.label }, ...connectionItems(s), { separator: true, label: '' }, ...editItems(s, anchor), { separator: true, label: '' }] : []),
     ...(others.length ? [
       { header: true, label: t('menu.switchTo') },
       ...others.map(o => {

@@ -89,7 +89,7 @@ With a [media server](media-server.md) beside the Mumble server: internet radio 
 
 ## Servers and identity
 
-- Server list with custom icons, your own order, connection status and unread counts
+- Server list with custom icons (a picture or an emoji) and background colors, your own order, connection status and unread counts
 - A start screen with your servers, how many people are on each and the ping, before you connect
 - Public server browser with user counts and ping (desktop app)
 - Identity setup: create a certificate (only a name is asked; the key size is under Advanced), import a `.p12`, or reuse the one from the Mumble desktop client
