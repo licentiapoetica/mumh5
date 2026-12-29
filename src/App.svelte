@@ -5,6 +5,8 @@
   import Sidebar from './ui/Sidebar.svelte';
   import Chat from './ui/Chat.svelte';
   import ConnectDialog from './ui/ConnectDialog.svelte';
+  import EmojiPicker from './ui/EmojiPicker.svelte';
+  import { makeEmojiIcon } from './lib/images.ts';
   import SettingsDialog from './ui/SettingsDialog.svelte';
   import CertDialog from './ui/CertDialog.svelte';
   import CertViewer from './ui/CertViewer.svelte';
@@ -385,6 +387,11 @@
 {#if studio.place === 'inline'}<ThemeCreator docked />{/if}
 {#if editing}<ConnectDialog server={editing.server} onclose={() => (editing = null)} />{/if}
 {#if ui.editServer}<ConnectDialog server={ui.editServer} onclose={() => (ui.editServer = null)} />{/if}
+{#if ui.serverEmoji}
+  {@const { id, anchor } = ui.serverEmoji}
+  <EmojiPicker {anchor} onpick={emoji => { store.setServerIcon(id, makeEmojiIcon(emoji)); ui.serverEmoji = null; }}
+    onclose={refocus => { ui.serverEmoji = null; if (refocus) anchor.focus(); }} />
+{/if}
 {#if ui.addServer}<ConnectDialog server={null} prefill={ui.addServer} onclose={() => (ui.addServer = null)} />{/if}
 {#if ui.publicServers}<PublicServers onclose={() => (ui.publicServers = false)} />{/if}
 {#if ui.serverInfo && session.status === 'connected'}<ServerInfoDialog onclose={() => (ui.serverInfo = false)} />{/if}

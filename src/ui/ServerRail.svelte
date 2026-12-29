@@ -4,7 +4,7 @@
   import { sessions } from '../lib/session.svelte.ts';
   import { menu } from '../lib/menu.svelte.ts';
   import { desktop } from '../lib/native.ts';
-  import { railMenu, serverState as stateOf, serverUnread as unreadOf } from '../lib/server-menu.ts';
+  import { railMenu, tileStyle, serverState as stateOf, serverUnread as unreadOf } from '../lib/server-menu.ts';
   import { t, tn } from '../lib/i18n.svelte.ts';
   import { build, updates } from '../lib/updates.svelte.ts';
   import { reasonText } from '../lib/error-text.ts';
@@ -133,7 +133,7 @@
     {#if dropIndex === i && dragging}<div class="drop-line"></div>{/if}
     <button class="tile" class:active={sessions.activeId === s.id && !homeOver} class:live={state === 'connected'}
       class:connecting={state === 'connecting'} class:voice={sessions.voiceId === s.id && state === 'connected'}
-      class:dragged={dragging === s.id}
+      class:dragged={dragging === s.id} style={tileStyle(s.color)}
       title="{s.label} ({s.host}){state === 'connected' ? `, ${sessions.voiceId === s.id ? t('rail.voice') : t('home.connected')}` : ''}"
       draggable="true"
       ondragstart={e => { dragging = s.id; e.dataTransfer?.setData('text/plain', s.id); if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move'; }}
@@ -141,7 +141,7 @@
       ondragover={e => onDragOver(e, i)}
       onclick={() => sessions.open(s)}
       ondblclick={() => { if (canHide && firstClickHere) hide(); }}
-      oncontextmenu={e => menu.show(e, railMenu(s, i))}>
+      oncontextmenu={e => menu.show(e, railMenu(s, i, e.currentTarget))}>
       {#if s.icon}<img class="icon" src={s.icon} alt="" draggable="false" />{:else}{initials(s.label)}{/if}
       {#if unread}<span class="unread">{unread > 99 ? '99+' : unread}</span>{/if}
     </button>

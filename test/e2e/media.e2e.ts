@@ -149,7 +149,7 @@ async function launch(name: string, password = '', web: Gateway | null = null): 
     await page.getByLabel('Port').fill(port);
   }
   if (password) await page.getByLabel(/^Password/).fill(password);
-  await page.getByRole('button', { name: 'Save and connect' }).click();
+  await page.locator('.modal footer').getByRole('button', { name: 'Connect', exact: true }).click();
   await page.getByText(/Connected/).first().waitFor();
   return page;
 }

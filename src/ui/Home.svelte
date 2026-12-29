@@ -2,6 +2,7 @@
   import { reasonText } from '../lib/error-text.ts';
   import Background from './Background.svelte';
   import Icon from './Icon.svelte';
+  import { tileStyle } from '../lib/server-menu.ts';
   import { t, tn } from '../lib/i18n.svelte.ts';
   import ServerButton from './ServerButton.svelte';
   import UserBar from './UserBar.svelte';
@@ -93,7 +94,7 @@
           {@const people = peopleOn(s.id)}
           <li class="server" class:live={state === 'connected'}>
             <button class="main" onclick={() => sessions.open(s)} title="{s.label} ({s.host})">
-              <span class="pic">{#if s.icon}<img src={s.icon} alt="" draggable="false" />{:else}{initials(s.label)}{/if}</span>
+              <span class="pic" style={tileStyle(s.color)}>{#if s.icon}<img src={s.icon} alt="" draggable="false" />{:else}{initials(s.label)}{/if}</span>
               <span class="text">
                 <strong>{s.label}</strong>
                 <span class="host">{s.host}{s.port !== 64738 ? `:${s.port}` : ''}</span>

@@ -32,7 +32,7 @@ const stubs = `
     return { secure: Promise.resolve({ fingerprint: control.fingerprint, authorized: false }),
       send() {}, close() {}, onData: null, onClose: null };
   }
-  export const store = { displayName: u => u.name, settings: { saveChatHistory: false, chatHistoryHours: 24, lastChannel: true }, pins: {}, pin(key, value) { this.pins[key] = value; }, tokensFor: () => [], addToken() {}, removeToken() {} };
+  export const store = { displayName: u => u.name, settings: { saveChatHistory: false, chatHistoryHours: 24, lastChannel: true }, servers: [], pins: {}, pin(key, value) { this.pins[key] = value; }, tokensFor: () => [], addToken() {}, removeToken() {} };
   const service = { isText() { return false; }, channelRemoved() {}, closed() {}, entered() {}, receive() {}, userMoved() {}, userLeft() {} };
   export const share = service, textChannels = service, files = service, reactions = service;
   export const chatHistory = { entered() {}, record() {}, hide() {}, forget() {}, userChanged() {}, userLeft() {}, closed() {} };
@@ -64,7 +64,7 @@ const { Session, sessions, control, store, ui } = await import(`data:text/javasc
   Session: new () => SessionType;
   sessions: { voiceId: string | null; activeId: string | null; open(s: SavedServer): void; connectOnStart(list: SavedServer[]): void; close(id: string): void; byServer(id: string): SessionType | undefined };
   control: { opens: number; failure: boolean; fingerprint: string; hold: Promise<void> | null; attached: unknown };
-  store: { pins: Record<string, string>; settings: { lastChannel: boolean } };
+  store: { servers: SavedServer[]; pins: Record<string, string>; settings: { lastChannel: boolean } };
   ui: { prompt: import('../src/lib/ui.svelte.ts').PromptRequest | null };
 };
 const server = (autoReconnect?: boolean, id = 'test'): SavedServer => ({
@@ -78,6 +78,7 @@ function setup(t: TestContext): SessionType {
   control.fingerprint = 'first';
   control.hold = null;
   store.pins = {};
+  store.servers = [];
   store.settings.lastChannel = true;
   const s = new Session();
   t.after(() => { s.disconnect(); sessions.close('test'); sessions.close('other'); });
@@ -130,6 +131,27 @@ test('connection loss retries with bounded backoff, reset only by a lasting conn
   t.mock.timers.tick(1000);
   s.client!.emit('close', 'Connection lost after a while');
   assert.equal(s.reconnectDelay, 5);
+});
+
+test('saving an edited server keeps the connection; the next one uses the new values', async t => {
+  const s = setup(t);
+  await s.connect(server(true));
+  sync(s);
+  const edited = { ...server(true), label: 'Renamed', host: 'elsewhere' };
+  store.servers = [edited];
+  s.serverSaved(edited);
+  assert.equal(s.status, 'connected');
+  assert.equal(control.opens, 1);
+  assert.deepEqual([s.server!.label, s.server!.host], ['Renamed', 'localhost']);
+  s.client!.emit('close', 'Connection lost');
+  t.mock.timers.tick(5000);
+  await flush();
+  assert.equal(control.opens, 2);
+  assert.equal(s.server!.host, 'elsewhere');
+  s.client!.emit('close', 'Connection lost');
+  assert.ok(s.reconnectDelay !== null);
+  s.serverSaved({ ...edited, autoReconnect: false });
+  assert.equal(s.reconnectDelay, null, 'turning automatic reconnects off stops a waiting one');
 });
 
 test('a connection that stops answering is closed and retried', async t => {

@@ -130,7 +130,8 @@ export function readableOn(color: string, backgrounds: string[], min: number): s
   return end;
 }
 
-const labelOn = (color: string) => contrast('#ffffff', color) >= contrast('#0b0b0b', color) ? '#ffffff' : '#0b0b0b';
+/** Black or white, whichever reads better on the color. */
+export const labelOn = (color: string) => contrast('#ffffff', color) >= contrast('#0b0b0b', color) ? '#ffffff' : '#0b0b0b';
 const LABEL_MIN = 3.5;
 
 /** A main button's label under the pointer: the usual one while it stays readable there. */
