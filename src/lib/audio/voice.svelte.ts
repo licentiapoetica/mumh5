@@ -182,6 +182,8 @@ class VoiceEngine {
       wake();
       this.syncAwake();
       this.autoOpens = 0;
+      // Not counted while hidden, so it starts over
+      this.silence.opened();
       // After the log's own "page visible" line
       if (this.running && this.client) setTimeout(() => connLog.add(this.health()));
     });
@@ -990,10 +992,10 @@ class VoiceEngine {
   }
 
   // Muted or deafened, a silent microphone is no fault: many headsets give exact zeros while muted on
-  // the device, and restarting the engine for it would interrupt the people you hear. Between two
-  // connections it counts as it was before the drop.
+  // the device, and restarting the engine for it would interrupt the people you hear. Nor
+  // while waiting for a reconnect: nobody hears you then, and attach() starts the count anew.
   private silenceMatters(): boolean {
-    return this.testing || (this.waiting ? this.waiting.mic : !this.silent());
+    return this.testing || (!this.waiting && !this.silent());
   }
 
   // Silence counts from the start again, and what was said about it is gone
@@ -1006,8 +1008,8 @@ class VoiceEngine {
     if (report === 'reopen' || report === 'rebuild') {
       const client = this.client, ctx = this.ctx, silence = this.silence;
       const found = await this.probe();
-      // Gone, replaced or muted while probing
-      if (this.client !== client || this.ctx !== ctx || this.silence !== silence) return;
+      // Gone, replaced, muted or hidden while probing
+      if (this.client !== client || this.ctx !== ctx || this.silence !== silence || document.hidden) return;
       if (report === 'reopen') {
         connLog.add(`microphone gives only silence (${found}), opening it again`);
         this.reopenNow();
@@ -1062,8 +1064,9 @@ class VoiceEngine {
     const s = this.settings;
     this.lastRms = rms;
     if (rms > 0) this.lastSoundAt = now;
-    // A gain of zero makes the silence itself
-    if (this.micOpen && s.inputGain > 0 && this.silenceMatters()) {
+    // A gain of zero makes the silence itself. With the page hidden an open microphone is never given
+    // up for this: the browser may not open it again, and one muted on the device would have come back.
+    if (this.micOpen && s.inputGain > 0 && !document.hidden && this.silenceMatters()) {
       const report = this.silence.frame(rms, now);
       if (report) void this.onSilence(report);
     }
