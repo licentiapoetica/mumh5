@@ -192,7 +192,9 @@
   .status { font-size: 12px; color: var(--text-dim); display: flex; align-items: center; gap: 6px; }
   .dot { width: 7px; height: 7px; background: var(--speaking); }
   .tree-bg { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-  .scroll { flex: 1; overflow-y: auto; padding: 8px; }
+  /* A column, so the selection bar sits at the bottom of a short list too */
+  .scroll { flex: 1; overflow-y: auto; padding: 8px; display: flex; flex-direction: column; }
+  .scroll > :global(*) { flex: none; }
   ul { list-style: none; margin: 0; padding: 0; }
   h3 { font-size: 11px; font-weight: 650; text-transform: uppercase; letter-spacing: 0.07em; color: var(--text-faint); margin: 18px 8px 6px; }
   /* The same tint and timing as the channel rows above (ChannelNode.svelte) */
