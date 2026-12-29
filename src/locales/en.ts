@@ -1776,6 +1776,8 @@ export const en = {
   'panel.openChat': 'Open chat',
   'members.hint': 'Double-click to message, {hint}',
   'rail.voice': 'voice',
+  'rail.ping': 'Ping',
+  'rail.unread': '{n} unread',
   'rail.back': 'Back to server',
   'rail.home': 'Go to home screen',
   'rail.hide': 'Hide server list',

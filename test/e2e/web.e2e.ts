@@ -214,7 +214,7 @@ try {
   const before = hash();
   assert.ok(before, 'bob sees the certificate hash');
   // Marked to connect at start: after the reload it connects without a click
-  await page.locator('.rail .tile[title^="Test Server"]').click({ button: 'right' });
+  await page.locator('.rail .tile[aria-label^="Test Server"]').click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Edit...' }).click();
   await page.getByLabel('Connect when mumh5 starts').check();
   await page.locator('.modal footer').getByRole('button', { name: 'Connect', exact: true }).click();
