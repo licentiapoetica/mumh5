@@ -239,14 +239,14 @@ test('connecting stays in the remembered channel, or goes to the root when that 
   let lines: string[] = [];
   (s as any).system = (key: string) => { lines.push(key); };
   // The server puts us in channel 4; returns the channels we asked to join
-  const login = (rootOpen = true) => {
+  const login = (rootOpen = true, userId: number | null = 5) => {
     const c = s.client!, joins: number[] = [];
     lines = [];
     c.joinChannel = (id: number) => { joins.push(id); };
     c.channels.set(0, { id: 0, name: 'Root', canEnter: rootOpen } as never);
     c.channels.set(4, { id: 4, name: 'Raid', canEnter: true } as never);
     c.session = 7;
-    c.users.set(7, { session: 7, name: 'Tester', channelId: 4 } as never);
+    c.users.set(7, { session: 7, name: 'Tester', userId, channelId: 4 } as never);
     c.welcomeText = 'Welcome';
     sync(s);
     return joins;
@@ -276,6 +276,11 @@ test('connecting stays in the remembered channel, or goes to the root when that 
   // Not into a root we may not enter
   await s.connect(server(true));
   assert.deepEqual(login(false), []);
+
+  // A guest is where the server wants new arrivals
+  await s.connect(server(true));
+  assert.deepEqual(login(true, null), []);
+  assert.deepEqual(lines, ['ch:4']);
 });
 
 test('voice waits for a server that reconnects by itself', async t => {

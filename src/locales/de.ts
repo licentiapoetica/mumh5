@@ -79,7 +79,7 @@ export const de: Partial<Record<Key, string>> = {
   'settings.languageAuto': 'Automatisch',
   'settings.languageHelp': 'Folgt der Sprache von Browser oder System. Noch nicht übersetzter Text bleibt Englisch.',
   'settings.lastChannel': 'Beim Verbinden in meinen letzten Kanal zurückkehren',
-  'settings.lastChannelHelp': 'Server setzen registrierte Benutzer in den Kanal, in dem sie zuletzt waren. Ist dies aus, wirst du direkt nach dem Verbinden in den Hauptkanal verschoben. Eine automatische Neuverbindung führt immer in den Kanal zurück, in dem du warst.',
+  'settings.lastChannelHelp': 'Server setzen registrierte Benutzer in den Kanal, in dem sie zuletzt waren. Ist dies aus, wirst du direkt nach dem Verbinden in den Hauptkanal verschoben. Gäste bleiben, wo der Server sie hinsetzt. Eine automatische Neuverbindung führt immer in den Kanal zurück, in dem du warst.',
   'settings.hints': 'Hinweise zeigen, wenn der Zeiger auf Schaltflächen und Symbolen ruht',
   // userBar
   'userBar.cameraOff': 'Kamera ausschalten',

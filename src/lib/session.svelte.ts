@@ -698,9 +698,10 @@ export class Session {
       this.loadDescription(0);
       this.refreshAdmins();
       if (back) this.system(this.view, t('system.reconnected'));
-      // Murmur puts registered users back in their last channel. No pendingJoin: a refusal is only
-      // reported, without asking for a password nobody wanted to enter.
-      const toRoot = rejoin == null && !store.settings.lastChannel && !!client.self?.channelId && client.channels.get(0)?.canEnter !== false;
+      // Murmur puts registered users back in their last channel. Guests are where the server wants
+      // new arrivals, and stay there. No pendingJoin: a refusal is only reported, without asking
+      // for a password nobody wanted to enter.
+      const toRoot = rejoin == null && !store.settings.lastChannel && client.self?.userId != null && !!client.self.channelId && client.channels.get(0)?.canEnter !== false;
       if (toRoot) client.joinChannel(0);
       // The chat follows us to the root, so the welcome text goes there
       if (!back && client.welcomeText) this.system(toRoot ? 'ch:0' : this.view, client.welcomeText, true);
