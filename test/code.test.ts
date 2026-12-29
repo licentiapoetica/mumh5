@@ -44,6 +44,9 @@ test('aliases resolve to the ids on the wire; unknown tags do not', () => {
 test('detection: code is recognised, prose and ASCII tables are left plain', () => {
   assert.equal(detectLanguage('#include <stdio.h>\nint main(void) { printf("hi"); return 0; }'), 'cpp');
   assert.equal(detectLanguage('fn main() {\n    let v: Vec<i32> = vec![1, 2];\n    println!("{:?}", v);\n}'), 'rust');
+  assert.equal(detectLanguage('{"a": 1, "b": [true, null]}'), 'json');
+  assert.equal(detectLanguage('.box { display: flex; margin: 0 auto; }'), 'css');
+  assert.equal(detectLanguage('SELECT name FROM users ORDER BY name;\nSELECT id FROM users WHERE id > 3;'), 'sql');
   assert.equal(detectLanguage('hello everyone, the server will restart in 5 minutes'), null);
   assert.equal(detectLanguage('+-----+-----+\n| a   | b   |\n+-----+-----+'), null);
   assert.equal(detectLanguage('   '), null);

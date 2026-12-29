@@ -39,7 +39,7 @@ For Electron captures, run `npm run build` and omit `MUMH5_SCREENSHOT_WEB` and `
 | File | View |
 | --- | --- |
 | `stacked.png` | Default Stacked layout, channels above chat |
-| `main.png` | Modern layout, channels left and members right |
+| `main.png` | Modern layout, channels left of the chat |
 | `profile.png` | A member's profile card |
 | `voice-settings.png` | Voice settings |
 | `settings-appearance.png` | Appearance settings |

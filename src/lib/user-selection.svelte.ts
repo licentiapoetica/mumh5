@@ -10,20 +10,12 @@ export const selectHint = (): string => /Mac/.test(navigator.userAgent)
   ? t('members.selectMac')
   : t('members.select');
 
-// Lists of people that are on screen, by their data-user-list name, and the one used last.
-// Only one of them shows the selection bar.
-export const userLists = $state<{ mounted: string[]; last: string }>({ mounted: [], last: '' });
-
-const listOf = (node: Element) => node.closest<HTMLElement>('[data-user-list]');
-
 // Capture selection gestures before the row's profile or message handlers run.
 export function selectUser(node: HTMLButtonElement, options: { id: number; onselect?: () => void }) {
-  const used = () => { userLists.last = listOf(node)?.dataset.userList ?? ''; };
   node.dataset.selectUser = String(options.id);
   const click = (e: MouseEvent) => {
     if ((e.target as Element).closest('[role="button"]')) return;
     options.onselect?.();
-    used();
     if (session.selectingUsers || e.shiftKey || e.ctrlKey || e.metaKey) {
       session.toggleUser(options.id);
       ui.profile = null;
@@ -40,7 +32,6 @@ export function selectUser(node: HTMLButtonElement, options: { id: number; onsel
   };
   const start = (e: DragEvent) => {
     options.onselect?.();
-    used();
     ui.profile = null;
     // A person outside the selection moves alone and leaves the selection as it is
     const ids = session.selectedUsers.includes(options.id) ? [...session.selectedUsers] : [options.id];
@@ -56,7 +47,6 @@ export function selectUser(node: HTMLButtonElement, options: { id: number; onsel
   node.addEventListener('keydown', key);
   node.addEventListener('dragstart', start);
   node.addEventListener('dragend', end);
-  node.addEventListener('contextmenu', used, true);
   return {
     update(next: typeof options) { options = next; node.dataset.selectUser = String(options.id); },
     destroy() {
@@ -65,7 +55,6 @@ export function selectUser(node: HTMLButtonElement, options: { id: number; onsel
       node.removeEventListener('keydown', key);
       node.removeEventListener('dragstart', start);
       node.removeEventListener('dragend', end);
-      node.removeEventListener('contextmenu', used, true);
     }
   };
 }

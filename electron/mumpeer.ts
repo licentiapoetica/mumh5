@@ -10,6 +10,7 @@ const ALPN = 'mumpeer/1';
 const MAX_FRAME = 1500;
 const MAX_BACKLOG = 128 * 1024;
 const SETUP_TIMEOUT = 10000;
+const CONTROL_TYPES = ['waiting', 'ready', 'error'];
 
 // Opens the TURN endpoint of one lane: packets to and from the pair go through `peer`.
 // `Ice` is what turn() hands out: complete ICE settings on desktop, the proxy's own answer on the web.
@@ -106,6 +107,8 @@ export class MumpeerLink<Ice = LocalTurn> {
           this.close(`Mumpeer refused the link (${msg.code})`);
           return;
         }
+        // A newer relay may send types this version does not know
+        if (this.connected && typeof msg.t === 'string' && !CONTROL_TYPES.includes(msg.t)) return;
       }
     } catch { /* handled as an invalid control frame */ }
     this.close('Invalid mumpeer control message');

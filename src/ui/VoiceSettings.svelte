@@ -15,7 +15,7 @@
 
   // Opening the settings starts audio so the meter and device names work before connecting
   voice.start();
-  onDestroy(() => { if (voice.testing) voice.setTesting(false); if (session.status !== 'connected') voice.stop(); });
+  onDestroy(() => { if (voice.testing) voice.setTesting(false); voice.stopUnused(); });
 
   const METER_MIN = -80;
   const pct = (db: number) => Math.max(0, Math.min(100, ((db - METER_MIN) / -METER_MIN) * 100));
@@ -58,12 +58,14 @@
       <select id="v-in" value={s.inputDevice} onchange={e => voice.update({ inputDevice: e.currentTarget.value })}>
         {#each voice.inputDevices as d (d.id)}<option value={d.id}>{d.label}</option>{:else}<option value="default">{t('common.systemDefault')}</option>{/each}
       </select>
+      {#if voice.inputMissing}<p class="help warn">{t('voice.deviceMissing')}</p>{/if}
     </div>
     <div>
       <label for="v-out">{t('voice.speakers')}</label>
       <select id="v-out" value={s.outputDevice} onchange={e => voice.update({ outputDevice: e.currentTarget.value })}>
         {#each voice.outputDevices as d (d.id)}<option value={d.id}>{d.label}</option>{:else}<option value="default">{t('common.systemDefault')}</option>{/each}
       </select>
+      {#if voice.outputMissing}<p class="help warn">{t('voice.deviceMissing')}</p>{/if}
     </div>
   </div>
 

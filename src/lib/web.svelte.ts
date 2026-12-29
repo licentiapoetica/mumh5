@@ -81,7 +81,7 @@ function add(fresh: Fresh, name: string): IdentitySummary {
 async function identityFor(id?: string): Promise<StoredIdentity> {
   let d = read();
   if (!d.identities.length) {
-    add(await call<Fresh>('identity/create', { name: 'mumh5 user', email: '' }), t('web.myIdentity'));
+    add(await call<Fresh>('identity/create', { name: 'mumh5 user' }), t('web.myIdentity'));
     d = read();
   }
   return d.identities.find(i => i.id === id) ?? d.identities.find(i => i.id === d.defaultId) ?? d.identities[0];
@@ -99,7 +99,7 @@ export const webApi: PlatformApi = {
   pingServer: (host, port) => call<PingResult | null>('ping', { host, port }).catch(() => null),
   identities: {
     list: async () => { const d = read(); return { identities: d.identities.map(i => summary(d, i)), setupDone: d.setupDone }; },
-    create: async (name, email) => add(await call<Fresh>('identity/create', { name, email }), name),
+    create: async (name, keyBits) => add(await call<Fresh>('identity/create', { name, keyBits }), name),
     importP12: async (bytes, password, name) => add(await call<Fresh>('identity/import', { p12: toBase64(bytes), password }), name),
     // The desktop client's settings are out of a browser's reach
     findMumble: async () => null,
@@ -152,6 +152,8 @@ class ProxyInfo {
   stun = $state<number | null>(null);
   // The proxy keeps mumpeer links for browsers (needs its relay on)
   mumpeer = $state(false);
+  // Player add-ons the operator offers, and the address of their pages, which is not this site's
+  addons = $state.raw<{ url: string; list: unknown[] } | null>(null);
   loaded = $state(false);
   error = $state('');
   audioPackLimits = DEFAULT_AUDIO_PACK_LIMITS;
@@ -163,7 +165,8 @@ class ProxyInfo {
 
   private async fetchConfig(): Promise<void> {
     try {
-      const c = await call<{ servers: ProxyServer[]; default?: ProxyServer | null; any: boolean; stun?: number | null; turn?: boolean; mumpeer?: boolean; audioPackLimits?: unknown }>('config');
+      const c = await call<{ servers: ProxyServer[]; default?: ProxyServer | null; any: boolean; stun?: number | null; turn?: boolean; mumpeer?: boolean; addons?: { url: string; list: unknown[] } | null; audioPackLimits?: unknown }>('config');
+      this.addons = c.addons ?? null;
       this.audioPackLimits = parseAudioPackLimits(c.audioPackLimits);
       this.servers = c.servers;
       this.defaultServer = c.default ?? null;

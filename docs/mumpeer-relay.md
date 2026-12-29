@@ -2,13 +2,21 @@
 
 Protocol references from the original research note include `Mumcord/mumcord` at 1a36296 (`specs/04-mumpeer-relay-specification.md`, `crates/p2p`, `crates/engine/src/mumcord.rs`, `crates/engine/src/screen_share/broadcast/`), `Mumcord/mumpeer` 0.3.1 (`docs/protocol.md`, `docs/api.md`), `Mumcord/mumbot` `docs/peer.md`.
 
+## Versions
+
+Last checked on 2026-12-28 against mumpeer 0.5.1 and mumbot 0.9.0. Update this section after checking a newer release.
+
+- mumpeer 0.3.1 and 0.5.1, run locally: the desktop link (`electron/mumpeer.ts`, in Node and Electron) connected and passed packets both ways for screen sharing and file pairs. The gateway's Rust link (`crates/platform/src/mumpeer.rs`) connected on both sides; no packets were sent through it.
+- mumbot 0.9.0: only its `docs/peer.md` and changelog were compared with 0.6.0. A screen share or file transfer between two people was not tested with these versions.
+- Relay operators should run mumpeer 0.5.1 or newer: it fixes a high severity denial of service (GHSA-4j76-9w83-hf89). mumpeer since 0.4.0 and mumbot since 0.7.0 need a processor with SSE4.2 on x86_64.
+
 ## Enable the relay
 
 The desktop app and the browser build (through its proxy, see below) discover mumpeer on login. By default, when both participants use **Automatic**, a usable relay announced on the Mumble server’s own host is tried first. If it fails, the app retries with the regular ICE routes. Match the announced relay hostname to the address people use to connect to Mumble. The relay and Mumble can listen on different ports.
 
 **Settings → Screen sharing → Screen sharing connection** also lets you choose direct-first mumpeer fallback or Mumpeer only. Those modes can use a relay announced on a separate host. Mumpeer only fails if either participant cannot use the relay. **Configured STUN and TURN only** and **Direct only** never use mumpeer for screens, also while files use it. The relay operator can see connection addresses and timing. WebRTC encrypts the streams between participants.
 
-The Mumble server needs a registered [mumbot peer](https://github.com/Mumcord/mumbot/blob/v0.6.0/docs/peer.md) connected to [mumpeer](https://github.com/Mumcord/mumpeer/tree/v0.3.0). By default both participants must register on that Mumble server, and mumbot limits each certificate to four open pairs. An operator can adjust these policies. The app shows discovery and trust under **Server information → Mumpeer relay**. A new bot certificate or relay certificate requires approval after first use.
+The Mumble server needs a registered [mumbot peer](https://github.com/Mumcord/mumbot/blob/v0.9.0/docs/peer.md) connected to [mumpeer](https://github.com/Mumcord/mumpeer/tree/v0.5.1). By default both participants must register on that Mumble server, and mumbot limits each certificate to four open pairs. An operator can adjust these policies. The app shows discovery and trust under **Server information → Mumpeer relay**. A new bot certificate or relay certificate requires approval after first use.
 
 ## What it is
 
@@ -30,7 +38,7 @@ There are two. The bot API (`/v1/status`, `/v1/pairs`, `/v1/broadcasts`, `DELETE
 
 - **Hello**, data id `mumcord.hello`, to everyone: `{"app":"mumcord","v":1,"features":[...],"ask":false}`. The bot only announces to sessions whose hello lists `p2p`, and only gives tokens to pairs where both did. The decoder rejects any `app` other than `mumcord`.
 - **`mumcord.peer`**, compact JSON, at most 1000 bytes:
-  - bot to client: `{"v":1,"t":"relay","host","udp","tcp","fp","state":"up"|"down","seq","u":[...],"bc","pk","reg"}`. `fp` is the SHA-256 of the relay certificate. Accept only from a registered sender with a cert hash; pin (bot hash, fp) on first use per server.
+  - bot to client: `{"v":1,"t":"relay","host","udp","tcp","fp","state":"up"|"down","seq","u":[...],"bc","pk","reg","rv"}`. `rv` is the relay's version (mumpeer 0.3.2 and mumbot 0.6.1 or newer); mumh5 ignores it. `fp` is the SHA-256 of the relay certificate. Accept only from a registered sender with a cert hash; pin (bot hash, fp) on first use per server.
   - client to bot: `{"v":1,"t":"token-req","rid":"<16 hex>","peer":<session>,"use":"scr"}`.
   - bot to both: `{"v":1,"t":"token","rid","a","b","tok":"<43 base64url>","ttl"}`; or to the requester `{"v":1,"t":"token-err","rid","r"}` (`denied`, `peer-gone`, `peer-not-mumcord`, `no-hello`, `not-registered`, `group-not-allowed`, `rate-limited`, `relay-down`, `relay-full`, `use-not-allowed`).
   - Broadcasts add `bcast-req`, `bcast`, `bcast-admit`, `bcast-tok`, `bcast-kick`, `bcast-err`.
@@ -72,7 +80,7 @@ The proxy operator carries the traffic between the browser and the relay link an
 
 ## Test with stock Mumble and upstream services
 
-Start [mumbot's peer-with-relay example](https://github.com/Mumcord/mumbot/tree/v0.6.0/examples/peer-with-relay) or run the release binaries on loopback. Run the test on an idle relay. Use the relay’s configured `public_host` as the host in `MUMBLE_TEST_HOST` so the test can exercise same-host discovery. It registers two generated identities with the test Mumble server, opens the built Electron app twice, and sends synthetic video through the normal share UI.
+Start [mumbot's peer-with-relay example](https://github.com/Mumcord/mumbot/tree/v0.9.0/examples/peer-with-relay) or run the release binaries on loopback. Run the test on an idle relay. Use the relay’s configured `public_host` as the host in `MUMBLE_TEST_HOST` so the test can exercise same-host discovery. It registers two generated identities with the test Mumble server, opens the built Electron app twice, and sends synthetic video through the normal share UI.
 
 ```bash
 npm run build

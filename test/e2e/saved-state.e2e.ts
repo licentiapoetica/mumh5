@@ -4,7 +4,7 @@ import './english.ts';
 import { _electron as electron } from 'playwright-core';
 import electronPath from 'electron';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
@@ -49,6 +49,23 @@ try {
   run = await launch();
   assert.deepEqual(await stored(run.page), ['keep-1', 'keep-2'], 'after losing Local Storage');
   await run.page.getByText('First kept server').first().waitFor({ timeout: 10000 });
+  await run.app.close();
+
+  // Identities that cannot be read: said on the start screen, and nothing takes their place
+  const identities = path.join(profile, 'identities.json');
+  rmSync(identities, { force: true });
+  mkdirSync(identities);
+  run = await launch();
+  const notice = run.page.getByRole('alert').filter({ hasText: 'Your identities could not be read' });
+  const again = notice.getByRole('button', { name: 'Try again' });
+  await notice.getByText(/^EISDIR/).waitFor({ timeout: 10000 });
+  await again.click();
+  await notice.waitFor();
+  assert.equal(await run.page.getByRole('dialog').count(), 0, 'no setup while they are unreadable');
+  rmSync(identities, { recursive: true });
+  await again.click();
+  await notice.waitFor({ state: 'detached' });
+  await run.page.getByRole('dialog').first().waitFor({ timeout: 10000 });
   await run.app.close();
   console.log('saved state E2E passed');
 } finally {

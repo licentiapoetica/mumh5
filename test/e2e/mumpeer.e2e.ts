@@ -13,6 +13,7 @@ import { sameRelayHost } from '../../src/core/mumpeer-signal.ts';
 import { MumbleClient } from '../../src/core/client.ts';
 import { createCodec } from '../../src/core/proto.ts';
 import type { Transport } from '../../src/core/transport.ts';
+import { attach } from './attach.ts';
 
 const target = process.env.MUMBLE_TEST_HOST;
 const password = process.env.MUMBLE_SUPERUSER_PASSWORD;
@@ -116,7 +117,6 @@ async function launch(name: string, admin: MumbleClient, address = host): Promis
   await page.getByRole('button', { name: /Create a new identity/ }).click();
   await page.getByLabel('Name', { exact: true }).fill(name);
   await page.getByRole('button', { name: 'Create', exact: true }).click();
-  await page.getByRole('button', { name: 'Skip for now' }).click();
   await page.getByRole('button', { name: 'Done' }).click();
   await page.getByRole('button', { name: 'Show servers' }).click();
   await page.getByTitle('Settings').click();
@@ -323,7 +323,7 @@ try {
   const filePath = path.join(mkdtempSync(path.join(tmpdir(), 'mumh5-mumpeer-file-')), fileName);
   profiles.push(path.dirname(filePath));
   writeFileSync(filePath, fileData);
-  await alice.locator('.chat .composer input[type=file]').first().setInputFiles(filePath);
+  await attach(alice.locator('.chat .composer input[type=file]').first(), filePath);
   await bob.locator('.chat .msg .file', { hasText: fileName }).locator(`a[download="${fileName}"]`).waitFor({ timeout: 60000 });
   assert.deepEqual(await bob.evaluate(() => (window as any).__fileRoutes), ['through mumpeer']);
   for (const [page, before] of [[alice, aliceBefore], [bob, bobBefore]] as const) {
@@ -350,7 +350,7 @@ try {
   const declinedName = `declined-${tag}.bin`;
   const declinedPath = path.join(path.dirname(filePath), declinedName);
   writeFileSync(declinedPath, fileData.subarray(0, 1024 * 1024));
-  await alice.locator('.chat .composer input[type=file]').first().setInputFiles(declinedPath);
+  await attach(alice.locator('.chat .composer input[type=file]').first(), declinedPath);
   const declinedCard = bob.locator('.chat .msg .file', { hasText: declinedName });
   await declinedCard.getByRole('button', { name: 'Decline', exact: true }).click({ timeout: 15000 });
   await declinedCard.locator(`a[download="${declinedName}"]`).waitFor({ timeout: 60000 });

@@ -55,6 +55,7 @@ Each variable can also be given as a flag: `MUMH5_TURN_PORTS` is `--turn-ports`.
 | `MUMH5_TURN_MAX`, `MUMH5_TURN_PER_ADDRESS` | `500`, `64` | Relayed routes in total and per client address. A camera round uses several per person |
 | `MUMH5_TURN_IP` | found automatically | The server's public address, announced for relayed streams. Set it when the server sits behind a 1:1 NAT, as on many cloud hosts |
 | `MUMH5_STATIC` | `frontend/dist` | Folder with the web build. Set it to `dist-web` when running from a checkout; the Docker image and `npm run dev:web` already do |
+| `MUMH5_ADDONS`, `MUMH5_ADDONS_URL` | none | Folder with [player add-ons](addons.md) to offer, and the address of their pages, a second host name that leads to this proxy too, for example `https://addons.voice.example.com`. Only together |
 | `MUMH5_MAX_CONNECTIONS`, `MUMH5_MAX_PER_ADDRESS` | `200`, `8` | Connection limits, in total and per client address |
 | `MUMH5_THREADS` | `1` | Threads serving HTTP and WebSocket connections (Linux). One busy thread costs less CPU than several idle ones; raise it when one core is not enough |
 | `MUMH5_MAX_AUDIO_PACK_MB` | `32` | Maximum imported sound-pack ZIP size, in MiB |
@@ -70,6 +71,10 @@ packs use these limits locally in the browser; sound packs are not uploaded to t
 proxy or the Mumble server. Nginx's request-body limit does not affect them.
 Desktop imports keep the defaults. The 512-entry archive limit and WAV/path checks
 still apply. Larger limits increase the browser memory needed to import a pack.
+
+## Media player
+
+Music and video in channels need a [mumble-media-application-gateway](media-server.md) beside the Mumble server. The gateway needs no setting for it; for the way through mumpeer the relay's port has to be in `MUMH5_MUMPEER_PORTS`.
 
 ## HTTPS reverse proxy
 
@@ -96,6 +101,8 @@ server {
     }
 }
 ```
+
+With `MUMH5_ADDONS_URL`, add its name to `server_name` (or a second `server` like this one) and to the certificate.
 
 ## Client IP addresses
 

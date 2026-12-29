@@ -18,7 +18,7 @@
   import { t } from '../lib/i18n.svelte.ts';
 
   // resizable: false in the phone drawer, which keeps a fixed width
-  // handleEdge: which side the resize handle sits on (left when the list is on the right, classic layout)
+  // handleEdge: which side the resize handle sits on (left when the list is on the right)
   // fill: take the whole area (stacked layout, where the parent sizes it)
   // serverButton: the current server leads the header while the server list is hidden
   // chats: list private chats here; where the chat shows them as tabs it is off
@@ -131,7 +131,7 @@
   <!-- The background starts under the header with the connection wave -->
   <div class="tree-bg" data-background>
     <Background area="tree" />
-    <div class="scroll" data-user-list="tree" role="presentation" oncontextmenu={listMenu} onkeydown={channelKeys}>
+    <div class="scroll" role="presentation" oncontextmenu={listMenu} onkeydown={channelKeys}>
       {#if session.status === 'connected'}
         <ul class="tree">
           {#each roots as c (c.id)}<ChannelNode channel={c} {onnavigate} />{/each}
@@ -154,7 +154,7 @@
             {/each}
           </ul>
         {/if}
-        <UserSelection list="tree" visibleIds={visiblePeople} />
+        <UserSelection visibleIds={visiblePeople} />
       {/if}
     </div>
   </div>
@@ -195,8 +195,9 @@
   .scroll { flex: 1; overflow-y: auto; padding: 8px; }
   ul { list-style: none; margin: 0; padding: 0; }
   h3 { font-size: 11px; font-weight: 650; text-transform: uppercase; letter-spacing: 0.07em; color: var(--text-faint); margin: 18px 8px 6px; }
-  .dm-row { display: flex; align-items: stretch; transition: background 100ms var(--ease); }
-  .dm-row:hover { background: var(--bg-hover); }
+  /* The same tint and timing as the channel rows above (ChannelNode.svelte) */
+  .dm-row { display: flex; align-items: stretch; transition: background 260ms var(--ease); }
+  .dm-row:hover { background: color-mix(in srgb, var(--accent) 9%, transparent); transition-duration: 70ms; }
   .dm-row.viewing { background: var(--bg-active); }
   .dm { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 4px 8px; color: var(--text-dim); text-align: left; transition: color 100ms var(--ease); }
   .dm-row:hover .dm, .dm-row.viewing .dm { color: var(--text); }

@@ -22,6 +22,7 @@ import { MumbleClient } from '../../src/core/client.ts';
 import type { Transport } from '../../src/core/transport.ts';
 import { openTls } from '../../electron/tls-transport.ts';
 import { generateIdentity } from '../../electron/identity.ts';
+import { attach } from './attach.ts';
 
 const target = process.env.MUMBLE_TEST_HOST;
 const superPw = process.env.MUMBLE_SUPERUSER_PASSWORD;
@@ -179,7 +180,6 @@ try {
   await page.getByRole('button', { name: /Create a new identity/ }).click();
   await page.getByLabel('Name', { exact: true }).fill('n3on');
   await page.getByRole('button', { name: 'Create', exact: true }).click();
-  await page.getByRole('button', { name: 'Skip for now' }).click();
   await page.getByRole('button', { name: 'Done' }).click();
 
   // A real mouse press: Playwright's click() first scrolls the settings, which nobody sees
@@ -221,7 +221,7 @@ try {
   await wait(1200);
   v0id.sendText({ channels: [lobby] }, '<b>Perfect.</b> Meet in Gaming when you are ready.');
   await page.locator('.msg', { hasText: 'Meet in Gaming' }).waitFor();
-  await page.locator('.chat .composer input[type=file]').first().setInputFiles({ name: 'session-notes.txt', mimeType: 'text/plain',
+  await attach(page.locator('.chat .composer input[type=file]').first(), { name: 'session-notes.txt', mimeType: 'text/plain',
     buffer: Buffer.from('Community game night\nMeet in Gaming at 8pm.\nBring the new modpack.\n') });
   await page.getByText('session-notes.txt', { exact: true }).first().waitFor();
   await page.evaluate(() => document.fonts.ready);
@@ -259,7 +259,7 @@ try {
   await page.screenshot({ path: path.join(out, 'voice-settings.png') });
   await page.getByRole('button', { name: 'Done', exact: true }).click();
 
-  // Every color scheme, main view with the member list
+  // Every color scheme, main view
   for (const t of ['light', 'midnight', 'frost', 'win95', 'dark']) {
     await page.getByTitle('Settings').click();
     await tab('Appearance');
@@ -280,11 +280,6 @@ try {
 
   // ─── Screen sharing: v0id streams a game from a window of their own, three people watch ──
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.getByRole('button', { name: 'You', exact: true }).click();
-  await page.getByRole('button', { name: /^Appearance Colors and interface$/ }).click();
-  await tab('Appearance');
-  await page.getByRole('radio', { name: 'Standard', exact: true }).click();
-  await page.getByRole('button', { name: 'Done', exact: true }).click();
   const work = mkdtempSync(path.join(tmpdir(), 'mumh5-e2e-shots-'));
   // The bots step aside so windows can use their names
   for (const c of [v0id, cipher, gl1tch]) c.disconnect();
@@ -304,7 +299,6 @@ try {
     await p.getByRole('button', { name: /Create a new identity/ }).click();
     await p.getByLabel('Name', { exact: true }).fill(name);
     await p.getByRole('button', { name: 'Create', exact: true }).click();
-    await p.getByRole('button', { name: 'Skip for now' }).click();
     await p.getByRole('button', { name: 'Done' }).click();
     // The steps below use the server list directly
     await p.getByRole('button', { name: 'Show servers' }).click();

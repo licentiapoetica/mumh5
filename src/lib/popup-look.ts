@@ -8,6 +8,12 @@ export function raiseWindow(w: Window, name: string): void {
   desktop?.raiseWindow(name);
 }
 
+/** Brings the app's main window forward, for a dialog there that a button in another window opened. */
+export function raiseMain(): void {
+  window.focus();
+  desktop?.showWindow();
+}
+
 /** Creates the content area and attaches the native caption when the window opens with one. */
 export function popupContent(w: Window, name: string) {
   const doc = w.document;

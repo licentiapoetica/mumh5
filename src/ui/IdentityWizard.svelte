@@ -1,16 +1,17 @@
 <script lang="ts">
-  import { exportWords, reasonText } from '../lib/error-text.ts';
+  import { reasonText } from '../lib/error-text.ts';
   import Modal from './Modal.svelte';
   import Icon from './Icon.svelte';
   import { native, isWeb, type IdentitySummary } from '../lib/native.ts';
   import { store } from '../lib/settings.svelte.ts';
   import { identities } from '../lib/identities.svelte.ts';
   import { t } from '../lib/i18n.svelte.ts';
+  import { DEFAULT_KEY_SIZE, KEY_SIZES } from '../core/key-size.ts';
 
   // setup: first start (marks setup as done at the end); add: adding another identity from Settings
   let { mode = 'setup', onclose }: { mode?: 'setup' | 'add'; onclose: () => void } = $props();
 
-  type Step = 'welcome' | 'create' | 'import' | 'backup' | 'done';
+  type Step = 'welcome' | 'create' | 'import' | 'done';
   let step = $state<Step>('welcome');
   let busy = $state(false);
   let error = $state('');
@@ -19,14 +20,12 @@
 
   // create
   let name = $state('');
-  let email = $state('');
+  let keyBits = $state<number>(DEFAULT_KEY_SIZE);
+  // The certificate was made here, so there is no copy of it yet
+  let onlyCopy = $state(false);
   // import
   let file = $state<File | null>(null);
   let filePassword = $state('');
-  // backup
-  let backupPassword = $state('');
-  let backupConfirm = $state('');
-  let savedTo = $state('');
 
   // svelte-ignore state_referenced_locally
   const existing = mode === 'setup' ? identities.default : undefined;
@@ -47,15 +46,15 @@
     }
   }
 
-  // Suggest the identity's name as the username in the connect dialog
-  let useAsUsername = $state(true);
   const create = (e: SubmitEvent) => {
     e.preventDefault();
     run(async () => {
-      const created = await native!.identities.create(name.trim(), email.trim());
-      if (useAsUsername) store.setIdentityName(created.id, name);
+      const created = await native!.identities.create(name.trim(), keyBits);
+      onlyCopy = true;
+      // Suggested as the username in the connect dialog
+      store.setIdentityName(created.id, name);
       return created;
-    }, 'backup');
+    }, 'done');
   };
 
   const importFile = async (e: SubmitEvent) => {
@@ -69,24 +68,8 @@
 
   function keepExisting() {
     result = existing ?? null;
-    step = 'backup';
-  }
-
-  async function saveBackup() {
-    if (!result) return;
-    busy = true;
-    error = '';
-    try {
-      const path = await native!.identities.exportP12(result.id, backupPassword, exportWords());
-      if (path) {
-        savedTo = path;
-        step = 'done';
-      }
-    } catch (e) {
-      error = reasonText((e as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, ''));
-    } finally {
-      busy = false;
-    }
+    onlyCopy = true;
+    step = 'done';
   }
 
   async function finish() {
@@ -95,8 +78,7 @@
     onclose();
   }
 
-  const title = $derived(mode === 'setup' ? t('wizard.setupTitle') : t('wizard.addTitle'));
-  const passwordsOk = $derived(backupPassword.length >= 8 && backupPassword === backupConfirm);
+  const title = $derived(step === 'done' ? t('wizard.readyTitle') : mode === 'setup' ? t('wizard.setupTitle') : t('wizard.addTitle'));
 </script>
 
 <Modal {title} onclose={mode === 'setup' ? () => {} : onclose} width={560}>
@@ -127,9 +109,11 @@
       <label for="w-name">{t('common.name')}</label>
       <!-- svelte-ignore a11y_autofocus -->
       <input id="w-name" bind:value={name} required autofocus placeholder={t('wizard.namePlaceholder')} />
-      <label class="check"><input type="checkbox" bind:checked={useAsUsername} /> {t('wizard.useAsUsername')}</label>
-      <label for="w-email">{t('wizard.email')} <span class="opt">{t('wizard.emailNote')}</span></label>
-      <input id="w-email" type="email" bind:value={email} />
+      <details>
+        <summary>{t('wizard.advanced')}</summary>
+        <label for="w-bits">{t('wizard.keySize')}</label>
+        <select id="w-bits" bind:value={keyBits}>{#each KEY_SIZES as n (n)}<option value={n}>RSA {n} bit</option>{/each}</select>
+      </details>
     </form>
   {:else if step === 'import'}
     <form id="w-import" onsubmit={importFile}>
@@ -138,20 +122,12 @@
       <label for="w-fpass">{t('common.password')} <span class="opt">{t('wizard.noPassword')}</span></label>
       <input id="w-fpass" type="password" bind:value={filePassword} autocomplete="off" />
     </form>
-  {:else if step === 'backup' && result}
-    {@const ready = t('wizard.ready', { name: '\0' }).split('\0')}
-    <p>{ready[0]}<strong>{result.name}</strong>{ready[1]}</p>
-    <p class="mono">{result.fingerprint}</p>
-    <p>{isWeb ? t('wizard.lossWeb') : t('wizard.lossDesktop')} {t('wizard.saveNow')}</p>
-    <label for="w-bpass">{t('wizard.backupPassword')} <span class="opt">{t('wizard.minLength')}</span></label>
-    <input id="w-bpass" type="password" bind:value={backupPassword} autocomplete="new-password" />
-    <label for="w-bconf">{t('wizard.repeat')}</label>
-    <input id="w-bconf" type="password" bind:value={backupConfirm} autocomplete="new-password" />
-  {:else if step === 'done'}
-    <p>{result ? t('wizard.doneAs', { name: result.name }) : t('wizard.done')}</p>
-    {#if result}<p class="mono">{result.fingerprint}</p>{/if}
-    {#if savedTo}<p class="ok">{t('wizard.savedTo', { path: savedTo })}</p>{/if}
-    <p class="dim">{t('wizard.manage')}</p>
+  {:else if result}
+    <div class="made">
+      <Icon name="shield" />
+      <span><strong>{result.name}</strong><code>{result.fingerprint}</code></span>
+    </div>
+    <p>{onlyCopy ? t('wizard.backupHint') : t('wizard.manage')}</p>
   {/if}
 
   {#if error}<p class="error">{error}</p>{/if}
@@ -165,9 +141,6 @@
     {:else if step === 'import'}
       <button class="btn" onclick={() => (step = 'welcome')}>{t('common.back')}</button>
       <button class="btn primary" type="submit" form="w-import" disabled={busy || !file}>{t('common.import')}</button>
-    {:else if step === 'backup'}
-      <button class="btn" onclick={() => (step = 'done')}>{t('wizard.skip')}</button>
-      <button class="btn primary" disabled={busy || !passwordsOk} onclick={saveBackup}>{t('wizard.saveBackup')}</button>
     {:else}
       <button class="btn primary" onclick={finish}>{t('common.done')}</button>
     {/if}
@@ -175,7 +148,9 @@
 </Modal>
 
 <style>
-  .check { display: flex; align-items: center; gap: 8px; text-transform: none; font-weight: 400; letter-spacing: 0; font-size: 14px; color: var(--text); margin-top: 14px; }
+  details { margin-top: 18px; }
+  summary { width: fit-content; cursor: pointer; font-size: 14px; color: var(--text-dim); }
+  summary:hover { color: var(--text); }
   p { color: var(--text-dim); margin: 10px 0 0; }
   p strong { color: var(--text); }
   .choices { display: flex; flex-direction: column; gap: 8px; margin-top: 16px; }
@@ -185,8 +160,11 @@
   .choice :global(svg) { flex: none; color: var(--text-dim); }
   .choice small { color: var(--text-dim); font-size: 13px; }
   .opt { text-transform: none; font-weight: 400; letter-spacing: 0; color: var(--text-faint); }
-  .mono { font: 12px var(--mono); overflow-wrap: anywhere; color: var(--text); }
-  .ok { color: var(--speaking); overflow-wrap: anywhere; }
+  .made { display: flex; align-items: center; gap: 14px; margin: 8px 0 16px; padding: 13px 16px; background: var(--bg-0); border: 1px solid var(--line-strong); }
+  .made :global(svg) { flex: none; color: var(--accent); }
+  .made span { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+  .made strong { overflow-wrap: anywhere; }
+  .made code { font: 11px var(--mono); color: var(--text-faint); overflow-wrap: anywhere; }
   .dim { font-size: 13px; }
   .error { color: var(--danger); }
 </style>

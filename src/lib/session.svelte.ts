@@ -1,9 +1,10 @@
 import { createCodec } from '../core/proto.ts';
 import { denialText } from './error-text.ts';
-import { shownRoleName } from './role-labels.ts';
 import { MumbleClient, PERM, type Channel, type ChannelAcl, type User, type TextMessage } from '../core/client.ts';
 import { native, desktop, openTransport, relayTransport } from './native.ts';
 import { MumpeerSession } from './mumpeer.svelte.ts';
+import { MediaSession } from './media-server.svelte.ts';
+import { isMediaTicket } from '../core/media-signal.ts';
 import { share, type ShareKind } from './share.svelte.ts';
 import { textChannels } from './text-channels.ts';
 import { chatHistory, type SavedMessage } from './chat-history.ts';
@@ -98,6 +99,7 @@ let nextId = 1;
 
 export class Session {
   readonly mumpeer = new MumpeerSession(this);
+  readonly media = new MediaSession(this);
   status = $state<'idle' | 'connecting' | 'connected'>('idle');
   error = $state('');
   server = $state<SavedServer | null>(null);
@@ -460,12 +462,6 @@ export class Session {
     return roleTint(this.rolesFor(user).find(r => r.c)?.c ?? '');
   }
 
-  roleLabel(user: { userId: number | null }): string {
-    const top = this.rolesFor(user)[0];
-    if (top) return shownRoleName(top.g, top.n);
-    return this.isAdmin(user) ? t('audience.admin') : user.userId != null ? t('audience.auth') : t('profile.guest');
-  }
-
   roleName(group: string): string | undefined {
     return this.roleDoc?.roles.find(r => r.g === group)?.n;
   }
@@ -569,6 +565,7 @@ export class Session {
     client.forceTcp = voice.settings.forceTcp;
     this.client = client;
     this.mumpeer.attach(relayTransport(transport));
+    this.media.attach(relayTransport(transport));
     this.wire(client);
     // TLS is up but the server may still never finish the login
     setTimeout(() => { if (this.client === client && !client.synced) client.disconnect('Login timed out'); }, 20000);
@@ -614,6 +611,7 @@ export class Session {
     chatHistory.closed(this);
     share.closed(this);
     this.mumpeer.close();
+    this.media.close();
     textChannels.closed(this);
     files.closed(this);
     reactions.closed(this);
@@ -715,6 +713,7 @@ export class Session {
         if (live() && ownAvatar.bytes === bytes) this.sendPicture(bytes);
       });
       this.mumpeer.hello();
+      this.media.start();
       share.entered(this);
       textChannels.entered(this);
       bump();
@@ -901,6 +900,11 @@ export class Session {
 
     client.on('text', msg => {
       if (!live()) return;
+      // From the server itself: where its media server is. Never shown
+      if (msg.actor == null && isMediaTicket(msg.html)) {
+        this.media.ticket(msg.html);
+        return;
+      }
       // Pieces of a file we asked for: never shown
       if (isPiece(msg.html)) {
         if (msg.actor != null) files.piece(this, msg.actor, msg.html);
@@ -994,6 +998,7 @@ export class Session {
       chatHistory.closed(this);
       share.closed(this);
       this.mumpeer.close();
+      this.media.close();
       this.sharing = {};
       textChannels.closed(this);
       files.closed(this);
@@ -1724,27 +1729,41 @@ export class Session {
   // Pictures that fit as they are go inline, like a pasted picture in the desktop client, and
   // everyone sees them. Everything else is announced in the chat and sent to mumh5 users who
   // ask for it, through the server (see files.svelte.ts); other clients get a preview picture.
-  async sendFiles(list: File[], key: string = this.view): Promise<void> {
+  // The caption (plain text) goes above the first file that is sent, in the same message.
+  async sendFiles(list: File[], key: string = this.view, caption = ''): Promise<void> {
     const client = this.client;
     if (!client || (key.startsWith('dm:') && !this.user(Number(key.slice(3))))) return;
     const textKey = key.startsWith('ch:') && this.isText(Number(key.slice(3)));
     const cfg = client.config;
     // 0 means no limit; stay reasonable anyway
     const limit = textKey ? MAX_HTML : cfg.imageMessageLength || 1024 * 1024;
+    let lead = caption.trim() ? textToHtml(caption.trim()) : '';
+    // A message of its own when it is long (what remains without the picture must fit the text limit),
+    // or links to media: a picture beside a link to a trusted host counts as its thumbnail and is hidden
+    const textLimit = this.messageLimit(key);
+    const apart = (textLimit > 0 && lead.length > textLimit / 2)
+      || renderIncoming(lead, []).embeds.some(e => e.kind === 'image' || e.kind === 'video' || e.kind === 'audio');
+    if (lead && !apart) lead += '<br/>';
+    const post = (html: string) => {
+      if (lead && apart) this.sendHtml(lead, key);
+      this.sendHtml(apart ? html : lead + html, key);
+      lead = '';
+    };
     for (const file of list) {
+      const room = limit - 64 - (apart ? 0 : lead.length);
       const alt = escapeHtml(file.name);
       if (!textKey && cfg.allowHtml === false) {
         this.system(key, t('system.noFiles'));
         return;
       }
       if (file.type.startsWith('image/')) {
-        const uri = await originalImage(file, limit - 64 - alt.length);
-        if (uri) { this.sendHtml(`<img src="${uri}" alt="${alt}"/>`, key); continue; }
+        const uri = await originalImage(file, room - alt.length);
+        if (uri) { post(`<img src="${uri}" alt="${alt}"/>`); continue; }
       }
       if (!files.supported(this)) {
         // Old servers: no requests between clients, so pictures go scaled and other files not at all
-        const uri = file.type.startsWith('image/') ? await makeInlineImage(file, limit - 64 - alt.length) : null;
-        if (uri) this.sendHtml(`<img src="${uri}" alt="${alt}"/>`, key);
+        const uri = file.type.startsWith('image/') ? await makeInlineImage(file, room - alt.length) : null;
+        if (uri) post(`<img src="${uri}" alt="${alt}"/>`);
         else this.system(key, t('system.oldServer', { name: escapeHtml(file.name) }));
         continue;
       }
@@ -1765,13 +1784,13 @@ export class Session {
       const plain = announce(meta, visible);
       let preview: string | null = null;
       if (store.settings.sendThumbnails) {
-        const budget = Math.min(limit, 100000) - plain.length - 64;
+        const budget = Math.min(room, 100000) - plain.length;
         const kind = fileKind(meta);
         preview = kind === 'image' ? await makeInlineImage(file, budget) : kind === 'video' ? await videoPoster(file, budget) : null;
       }
       const html = preview ? announce(meta, `${visible}<br/><img src="${preview}"/>`) : plain;
-      if (preview) this.lastImageSend = { key, fallback: plain, at: Date.now() };
-      this.sendHtml(html, key);
+      if (preview) this.lastImageSend = { key, fallback: apart ? plain : lead + plain, at: Date.now() };
+      post(html);
     }
   }
 

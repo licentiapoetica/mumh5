@@ -7,8 +7,8 @@
 - Voice activity detection with a live level meter and an adjustable threshold, push to talk, or always on
 - Noise suppression, echo cancellation and automatic gain control
 - Microphone and output selection, input and output volume
-- Per-person volume (0 to 300%) and "mute for me"; a person muted that way or turned down to 0% is marked in the channel tree, the member list, voice tiles and their profile
-- Speaking indicators in the channel tree, the member list and your own panel
+- Per-person volume (0 to 300%) and "mute for me"; a person muted that way or turned down to 0% is marked in the channel tree, voice tiles and their profile
+- Speaking indicators in the channel tree and your own panel
 - Encrypted UDP (Mumble's OCB2-AES128), with fallback to the TCP connection and a TCP-only switch
 - Bitrate limited to what the server allows
 - Right-click mute or deafen for quick device and volume options
@@ -39,7 +39,7 @@
 - Saving chat history on this device is opt-in in Settings, Chat and files. Retention is configurable in hours and defaults to 24 hours; expired messages are deleted locally on opening the app and while it runs. Private chats follow user identities across reconnects. Closing a chat hides it; Delete history removes it. Turning saving off deletes saved history. Nothing is stored on the server.
 - Emoji reactions on messages: the button on a message, its right-click menu, or a click on a reaction to add or take back yours. Only mumh5 users see them
 - Pokes like in TeamSpeak: right-click a person, Poke, an optional note; it pops up with its own sound in mumh5 (plus a system notification and a blinking tray icon while the window is in the background) and arrives as a private message in other Mumble clients
-- Files of any kind by drag and drop, paste or the attach button, carried by the Mumble server itself, no file host needed ([how](#file-sharing))
+- Files of any kind by drag and drop, paste or the attach button, carried by the Mumble server itself, no file host needed ([how](#file-sharing)). A dialog shows what is about to be sent, with an optional caption, and sends only after you confirm
 - Shared files, pictures, video and audio use one card with the filename, preview or player, and download or open action
 - PDFs show a small first-page preview; other documents use the same file card
 - YouTube links as click-to-play players (off by default)
@@ -66,11 +66,15 @@
 - Direct connections across routers may need STUN; restrictive networks may need a TURN relay. The browser build uses its proxy's STUN and TURN service. Desktop clients can configure a STUN server or relay in Settings > Screen sharing
 - The screenshot runner exercises sharing between clients on one machine with a simulated canvas stream. This does not verify real display or system-audio capture, Windows, or connections across the internet
 
+## Media player in channels
+
+With a [media server](media-server.md) beside the Mumble server: internet radio and, if it takes files, music and video per channel with queue, library, playlists and uploads, run by the media server without a bot. Rights go by Mumble groups and permissions, volume and picture are your own, and voice is not involved. [Player add-ons](addons.md) play titles in step that the media server cannot send, each in a page of its own; none are included.
+
 ## Interfaces and look
 
-- Three layouts: channels on top (the default), channels left of the chat (Modern), or channels right or left of it (Classic); Modern shows the member list beside the chat on wide windows, Classic as a drawer over the chat, and narrower windows show the voice tiles above it
+- Two layouts: channels on top (the default) or left or right of the chat (Modern); in Modern, narrower windows show voice tiles above the chat
 - 100 color schemes with a search box. Eleven are made by hand, the rest are generated from a hue and an accent
-- [Theme plugins](theme-plugins.md) add variants and CSS effects, and can draw their own window frame in the desktop app. Import and export plugins under Settings → Appearance
+- [Theme plugins](theme-plugins.md) add variants and CSS effects, and can draw their own window frame in the desktop app. Import and export plugins under Settings → Plugins
 
 ## Sounds
 
@@ -87,7 +91,7 @@
 - Server list with custom icons, your own order, connection status and unread counts
 - A start screen with your servers, how many people are on each and the ping, before you connect
 - Public server browser with user counts and ping (desktop app)
-- Identity setup: create a certificate, import a `.p12`, or reuse the one from the Mumble desktop client
+- Identity setup: create a certificate (only a name is asked; the key size is under Advanced), import a `.p12`, or reuse the one from the Mumble desktop client
 - Several identities, and a different one per server if you like
 - Password-protected backups of an identity
 - Server certificates are pinned on first use; a certificate viewer shows the chain

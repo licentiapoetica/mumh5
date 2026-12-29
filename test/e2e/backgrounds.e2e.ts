@@ -126,7 +126,7 @@ try {
   await homeArt.waitFor();
 
   // Every layout uses the same design.
-  for (const layout of ['Modern', 'Classic', 'Stacked']) {
+  for (const layout of ['Modern', 'Stacked']) {
     await page.getByRole('radio', { name: layout, exact: true }).click();
     await homeArt.waitFor();
   }
@@ -153,7 +153,7 @@ try {
     return !!await (await import(module)).getBlob('appearance.background');
   }), false, 'removal deletes the stored image');
   await page.reload();
-  await page.locator('.home').waitFor();
+  await page.locator('section.home').waitFor();
   assert.equal(await page.locator('.background-art').count(), 0);
   assert.deepEqual(remoteImages, [], 'backgrounds never fetch remote images');
   assert.deepEqual(failures, []);

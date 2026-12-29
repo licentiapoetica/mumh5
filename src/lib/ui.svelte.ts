@@ -15,6 +15,15 @@ export interface PromptRequest {
   oncancel?: () => void;
 }
 
+// Files on their way into a chat, waiting for a confirmation (SendFilesDialog.svelte)
+export interface SendFilesRequest {
+  files: File[];
+  // The chat ("ch:<id>" or "dm:<session>") and the saved server it is on
+  key: string;
+  server: string | undefined;
+  onsent?: () => void;
+}
+
 export interface CertRequest {
   title: string;
   chain: CertDetails[];
@@ -31,8 +40,10 @@ export interface Poke {
   time: number;
 }
 
-// index: the toolbar item that was clicked. spacers, you: whether this toolbar draws them
-export interface ToolbarEdit { x: number; y: number; index: number | null; spacers: boolean; you: boolean }
+// index: the toolbar item that was clicked. spacers, you: whether this toolbar draws them.
+// all: whether the player can show each of its buttons now. windowed: asked for in the player's own window
+export type ToolbarEdit = { x: number; y: number; index: number | null; windowed?: boolean }
+  & ({ bar: 'main'; spacers: boolean; you: boolean } | { bar: 'player'; all: boolean });
 
 // App-wide dialogs that can be opened from anywhere (menus, panels)
 class Ui {
@@ -41,16 +52,17 @@ class Ui {
   prompt = $state<PromptRequest | null>(null);
   // Write to a voice channel you are not in (it has no chat of its own)
   channelMessage = $state<{ id: number; server: string } | null>(null);
+  sendFiles = $state.raw<SendFilesRequest | null>(null);
   cert = $state<CertRequest | null>(null);
   settingsOpen = $state(false);
   wizard = $state<'setup' | 'add' | null>(null);
   // Quick audio popover from right-clicking mute (input) or deafen (output); tools: opened from the toolbar
   quickAudio = $state<{ kind: 'input' | 'output'; anchor: HTMLElement; x: number; top: number; bottom: number; tools?: ToolbarEdit } | null>(null);
-  // The toolbar's editor, from right-clicking it
+  // The editor of a toolbar, from right-clicking it
   toolbarEdit = $state<ToolbarEdit | null>(null);
   // The full list of color schemes in Appearance; kept while the dialog steps aside for the theme creator
   schemesOpen = $state(false);
-  settingsTab = $state<'voice' | 'video' | 'sharing' | 'sounds' | 'appearance' | 'accessibility' | 'files' | 'identities' | 'shortcuts' | 'about'>('voice');
+  settingsTab = $state<'voice' | 'video' | 'sharing' | 'sounds' | 'appearance' | 'accessibility' | 'files' | 'plugins' | 'identities' | 'shortcuts' | 'about'>('voice');
   shortcutHelp = $state(false);
   publicServers = $state(false);
   serverInfo = $state(false);
@@ -63,7 +75,12 @@ class Ui {
   // A saved server being edited, from its context menu
   editServer = $state<SavedServer | null>(null);
   // Channel dialog: create a subchannel of `parent`, or edit channel `id`
-  channelDialog = $state<{ mode: 'create'; parent: number } | { mode: 'edit'; id: number; tab?: 'general' | 'permissions' | 'groups' } | null>(null);
+  channelDialog = $state<{ mode: 'create'; parent: number } | { mode: 'edit'; id: number; tab?: 'general' | 'permissions' | 'groups' | 'media' } | null>(null);
+  // Queue, library and playlists of a channel's media player
+  mediaDialog = $state<number | null>(null);
+  // The place the media player keeps free for an add-on's player, and that player itself
+  addonSlot = $state.raw<HTMLElement | null>(null);
+  addonBox = $state.raw<HTMLElement | null>(null);
   // Roles, members and access keys of the current server; userId: the person to open on
   rolesDialog = $state<{ tab?: 'roles' | 'members' | 'keys'; userId?: number | null } | null>(null);
   // Session whose connection information is shown
@@ -75,8 +92,6 @@ class Ui {
   pokes = $state<Poke[]>([]);
   // Width of the app (not the window: the docked theme creator takes part of it); size rules follow it
   appWidth = $state(window.innerWidth);
-  // The member list is shown: beside the chat in Modern on wide windows (open by default), else as a drawer
-  panelOpen = $state(false);
   // The channel whose description popup is pinned open (by its marker, Space or the menu)
   pinnedChannel = $state<number | null>(null);
   // The channel whose link mark the pointer is on; it and the channels it reaches are lit in the tree

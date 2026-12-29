@@ -376,10 +376,18 @@ try {
 :scope[data-theme^="plugin:sample:"] .app-frame { --sample-marker: on; border: 2px solid var(--accent); border-left: 0; }
 `);
   const pluginInput = page.getByLabel('Import theme plugin file');
+  const openTab = (name: string) => settings.getByRole('tab', { name, exact: true }).click();
+  // Plugins are imported in their own tab; their schemes are picked under Appearance
+  const importPlugin = async (file: string) => {
+    await openTab('Plugins');
+    await pluginInput.setInputFiles(file);
+    await page.getByRole('status').filter({ hasText: /installed\./ }).waitFor();
+    await openTab('Appearance');
+  };
   const sampleDay = page.getByRole('radio', { name: 'Sample day', exact: true });
   const sampleNight = page.getByRole('radio', { name: 'Sample night', exact: true });
   const sampleMarker = () => appFrame.evaluate(el => getComputedStyle(el).getPropertyValue('--sample-marker').trim());
-  await pluginInput.setInputFiles(sampleFile);
+  await importPlugin(sampleFile);
   await sampleDay.click();
   await waitVar('--accent', '#1d63b0');
   await sampleNight.click();
@@ -391,6 +399,7 @@ try {
   }), ['2px', 'rgb(224, 128, 31)', '0px'], 'a longhand override preserves the rest of the shorthand');
   assert.equal(await page.locator('.window-caption').count(), 0, 'the browser uses its own window controls');
 
+  await openTab('Plugins');
   const sampleDownload = page.waitForEvent('download');
   await button(page, 'Export Sample plugin').click();
   const samplePackage = await sampleDownload;
@@ -399,6 +408,7 @@ try {
   await samplePackage.saveAs(exportedSample);
   assert.equal(await readFile(exportedSample, 'utf8'), await readFile(sampleFile, 'utf8'), 'exported as imported');
 
+  await openTab('Appearance');
   win = await opening(button(page, 'Edit Sample night'));
   assert.equal(await panel(win).getByLabel('Accent code', { exact: true }).inputValue(), '#e0801f');
   assert.equal(await panel(win).getByLabel('Background code', { exact: true }).inputValue(), '#636363');
@@ -411,15 +421,17 @@ try {
   assert.equal(await sampleNight.getAttribute('aria-checked'), 'true');
   assert.equal(await sampleMarker(), 'on');
 
+  await openTab('Plugins');
   await button(page, 'Delete Sample plugin').click();
   await button(page.getByRole('dialog', { name: 'Delete Sample?' }), 'Delete').click();
+  await openTab('Appearance');
   await sampleNight.waitFor({ state: 'detached' });
   await waitVar('--accent', originalAccent);
   assert.equal(await sampleMarker(), '');
   await page.reload();
   await appearance();
   assert.equal(await sampleDay.count(), 0);
-  await pluginInput.setInputFiles(exportedSample);
+  await importPlugin(exportedSample);
   await sampleNight.click();
   await waitVar('--accent', '#00c2a8');
   assert.equal(await sampleMarker(), 'on');
@@ -429,7 +441,7 @@ try {
   const guestManifest = '/* mumh5-theme-plugin\n{"version":1,"id":"guest","name":"Guest","variants":[{"id":"ink","name":"Guest ink","note":"Test scheme","light":false}]}\n*/\n';
   const guestCss = '.app-frame { --guest-marker: #123456; }';
   await writeFile(guest, guestManifest + guestCss);
-  await pluginInput.setInputFiles(guest);
+  await importPlugin(guest);
   const guestScheme = page.getByRole('radio', { name: 'Guest ink', exact: true });
   await guestScheme.waitFor();
   const marker = () => appFrame.evaluate(el => getComputedStyle(el).getPropertyValue('--guest-marker').trim());
@@ -444,6 +456,7 @@ try {
 
   // A failed replacement leaves the installed plugin and its styles intact.
   await writeFile(guest, guestManifest + guestCss + ' body { background: url(https://example.invalid/); }');
+  await openTab('Plugins');
   await pluginInput.setInputFiles(guest);
   await page.getByRole('status').filter({ hasText: 'unsupported theme plugin format' }).waitFor();
   assert.equal(await marker(), '#123456');
@@ -463,6 +476,7 @@ try {
   console.log('ok: theme plugin export, import, editing, isolation, persistence and removal');
 
   // A phone has no windows: the creator covers the app, whose layout stays as it is
+  await openTab('Appearance');
   await page.setViewportSize({ width: 400, height: 800 });
   const pagesBefore = context.pages().length;
   await button(page, 'Create theme').click();

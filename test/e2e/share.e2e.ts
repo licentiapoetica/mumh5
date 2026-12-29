@@ -9,6 +9,7 @@ import { createHash } from 'node:crypto';
 import { startGateway } from './gateway.ts';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { attach } from './attach.ts';
 
 const target = process.env.MUMBLE_TEST_HOST;
 if (!target) {
@@ -41,7 +42,6 @@ async function join(page: Page, name: string) {
   await page.getByRole('button', { name: /Create a new identity/ }).click();
   await page.getByLabel('Name', { exact: true }).fill(name);
   await page.getByRole('button', { name: 'Create', exact: true }).click();
-  await page.getByRole('button', { name: 'Skip for now' }).click();
   await page.getByRole('button', { name: 'Done' }).click();
   // The steps below use the server list directly
   await page.getByRole('button', { name: 'Show servers' }).click();
@@ -242,7 +242,8 @@ try {
     const map = document.querySelector('.spot .map')!.getBoundingClientRect(), seen = document.querySelector('.spot .seen')!.getBoundingClientRect();
     return { w: seen.width / map.width, h: seen.height / map.height, x: (seen.left - map.left) / map.width };
   });
-  const at = { x: spotBox.x + spotBox.width * 0.3, y: spotBox.y + spotBox.height * 0.4 };
+  // The view is wider than the picture: near enough to its middle, and zoomed until it fills the width
+  const at = { x: spotBox.x + spotBox.width * 0.4, y: spotBox.y + spotBox.height * 0.4 };
   const before = await under(at.x, at.y);
   await bob.page.mouse.move(at.x, at.y);
   // The panel only appears once zoomed, not on hover
@@ -255,7 +256,7 @@ try {
   await bob.page.mouse.move(spotBox.x + spotBox.width / 2, spotBox.y - 60);
   await bob.page.waitForFunction(() => getComputedStyle(document.querySelector('.spot .zoom-btn')!).visibility === 'hidden');
   await bob.page.mouse.move(at.x, at.y);
-  await bob.page.mouse.wheel(0, -400);
+  await bob.page.mouse.wheel(0, -800);
   await bob.page.waitForFunction(() => Number((document.querySelector('.spot .zoom input') as HTMLInputElement).value) > 1, null, { timeout: 3000 });
   const level = Math.round(Number(await slider.inputValue()) * 100);
   const after = await under(at.x, at.y);
@@ -661,7 +662,7 @@ try {
   const bulkName = `direct-${tag}.bin`;
   const bulkPath = path.join(mkdtempSync(path.join(tmpdir(), 'mumh5-e2e-file-')), bulkName);
   writeFileSync(bulkPath, bulk);
-  await alice.page.locator('.chat .composer input[type=file]').first().setInputFiles(bulkPath);
+  await attach(alice.page.locator('.chat .composer input[type=file]').first(), bulkPath);
   const bobFile = bob.page.locator('.chat .msg .file', { hasText: bulkName });
   await bobFile.waitFor({ timeout: 30000 });
   // A direct route shows both IP addresses: it waits for the receiver, and nothing comes meanwhile,
@@ -719,7 +720,7 @@ try {
   const smallName = `server-${tag}.bin`;
   const smallPath = path.join(path.dirname(bulkPath), smallName);
   writeFileSync(smallPath, bulk.subarray(0, 1_000_000));
-  await alice.page.locator('.chat .composer input[type=file]').first().setInputFiles(smallPath);
+  await attach(alice.page.locator('.chat .composer input[type=file]').first(), smallPath);
   // Several pieces at the server's pace: the sender sees a progress bar while sending
   await alice.page.getByRole('progressbar', { name: `Sending ${smallName}` }).waitFor({ timeout: 15000 });
   await bob.page.locator('.chat .msg .file', { hasText: smallName }).locator(`a[download="${smallName}"]`).waitFor({ timeout: 30000 });
@@ -735,7 +736,7 @@ try {
   await alice.page.getByRole('button', { name: 'Done', exact: true }).click();
   const declinedName = `declined-${tag}.bin`;
   writeFileSync(path.join(path.dirname(bulkPath), declinedName), bulk.subarray(0, 600_000));
-  await alice.page.locator('.chat .composer input[type=file]').first().setInputFiles(path.join(path.dirname(bulkPath), declinedName));
+  await attach(alice.page.locator('.chat .composer input[type=file]').first(), path.join(path.dirname(bulkPath), declinedName));
   const declinedFile = bob.page.locator('.chat .msg .file', { hasText: declinedName });
   // Fetched on its own for its size, and still held until the receiver answers
   await declinedFile.getByRole('button', { name: 'Decline', exact: true }).waitFor({ timeout: 15000 });
@@ -758,7 +759,7 @@ try {
   await alice.page.getByRole('button', { name: 'Done', exact: true }).click();
   const relayName = `relay-${tag}.bin`;
   writeFileSync(path.join(path.dirname(bulkPath), relayName), bulk.subarray(0, 200_000));
-  await alice.page.locator('.chat .composer input[type=file]').first().setInputFiles(path.join(path.dirname(bulkPath), relayName));
+  await attach(alice.page.locator('.chat .composer input[type=file]').first(), path.join(path.dirname(bulkPath), relayName));
   await bob.page.locator('.chat .msg .file', { hasText: relayName }).locator(`a[download="${relayName}"]`).waitFor({ timeout: 30000 });
   assert.equal(await bob.page.evaluate(() => (window as any).__links), 0, 'no direct route to someone who wants the relay');
   // The details say why there was no link

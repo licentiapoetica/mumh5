@@ -40,6 +40,9 @@
         </dd>
         {#if session.mumpeer.allows}<dt>{t('info.relayAllows')}</dt><dd>{session.mumpeer.allows}</dd>{/if}
       {/if}
+      {#if session.media.host || session.media.skipped}
+        <dt>{t('cm.server')}</dt><dd>{session.media.host || t('cm.skipped', { host: session.media.skipped })}</dd>
+      {/if}
       <dt>{t('cert.certificate')}</dt><dd>{cert ? (cert.authorized ? t('info.trusted') : t('info.pinned')) : t('common.unknown')}</dd>
       {#if cert}<dt>SHA-256</dt><dd class="mono">{cert.fingerprint}</dd>{/if}
     </dl>

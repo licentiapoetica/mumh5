@@ -4,7 +4,7 @@
   import ServerButton from './ServerButton.svelte';
   import { store } from '../lib/settings.svelte.ts';
   import { session, sessions } from '../lib/session.svelte.ts';
-  import { ui } from '../lib/ui.svelte.ts';
+  import { ui, type ToolbarEdit } from '../lib/ui.svelte.ts';
   import { menu } from '../lib/menu.svelte.ts';
   import { userMenu, openProfile } from '../lib/actions.ts';
   import { voice } from '../lib/audio/voice.svelte.ts';
@@ -40,13 +40,13 @@
   // The server button stays first: with the rail hidden it is the way back to it
   const serverButton = $derived(toolbar && store.settings.railHidden);
   const showsYou = $derived(toolbar && !!self);
-  const items = $derived(visibleToolbarItems(normalizeToolbar(store.settings.toolbar), serverButton, showsYou));
+  const items = $derived(visibleToolbarItems(normalizeToolbar(store.settings.toolbar), serverButton, id => id !== 'you' || showsYou));
   // With only spacers after it, the name keeps the far corner
   const inCorner = (drawn: number) => items.slice(drawn + 1).every(s => s.item === 'sep');
 
-  function editRequest(e: MouseEvent) {
+  function editRequest(e: MouseEvent): ToolbarEdit {
     const at = e.target instanceof Element ? e.target.closest<HTMLElement>('[data-tool]') : null;
-    return { x: e.clientX, y: e.clientY, index: at ? Number(at.dataset.tool) : null, spacers: toolbar || inline, you: showsYou };
+    return { bar: 'main', x: e.clientX, y: e.clientY, index: at ? Number(at.dataset.tool) : null, spacers: toolbar || inline, you: showsYou };
   }
 
   function customize(e: MouseEvent) {

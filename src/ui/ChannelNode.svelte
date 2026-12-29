@@ -5,6 +5,7 @@
   import RoleBadges from './RoleBadges.svelte';
   import ChannelNode from './ChannelNode.svelte';
   import LinkCard from './LinkCard.svelte';
+  import ChannelMedia from './ChannelMedia.svelte';
   import { session } from '../lib/session.svelte.ts';
   import { menu } from '../lib/menu.svelte.ts';
   import { ui } from '../lib/ui.svelte.ts';
@@ -366,6 +367,15 @@
       onenter={() => clearTimeout(linkTimer)} onleave={leaveLink} />
   {/if}
 
+  <!-- The channel's media player, part of the channel; only with a media server that has one here -->
+  {#if session.media.channels[channel.id] && (expanded || here)}
+    <div class="media-row">
+      <ChannelMedia id={channel.id} indent={24 + depth * 14} {here} />
+      <!-- The line to the people and channels below passes this row -->
+      {#if lines && open}<span class="trunk person"></span>{/if}
+    </div>
+  {/if}
+
   {#if users.length && expanded}
     <!-- The people under a channel belong to its drop target, so there is more to aim at -->
     <ul class="users" class:into={zone === 'into'} role="presentation"
@@ -433,6 +443,7 @@
 <style>
   ul { list-style: none; margin: 0; padding: 0; }
   li { position: relative; margin: 0; }
+  .media-row { position: relative; }
   /* Tree lines. A channel's line runs under its caret; each item draws its piece of its parent's line */
   .branch, .stem, .trunk { position: absolute; pointer-events: none; border: 0 solid var(--line-strong); }
   .branch { top: 0; left: calc(1px + var(--d) * 14px); width: 8px; height: 50%; border-bottom-width: 1px; }

@@ -40,6 +40,12 @@ contextBridge.exposeInMainWorld('mumh5Native', {
   updateTray: (state: unknown) => ipcRenderer.send('tray:update', state),
   attention: () => ipcRenderer.send('window:attention'),
   showWindow: () => ipcRenderer.send('window:show'),
+  addons: {
+    list: () => ipcRenderer.invoke('addons:list'),
+    add: (source: string) => ipcRenderer.invoke('addons:add', source),
+    remove: (id: string): Promise<void> => ipcRenderer.invoke('addons:remove', id)
+  },
+  expectWindow: (name: string) => { ipcRenderer.sendSync('window:expect', name); },
   raiseWindow: (name: string) => ipcRenderer.send('window:raise', name),
   windowFrame: {
     setMode: (mode: DesktopFrame) => ipcRenderer.send('window:setFrameMode', mode),
@@ -90,7 +96,7 @@ contextBridge.exposeInMainWorld('mumh5Native', {
   describeCerts: (ders: Uint8Array[]) => ipcRenderer.invoke('certs:describe', ders),
   identities: {
     list: () => ipcRenderer.invoke('identities:list'),
-    create: (name: string, email: string) => ipcRenderer.invoke('identities:create', name, email),
+    create: (name: string, keyBits?: number) => ipcRenderer.invoke('identities:create', name, keyBits),
     importP12: (bytes: Uint8Array, password: string, name: string) => ipcRenderer.invoke('identities:import', bytes, password, name),
     findMumble: () => ipcRenderer.invoke('identities:findMumble'),
     importMumble: (name: string) => ipcRenderer.invoke('identities:importMumble', name),

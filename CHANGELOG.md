@@ -6,10 +6,13 @@ All notable changes to mumh5. Versions follow the `version` in `package.json`.
 
 ### Added
 
+- Media player in channels, with a mumble-media-application-gateway beside the Mumble server: internet radio for everyone in a channel, and music and video at the same position when the media server takes files, without a bot. Stations play on each person's own device, which asks first since the station sees their IP address. Turned on per channel in its settings, with queue, library, playlists, uploads and rights by Mumble groups; nothing plays before you click Listen. Picture and controls are together above the chat; the picture or the whole player can be hidden while the sound goes on. The sound comes through mumpeer or directly, as set for screen sharing. Without a media server nothing of it shows; Settings > Chat and files turns it off. See docs/media-server.md.
+- Player add-ons for that media player: programs that play titles the media server cannot send, in one queue with files and radio and in step with the others. Each runs in a page of its own without access to chats and identities, loads only from the hosts it names, and asks first; "Always" counts for that add-on or station only. The desktop app imports them under Settings > Chat and files; in the browser the operator offers them (`MUMH5_ADDONS`, `MUMH5_ADDONS_URL`). None are included. See docs/addons.md.
 - Keyboard shortcuts: mute, deafen, disconnect, jump to the message box, open Settings, move to the previous or next chat tab (Ctrl+Alt+PageUp and PageDown, or Ctrl+Tab and Ctrl+Shift+Tab in the desktop app) and a list of the shortcuts (F1). All can be changed or removed in Settings > Shortcuts. They work only while the window is in front.
 - Updating from inside the app (AppImage, Windows installer, and a `.tar.gz` installed for you only with its `install.sh`): the update bar and Settings > About have Download and restart, which fetches the build from the snapshot release, checks its hash and installs it on restart. Other formats keep the Download link. Snapshot builds now have versions like `0.2.0-snapshot.57`.
 - Browser version: `MUMH5_DEFAULT_SERVER` (also in `docker-compose.yml`) puts one server into the saved servers of every visitor on their first visit. Removing it sticks; the first connect asks for a name.
 - Emoji reactions on messages, in channels, text channels and direct messages: the button that appears on a message (or a tap on phones, or Add reaction in its right-click menu) opens the emoji picker, and a click on a reaction adds or takes back yours. They reach other mumh5 users as plugin data, so the Mumble desktop client does not show them, and they are not kept after leaving, in text channels either.
+- A button in the chat that jumps to the newest message, shown while you are scrolled up.
 - Profile cards: a click on someone (in the channel list, the member list, the chat or a voice tile) opens their card next to them, like in Discord: picture, name, channel, description and Send message. On phones it is a sheet at the bottom. Your own card has Edit description, Change name and your picture.
 - Profile pictures, as Mumble textures, so they go through the server like everything else and the desktop Mumble client has them too. Your picture is cut square, made small enough for the server's image limit, kept on this computer and sent to every server you connect to, since servers keep pictures only for registered users.
 - A start screen while not connected: your saved servers with how many people are on them and their ping, a notice when you were kicked or the connection was lost, and your mute and deafen buttons. The counts come from a ping at start and once a minute; in the browser version the proxy pings the servers it allows.
@@ -30,11 +33,15 @@ All notable changes to mumh5. Versions follow the `version` in `package.json`.
 
 ### Fixed
 
+- Desktop: only the app's own page can use the app's native functions and open its windows. Player add-ons can no longer open windows, so links inside an add-on's page that open a new one do nothing.
+- Desktop: identities are saved so that a crash cannot leave a half-written file, and a damaged file is kept beside the new one instead of being written over. When they cannot be read, the start screen says so and offers to try again.
+- Browser version: identities sent to the gateway are limited in size and in the time they may take, so one visitor cannot hold up the others.
 - The desktop app no longer downloads spellchecker dictionaries from Google (redirector.gvt1.com); the spellchecker is off.
 - Dependencies with security advisories updated: DOMPurify 3.4.17 (it cleans the HTML of messages and descriptions), and for development and building Vite 8.3.5, markdown-it 14.3.3 and http-cache-semantics 4.3.0. node-forge has an advisory without a fixed version; it is about RSA signature verification, which mumh5 does not use (it only creates and reads certificates and .p12 files).
 - The stacked layout keeps the message box and the picture of a stream visible however small the window or the chat is made, and the channel list can no longer be dragged over them.
 - Connecting while muted, or voice coming back to a server, no longer plays the mute or undeafen sound; unmuting plays the unmute sound instead of undeafen.
 - Settings tabs no longer run off the edge, and the identity setup no longer ends in an empty bar.
+- Times of an hour or more read as hours in the player for audio and video in the chat and on YouTube cards (1:15:00 instead of 75:00).
 
 ## 0.2.0 - 2026-10-17
 

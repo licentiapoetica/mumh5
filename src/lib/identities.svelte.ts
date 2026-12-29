@@ -5,10 +5,19 @@ class Identities {
   list = $state<IdentitySummary[]>([]);
   setupDone = $state(true);
   loaded = $state(false);
+  // Why the stored identities could not be read; nothing connects by itself until they are
+  error = $state('');
 
   async refresh(): Promise<void> {
     if (!native) return;
-    const r = await native.identities.list();
+    let r;
+    try {
+      r = await native.identities.list();
+    } catch (e) {
+      this.error = (e as Error).message.replace(/^Error invoking remote method '[^']*': (Error: )?/, '');
+      throw e;
+    }
+    this.error = '';
     this.list = r.identities;
     this.setupDone = r.setupDone;
     this.loaded = true;
@@ -24,4 +33,4 @@ class Identities {
 }
 
 export const identities = new Identities();
-identities.refresh();
+identities.refresh().catch(() => { /* shown on the start screen */ });

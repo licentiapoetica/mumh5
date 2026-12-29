@@ -1,5 +1,6 @@
 <script lang="ts">
   import Icon from './Icon.svelte';
+  import { clockTime } from '../core/clock-time.ts';
   import { store } from '../lib/settings.svelte.ts';
   import { t } from '../lib/i18n.svelte.ts';
 
@@ -21,7 +22,7 @@
       <span class="play"><svg width="28" height="28" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4l14 8-14 8z" fill="currentColor" /></svg></span>
       <span class="label">
         <strong>YouTube</strong>
-        <span>{start ? t('youtube.clickFrom', { time: `${Math.floor(start / 60)}:${String(start % 60).padStart(2, '0')}` }) : t('youtube.click')}</span>
+        <span>{start ? t('youtube.clickFrom', { time: clockTime(start) }) : t('youtube.click')}</span>
       </span>
     </button>
   {/if}

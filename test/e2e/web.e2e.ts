@@ -18,6 +18,7 @@ import type { Transport } from '../../src/core/transport.ts';
 import { openTls } from '../../electron/tls-transport.ts';
 import { generateIdentity } from '../../electron/identity.ts';
 import { FILE, FILE_DATA_ID, takeFiles, encodeFileSignal, isPiece, parsePiece, decode15, pieceCount, pieceSize } from '../../src/core/file-transfer.ts';
+import { attach } from './attach.ts';
 
 const target = process.env.MUMBLE_TEST_HOST;
 if (!target) {
@@ -39,7 +40,10 @@ function headless(username: string): Promise<MumbleClient> {
 }
 
 function within<T>(p: Promise<T>, label: string, ms = 10000): Promise<T> {
-  return Promise.race([p, new Promise<T>((_, rej) => setTimeout(() => rej(new Error(`Timed out waiting for: ${label}`)), ms))]);
+  // Cleared afterwards: a timer left running keeps the process open once the test is over
+  let timer: ReturnType<typeof setTimeout>;
+  return Promise.race([p, new Promise<T>((_, rej) => { timer = setTimeout(() => rej(new Error(`Timed out waiting for: ${label}`)), ms); })])
+    .finally(() => clearTimeout(timer));
 }
 
 // The gateway, as it would be deployed: one allowed server, serving dist-web
@@ -76,19 +80,28 @@ try {
   await page.getByText(/passed to the proxy at/).waitFor();
   await page.getByRole('button', { name: /Create a new identity/ }).click();
   await page.getByLabel('Name', { exact: true }).fill('alice');
+  await page.getByText('Advanced', { exact: true }).click();
+  await page.getByLabel('Key size').selectOption('3072');
   await page.getByRole('button', { name: 'Create', exact: true }).click();
-  // Backup: downloaded as a .p12 file
-  await page.getByLabel(/^Backup password/).fill('backup-pass');
-  await page.getByLabel('Repeat password').fill('backup-pass');
-  await page.getByRole('button', { name: 'Save backup...' }).click();
-  await page.getByText('Backup saved to your downloads as alice.p12').waitFor();
+  await page.getByRole('button', { name: 'Done' }).click();
+  await page.getByRole('dialog', { name: 'Identity ready' }).waitFor({ state: 'detached' });
+  // The steps below use the server list directly
+  await page.getByRole('button', { name: 'Show servers' }).click();
+  // Backup, from Settings: downloaded as a .p12 file
+  await page.getByTitle('Settings').click();
+  await page.getByRole('tab', { name: 'Identities' }).click();
+  await page.getByRole('button', { name: 'Back up', exact: true }).click();
+  await page.getByLabel('Password for the backup file').fill('backup-pass');
+  await page.getByRole('button', { name: 'Download', exact: true }).click();
+  await page.getByText(/^Saved to .*alice\.p12/).waitFor();
+  await page.getByRole('button', { name: 'View certificate' }).click();
+  const viewer = page.getByRole('dialog', { name: 'Certificate: alice' });
+  assert.deepEqual(await viewer.locator('dl').first().locator('dt, dd').allTextContents(), ['Common name', 'alice']);
+  await viewer.locator('footer').getByRole('button', { name: 'Close', exact: true }).click();
   const saved = path.join(downloads, 'alice.p12');
   for (let i = 0; i < 50 && !existsSync(saved + '.done'); i++) await new Promise(r => setTimeout(r, 100));
   assert.ok(existsSync(saved + '.done') && statSync(saved).size > 1000, 'backup file downloaded');
-  await page.getByRole('button', { name: 'Done' }).click();
-  await page.getByRole('dialog', { name: 'Set up your identity' }).waitFor({ state: 'detached' });
-  // The steps below use the server list directly
-  await page.getByRole('button', { name: 'Show servers' }).click();
+  await page.getByRole('button', { name: 'Done', exact: true }).click();
   // Written for the Modern layout; Stacked is the default
   await page.getByTitle('Settings').click();
   await page.getByRole('tab', { name: 'Appearance' }).click();
@@ -96,6 +109,9 @@ try {
   await page.getByRole('button', { name: 'Done', exact: true }).click();
   const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('mumh5.identities')!));
   assert.equal(stored.identities.length, 1);
+  assert.deepEqual([stored.identities[0].cert.subject, stored.identities[0].cert.keyBits], ['CN=alice', 3072]);
+  const years = (Date.parse(stored.identities[0].cert.validTo) - Date.now()) / (365.25 * 86400000);
+  assert.ok(Math.abs(years - 20) < 0.1, `valid for ${years} years`);
   assert.equal(stored.setupDone, true);
   console.log('ok: identity created through the proxy and backed up');
 
@@ -136,7 +152,7 @@ try {
   const data = Buffer.alloc(400_000);
   for (let i = 0; i < data.length; i += 65536) crypto.getRandomValues(data.subarray(i, i + 65536));
   const announced = new Promise<string>(res => bob.on('text', m => { if (m.html.includes('<!--mumh5:file:')) res(m.html); }));
-  await page.locator('.chat .composer input[type=file]').first().setInputFiles({ name: 'page.bin', mimeType: 'application/octet-stream', buffer: data });
+  await attach(page.locator('.chat .composer input[type=file]').first(), { name: 'page.bin', mimeType: 'application/octet-stream', buffer: data });
   const [f] = takeFiles(await within(announced, 'file announcement')).files;
   const count = pieceCount(f.meta);
   const parts: Buffer[] = [];
@@ -242,7 +258,7 @@ try {
   const checkNow = async (status: string) => {
     await page.getByTitle('Settings').click();
     await page.getByRole('tab', { name: 'About' }).click();
-    assert.ok(await page.getByLabel('Check for updates').isChecked());
+    assert.ok(await page.getByRole('checkbox', { name: 'Check for updates' }).isChecked());
     await page.getByRole('button', { name: 'Check now' }).click();
     await page.getByRole('status').filter({ hasText: status }).waitFor();
     await page.getByRole('button', { name: 'Done', exact: true }).click();
@@ -284,7 +300,6 @@ try {
   await page2.evaluate(() => localStorage.setItem('mumh5.forceWasmOpus', '1'));
   await page2.getByLabel('Name', { exact: true }).fill(carol);
   await page2.getByRole('button', { name: 'Create', exact: true }).click();
-  await page2.getByRole('button', { name: 'Skip for now' }).click();
   await page2.getByRole('button', { name: 'Done' }).click();
   // A removed default server stays removed
   await page2.waitForFunction(() => localStorage.getItem('mumh5.defaultServer'));

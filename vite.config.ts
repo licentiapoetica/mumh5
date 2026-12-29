@@ -56,7 +56,7 @@ function pwa(): Plugin {
       ]);
       for (const [fileName, source] of emitted) this.emitFile({ type: 'asset', fileName, source });
       // Files whose names stay the same across builds, so their contents go into the version
-      const fixed = new Map([...emitted, ...['favicon.svg', 'icon.png'].map(f => [f, readFileSync(`public/${f}`)] as const)]);
+      const fixed = new Map([...emitted, ...['favicon.svg', 'icon.png', 'player-window.js'].map(f => [f, readFileSync(`public/${f}`)] as const)]);
       // The noise filter is 17 MB: only people who choose it load it, so it stays out of the
       // offline cache (the gateway sends the engine compressed, see precompress())
       const deepFilter = /^assets\/(df-[^/]+\.wasm|DeepFilterNet3_onnx[^/]*\.bin)$/;

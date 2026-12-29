@@ -1,4 +1,7 @@
+mod addons;
 mod config;
+mod keys;
+mod names;
 mod relay;
 // Browser frontend and Mumble WebSocket gateway, implemented entirely in Rust.
 use anyhow::{Context, Result};
@@ -20,8 +23,8 @@ use base64::{Engine, engine::general_purpose::STANDARD};
 use clap::Parser;
 use futures_util::SinkExt;
 use mumh5_core::{identity::Identity, transport};
+use mumh5_platform::network;
 use mumh5_platform::turn::TurnServer;
-use mumh5_platform::{certificates, network};
 use serde_json::{Value, json};
 use std::{
     collections::HashMap,
@@ -36,9 +39,10 @@ use tokio::{
 use tower_http::services::{ServeDir, ServeFile};
 use tracing_subscriber::EnvFilter;
 struct App {
+    addons: Option<addons::Addons>,
     config: Arc<config::Config>,
     turn: Option<TurnServer>,
-    crypto: Arc<Semaphore>,
+    keys: keys::Keys,
     connections: Arc<Semaphore>,
     addresses: Mutex<HashMap<IpAddr, Arc<Semaphore>>>,
     rates: Mutex<Rates>,
@@ -229,7 +233,7 @@ fn reqwest_url(s: &str) -> Option<String> {
 }
 async fn config(State(app): State<Shared>) -> Json<Value> {
     Json(
-        json!({"servers":app.config.servers,"default":app.config.default,"any":app.config.allow_any,"stun":app.turn.as_ref().map(|t|t.port),"turn":app.turn.is_some()&&app.config.turn.as_ref().is_some_and(|o|o.relay),"mumpeer":mumpeer_issuer(&app).is_some(),"audioPackLimits":app.config.audio_limits}),
+        json!({"servers":app.config.servers,"default":app.config.default,"any":app.config.allow_any,"stun":app.turn.as_ref().map(|t|t.port),"turn":app.turn.is_some()&&app.config.turn.as_ref().is_some_and(|o|o.relay),"mumpeer":mumpeer_issuer(&app).is_some(),"addons":app.addons.as_ref().map(|a|a.describe()),"audioPackLimits":app.config.audio_limits}),
     )
 }
 /// The gateway keeps mumpeer links for browsers when its relay is on and relay ports are listed.
@@ -265,19 +269,11 @@ async fn relay(State(app): State<Shared>, Extension(client): Extension<SocketAdd
 }
 async fn identity(
     State(app): State<Shared>,
+    Extension(client): Extension<SocketAddr>,
     axum::extract::Path(action): axum::extract::Path<String>,
     Json(v): Json<Value>,
 ) -> ApiResult {
-    let permit = app
-        .crypto
-        .clone()
-        .try_acquire_owned()
-        .map_err(|_| anyhow::anyhow!("Identity service busy; try again"))?;
-    Ok(Json(tokio::task::spawn_blocking(move||->Result<Value>{let _permit=permit;match action.as_str(){
- "create"=>certificates::fresh(&certificates::create(text(&v,"name"),text(&v,"email"))?),
- "import"=>certificates::fresh(&certificates::import(&STANDARD.decode(text(&v,"p12"))?,text(&v,"password"))?),
- "export"=>{let i=Identity{cert_pem:text(&v,"certPem").into(),key_pem:text(&v,"keyPem").into()};Ok(json!({"p12":STANDARD.encode(certificates::export(&i,text(&v,"password"),text(&v,"name"))?)}))},_=>anyhow::bail!("Unknown identity operation")
- }}).await??))
+    Ok(Json(app.keys.run(client.ip(), &action, v).await?))
 }
 async fn describe(Json(v): Json<Value>) -> ApiResult {
     let mut out = vec![];
@@ -288,7 +284,9 @@ async fn describe(Json(v): Json<Value>) -> ApiResult {
     for der in ders {
         let cert =
             openssl::x509::X509::from_der(&STANDARD.decode(der.as_str().context("Invalid DER")?)?)?;
-        out.push(mumh5_core::certificates::describe(&cert)?);
+        let mut described = mumh5_core::certificates::describe(&cert)?;
+        names::by_line(&mut described)?;
+        out.push(described);
     }
     Ok(Json(json!(out)))
 }
@@ -351,6 +349,7 @@ async fn tunnel(mut ws: WebSocket, app: Shared, address: SocketAddr) -> Result<(
             cert_pem: text(&hello, "certPem").into(),
             key_pem: text(&hello, "keyPem").into(),
         };
+        keys::check(&identity)?;
         // One task owns both ends: no channel hop, split lock or cross-thread wakeup per packet.
         let mut link = transport::Link::open(
             host,
@@ -363,6 +362,9 @@ async fn tunnel(mut ws: WebSocket, app: Shared, address: SocketAddr) -> Result<(
         // Mumble only ever sees the gateway's address; the browser is told its own so the app can
         // show it (UserInfoDialog)
         let mut info = link.secure.clone();
+        for cert in info["chain"].as_array_mut().into_iter().flatten() {
+            names::by_line(cert)?;
+        }
         info["clientAddress"] = json!(address.ip().to_canonical().to_string());
         ws.send(Message::Text(
             json!({"type":"secure","info":info}).to_string().into(),
@@ -453,6 +455,9 @@ async fn tunnel(mut ws: WebSocket, app: Shared, address: SocketAddr) -> Result<(
     result
 }
 fn main() -> Result<()> {
+    if std::env::args().nth(1).as_deref() == Some(keys::WORKER) {
+        return keys::worker();
+    }
     // Settings are read before the runtime starts its threads (see forget_empty_settings).
     config::forget_empty_settings();
     let cfg = config::Config::from_options(config::Options::parse())?;
@@ -486,6 +491,11 @@ async fn run(cfg: config::Config) -> Result<()> {
         None
     };
     let assets_path = cfg.assets.clone();
+    let addons = addons::Addons::load(
+        cfg.addons.as_deref(),
+        cfg.addons_url.as_deref(),
+        &assets_path,
+    )?;
     let bind = cfg.bind;
     let shards = cfg.threads;
     tracing::info!(
@@ -494,7 +504,8 @@ async fn run(cfg: config::Config) -> Result<()> {
         "gateway configured"
     );
     let app = Arc::new(App {
-        crypto: Arc::new(Semaphore::new(4)),
+        addons,
+        keys: Default::default(),
         connections: Arc::new(Semaphore::new(cfg.max_connections)),
         addresses: Default::default(),
         rates: Default::default(),
@@ -522,10 +533,12 @@ async fn run(cfg: config::Config) -> Result<()> {
         );
     let static_files = Router::new()
         .fallback_service(assets)
+        .layer(middleware::from_fn_with_state(app.clone(), app_page))
         .layer(middleware::from_fn(cache_headers));
     let router = Router::new()
         .nest("/api", api)
         .fallback_service(static_files)
+        .layer(middleware::from_fn_with_state(app.clone(), addon_pages))
         .with_state(app);
     let service = router.into_make_service_with_connect_info::<SocketAddr>();
     let stop = tokio_util::sync::CancellationToken::new();
@@ -642,6 +655,34 @@ async fn serve(
     Ok(result?)
 }
 
+/// The add-ons' address serves their pages and nothing else.
+async fn addon_pages(State(app): State<Shared>, req: Request, next: Next) -> Response {
+    match &app.addons {
+        Some(addons) if addons.asked(req.headers()) => addons.serve(&req),
+        _ => next.run(req).await,
+    }
+}
+/// With add-ons, the app's page is one that allows their frames.
+async fn app_page(State(app): State<Shared>, mut req: Request, next: Next) -> Response {
+    let Some(addons) = &app.addons else {
+        return next.run(req).await;
+    };
+    if !req.uri().path().starts_with("/assets/") {
+        for name in [
+            header::IF_MODIFIED_SINCE,
+            header::IF_NONE_MATCH,
+            header::RANGE,
+        ] {
+            req.headers_mut().remove(name);
+        }
+    }
+    let res = next.run(req).await;
+    let page = res
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .is_some_and(|v| v.as_bytes().starts_with(b"text/html"));
+    if page { addons.app_page(res) } else { res }
+}
 /// Only files under `assets/` carry a content hash in their name. The page, the service worker,
 /// `version.json`, the manifest and the icons keep theirs across deploys and must stay fresh.
 async fn cache_headers(req: Request, next: Next) -> Response {

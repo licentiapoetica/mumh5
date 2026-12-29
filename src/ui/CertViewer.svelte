@@ -14,7 +14,7 @@
     const i = l.indexOf('=');
     return [l.slice(0, i), l.slice(i + 1)];
   });
-  const names: Record<string, string> = $derived({ CN: t('cert.cn'), O: t('cert.o'), OU: t('cert.ou'), C: t('cert.c'), ST: t('cert.st'), L: t('cert.l'), emailAddress: t('wizard.email') });
+  const names: Record<string, string> = $derived({ CN: t('cert.cn'), O: t('cert.o'), OU: t('cert.ou'), C: t('cert.c'), ST: t('cert.st'), L: t('cert.l'), emailAddress: t('cert.email') });
   const date = (iso: string) => new Date(iso).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
   const expired = $derived(cert ? new Date(cert.validTo) < new Date() : false);
 
@@ -34,9 +34,10 @@
   {/if}
   {#if cert}
     <h3>{t('cert.subject')}</h3>
-    <dl>{#each parts(cert.subject) as [k, v] (k + v)}<dt>{names[k] ?? k}</dt><dd>{v}</dd>{/each}</dl>
+    <!-- No keys: a name may hold the same field twice -->
+    <dl>{#each parts(cert.subject) as [k, v]}<dt>{names[k] ?? k}</dt><dd>{v}</dd>{/each}</dl>
     <h3>{t('cert.issuer')} {#if cert.selfSigned}<span class="tag">{t('cert.selfSigned')}</span>{/if}</h3>
-    <dl>{#each parts(cert.issuer) as [k, v] (k + v)}<dt>{names[k] ?? k}</dt><dd>{v}</dd>{/each}</dl>
+    <dl>{#each parts(cert.issuer) as [k, v]}<dt>{names[k] ?? k}</dt><dd>{v}</dd>{/each}</dl>
     <h3>{t('cert.validity')} {#if expired}<span class="tag bad">{t('cert.expired')}</span>{/if}</h3>
     <dl>
       <dt>{t('cert.notBefore')}</dt><dd>{date(cert.validFrom)}</dd>

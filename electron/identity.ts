@@ -1,5 +1,7 @@
 import forge from 'node-forge';
-import { createHash } from 'node:crypto';
+import { createHash, generateKeyPair } from 'node:crypto';
+import { promisify } from 'node:util';
+import { DEFAULT_KEY_SIZE } from '../src/core/key-size.ts';
 
 export interface Identity {
   certPem: string;
@@ -9,16 +11,33 @@ export interface Identity {
 
 // Self-signed client certificate, the same kind the desktop Mumble client generates.
 // Mumble servers identify registered users by the hash of this certificate.
-export function generateIdentity(name: string, email = ''): Identity {
-  const keys = forge.pki.rsa.generateKeyPair({ bits: 2048 });
+// This one blocks and has a small key: for tests. The app uses generateIdentityAsync.
+export function generateIdentity(name: string): Identity {
+  return certify(name, forge.pki.rsa.generateKeyPair({ bits: 2048 }));
+}
+
+// Does not hold up the main process, which also carries voice: a large key takes a while
+export async function generateIdentityAsync(name: string, keyBits = DEFAULT_KEY_SIZE): Promise<Identity> {
+  const { privateKey: pem } = await promisify(generateKeyPair)('rsa', {
+    modulusLength: keyBits,
+    publicKeyEncoding: { type: 'spki', format: 'pem' },
+    privateKeyEncoding: { type: 'pkcs1', format: 'pem' }
+  });
+  const privateKey = forge.pki.privateKeyFromPem(pem);
+  return certify(name, { privateKey, publicKey: forge.pki.setRsaPublicKey(privateKey.n, privateKey.e) });
+}
+
+function certify(name: string, keys: forge.pki.rsa.KeyPair): Identity {
   const cert = forge.pki.createCertificate();
   cert.publicKey = keys.publicKey;
   cert.serialNumber = '01' + forge.util.bytesToHex(forge.random.getBytesSync(8));
   cert.validity.notBefore = new Date();
   cert.validity.notAfter = new Date();
   cert.validity.notAfter.setFullYear(cert.validity.notBefore.getFullYear() + 20);
-  const attrs: { name: string; value: string }[] = [{ name: 'commonName', value: name || 'mumh5 user' }];
-  if (email) attrs.push({ name: 'emailAddress', value: email });
+  // forge's default type cannot hold other letters than ASCII and leaves a damaged certificate
+  // (the typings ask for a tag class where forge takes the type)
+  const valueTagClass = forge.asn1.Type.UTF8 as unknown as forge.asn1.Class;
+  const attrs = [{ name: 'commonName', value: name || 'mumh5 user', valueTagClass }];
   cert.setSubject(attrs);
   cert.setIssuer(attrs);
   cert.setExtensions([
@@ -68,6 +87,8 @@ export function identityToP12(id: Identity, password: string, friendlyName: stri
 // Common name of a certificate, used as the default identity name
 export function certCommonName(certPem: string): string {
   const cn = forge.pki.certificateFromPem(certPem).subject.getField('CN');
-  return cn ? String(cn.value) : '';
+  if (!cn) return '';
+  // forge gives the bytes of a UTF-8 value as they are
+  return cn.valueTagClass === forge.asn1.Type.UTF8 ? Buffer.from(cn.value, 'latin1').toString('utf8') : String(cn.value);
 }
 

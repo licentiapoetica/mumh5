@@ -1,6 +1,5 @@
 import { MAX_DISPLAY_NAME } from '../core/display-name.ts';
-import { userLists } from './user-selection.svelte.ts';
-import { session, sessions } from './session.svelte.ts';
+import { session, sessions, type Session } from './session.svelte.ts';
 import { share } from './share.svelte.ts';
 import { ui } from './ui.svelte.ts';
 import { store } from './settings.svelte.ts';
@@ -57,6 +56,14 @@ export function openProfile(user: number, at: Element | { x: number; y: number }
   ui.profile = { session: user, anchor: { left: r.left, top: r.top, right: r.right, bottom: r.bottom }, el: at instanceof Element ? at : undefined, row };
 }
 
+// Who added something to the media player. The media server only knows the account name, so
+// someone who is offline has no card and shows with that name.
+export function mediaAdder(by: string, source: Session = session): { user?: User; text: string } {
+  const user = source.allUsers().find(u => u.name === by);
+  if (user && user.session === source.self?.session) return { user, text: t('cm.addedByYou') };
+  return { user, text: t('cm.addedBy', { name: user ? store.displayName(user) : by }) };
+}
+
 export function showServerCert(): void {
   const cert = session.serverCert;
   if (!cert?.chain.length) return;
@@ -104,6 +111,9 @@ export function channelMenu(c: Channel): MenuItem[] {
     { label: t('menu.createChannel'), disabled: no(PERM.MakeChannel) && no(PERM.MakeTempChannel), action: () => (ui.channelDialog = { mode: 'create', parent: c.id }) },
     { label: t('menu.editChannel'), disabled: no(PERM.Write), action: () => (ui.channelDialog = { mode: 'edit', id: c.id }) },
     { label: t('menu.permissions'), disabled: no(PERM.Write), action: () => (ui.channelDialog = { mode: 'edit', id: c.id, tab: 'permissions' }) },
+    // Only with a media server; it checks the right itself
+    ...(session.media.available && !session.isText(c.id) && (session.media.channels[c.id]?.rights.manage || !no(PERM.Write))
+      ? [{ label: t('cm.settings'), action: () => { ui.channelDialog = { mode: 'edit', id: c.id, tab: 'media' }; } }] : []),
     { label: t('menu.roles'), disabled: session.can(0, PERM.Write) !== true, action: () => (ui.rolesDialog = {}) }
   ];
   // Links carry voice, so text channels have none. Linking needs Link on both channels; a link can be
@@ -146,7 +156,7 @@ export function channelMenu(c: Channel): MenuItem[] {
     { header: true, label: c.name || t('userBar.root') },
     ...open,
     ...(!session.isText(c.id) ? [{ label: t('menu.selectPeople'), disabled: session.movingUsers || !session.usersIn(c.id).length,
-      action: () => { userLists.last = 'tree'; session.selectChannelUsers(c.id); } }] : []),
+      action: () => session.selectChannelUsers(c.id) }] : []),
     ...(hasDescription(c) ? [{ label: t('tree.showDescription'), action: () => { ui.pinnedChannel = null; toggleDescription(c.id); } }] : []),
     { separator: true, label: '' },
     { label: session.isExpanded(c.id) ? t('tree.collapse') : t('tree.expand'), action: () => session.toggleExpanded(c.id), disabled: c.id === 0 },

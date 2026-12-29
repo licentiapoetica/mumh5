@@ -4,6 +4,7 @@
   import { historyHours } from '../core/chat-retention.ts';
   import Icon from './Icon.svelte';
   import Modal from './Modal.svelte';
+  import PluginSettings from './PluginSettings.svelte';
   import ShortcutSettings from './ShortcutSettings.svelte';
   import VoiceSettings from './VoiceSettings.svelte';
   import VideoSettings from './VideoSettings.svelte';
@@ -28,7 +29,7 @@
   import { share } from '../lib/share.svelte.ts';
   import { sessions } from '../lib/session.svelte.ts';
 
-  type Tab = 'voice' | 'video' | 'sharing' | 'sounds' | 'appearance' | 'accessibility' | 'files' | 'identities' | 'shortcuts' | 'about';
+  type Tab = 'voice' | 'video' | 'sharing' | 'sounds' | 'appearance' | 'accessibility' | 'files' | 'plugins' | 'identities' | 'shortcuts' | 'about';
   // onpopout: moves Settings to a window of its own; false if it could not be opened
   // windowed: this is that window. jump: a section asked for while it is open
   let { onclose, tab: initialTab = 'voice', onpopout, windowed = false, jump = null }:
@@ -100,6 +101,7 @@
     { id: 'appearance', label: t('settings.tab.appearance') },
     { id: 'accessibility', label: t('settings.tab.accessibility') },
     { id: 'files', label: t('settings.tab.files') },
+    { id: 'plugins', label: t('settings.tab.plugins') },
     ...(native ? [{ id: 'identities' as Tab, label: t('settings.tab.identities') }] : []),
     { id: 'shortcuts', label: t('settings.tab.shortcuts') },
     { id: 'about', label: t('settings.tab.about') }
@@ -132,10 +134,18 @@
       case 'accessibility': return { what: t('reset.what.accessibility'), changed: !store.isDefault('accessibility'), run: () => store.resetSettings('accessibility') };
       case 'files': return {
         what: t('reset.what.files'), changed: !store.isDefault('files'),
-        run: () => { store.resetSettings('files'); embedHosts = s.embedHosts.join('\n'); },
+        run: () => {
+          store.resetSettings('files');
+          embedHosts = s.embedHosts.join('\n');
+          for (const one of sessions.list) { one.media.settingChanged(); one.media.applyVolume(); }
+        },
         note: s.saveChatHistory
           ? t('reset.note.filesHistory')
           : t('reset.note.files')
+      };
+      case 'plugins': return {
+        what: t('reset.what.plugins'), changed: !store.isDefault('plugins'), run: () => store.resetSettings('plugins'),
+        note: t('reset.note.plugins')
       };
       case 'about': return updates.possible ? { what: t('reset.what.updates'), changed: !store.isDefault('about'), run: () => store.resetSettings('about') } : null;
       default: return null;
@@ -284,6 +294,9 @@
       <button class="btn" disabled={!files.usage} onclick={() => files.clear()}>{t('settings.deleteKept')}</button>
     </div>
 
+    <h3>{t('cm.title')}</h3>
+    <label class="check"><input type="checkbox" bind:checked={s.mediaServer} onchange={() => { store.saveSettings(); for (const one of sessions.list) one.media.settingChanged(); }} /> {t('cm.use')}</label>
+    <p class="help">{t('cm.useHelp')}</p>
     <h3>{t('settings.embeds')}</h3>
     <label for="s-media">{t('settings.mediaLinks')}</label>
     <select id="s-media" bind:value={s.mediaLinks} onchange={saveFiles}>
@@ -304,6 +317,8 @@
       <option value="click">{t('settings.youtubeClick')}</option>
       <option value="thumbnail">{t('settings.youtubeThumb')}</option>
     </select>
+  {:else if tab === 'plugins'}
+    <PluginSettings />
   {:else if tab === 'about'}
     <p class="about">mumh5 {build.version}{#if build.commit}, {t('about.build')} <code>{build.commit.slice(0, 7)}</code>{/if}</p>
     <p class="help">{t('about.intro')}</p>

@@ -4,13 +4,13 @@
   import ServerRail from './ui/ServerRail.svelte';
   import Sidebar from './ui/Sidebar.svelte';
   import Chat from './ui/Chat.svelte';
-  import RightPanel from './ui/RightPanel.svelte';
   import ConnectDialog from './ui/ConnectDialog.svelte';
   import SettingsDialog from './ui/SettingsDialog.svelte';
   import CertDialog from './ui/CertDialog.svelte';
   import CertViewer from './ui/CertViewer.svelte';
   import PromptDialog from './ui/PromptDialog.svelte';
   import ChannelMessageDialog from './ui/ChannelMessageDialog.svelte';
+  import SendFilesDialog from './ui/SendFilesDialog.svelte';
   import PokeDialog from './ui/PokeDialog.svelte';
   import ShortcutHelp from './ui/ShortcutHelp.svelte';
   import { startShortcuts } from './lib/shortcuts.svelte.ts';
@@ -20,6 +20,8 @@
   import ToolbarEditor from './ui/ToolbarEditor.svelte';
   import UserInfoDialog from './ui/UserInfoDialog.svelte';
   import ChannelDialog from './ui/ChannelDialog.svelte';
+  import AddonPlayer from './ui/AddonPlayer.svelte';
+  import MediaDialog from './ui/MediaDialog.svelte';
   import PublicServers from './ui/PublicServers.svelte';
   import ServerInfoDialog from './ui/ServerInfoDialog.svelte';
   import RolesDialog from './ui/RolesDialog.svelte';
@@ -35,6 +37,7 @@
   import { updates } from './lib/updates.svelte.ts';
   import { identities } from './lib/identities.svelte.ts';
   import { session, sessions } from './lib/session.svelte.ts';
+  import { voice } from './lib/audio/voice.svelte.ts';
   import { ui } from './lib/ui.svelte.ts';
   import { menu } from './lib/menu.svelte.ts';
   import { desktop, mumpeerSupported, windowState, type WindowFrameState } from './lib/native.ts';
@@ -70,6 +73,20 @@
     });
   });
 
+  // Media players follow the same choice, also where there is no mumpeer
+  let lastMediaRoute = store.settings.screenShareRoute;
+  $effect(() => {
+    const route = store.settings.screenShareRoute;
+    if (route === lastMediaRoute) return;
+    lastMediaRoute = route;
+    untrack(() => { for (const server of sessions.list) server.media.policyChanged(); });
+  });
+  // Here, since the sound goes on while no player is shown
+  $effect(() => {
+    void voice.sink;
+    untrack(() => { for (const server of sessions.list) server.media.applyDevice(); });
+  });
+
   // Mumpeer discovery also serves files sent through the relay
   let lastFileLink = store.settings.fileLink;
   $effect(() => {
@@ -80,18 +97,14 @@
   });
 
   let width = $state(window.innerWidth);
-  // wide: the member list beside the chat (Modern); medium: as a drawer; narrow: the channels in a drawer too (except stacked)
+  // medium: voice tiles above the chat (except stacked); narrow: the channels in a drawer too
   const layout = $derived(width >= 1100 ? 'wide' : width >= 760 ? 'medium' : 'narrow');
 
   // Arrangement (Appearance setting): stacked (the default) puts the channel list above the chat,
-  // side (Modern) left of it, classic right of it or left. Narrow windows turn classic into side,
-  // with drawers; stacked works at any width.
-  const arrangement = $derived(store.settings.arrangement === 'stacked' ? 'stacked' : layout === 'narrow' ? 'side' : store.settings.arrangement);
-  const classicLeft = $derived(store.settings.classicSide === 'left');
-  // The member list sits beside the chat in Modern on wide windows; otherwise, and always in
-  // Classic, it is a drawer over a dimmed backdrop. Stacked has none: the channel list above the
-  // chat shows everyone
-  const panelInline = $derived(layout === 'wide' && arrangement === 'side');
+  // side (Modern) left or right of it. In narrow windows side has the channels in a drawer;
+  // stacked works at any width.
+  const arrangement = $derived(store.settings.arrangement === 'stacked' ? 'stacked' : 'side');
+  const listRight = $derived(arrangement === 'side' && layout !== 'narrow' && store.settings.listSide === 'right');
   let treeHeight = $state(Math.max(120, Number((() => { try { return localStorage.getItem('mumh5.treeHeight'); } catch { return null; } })()) || 280));
 
   let navOpen = $state(false);
@@ -102,9 +115,69 @@
     const chatMin = chat ? parseFloat(getComputedStyle(chat).minHeight) || 0 : 220;
     return Math.max(120, (stackEl?.clientHeight ?? window.innerHeight) - chatMin);
   };
+  // The chat stays where it is when the media player above it, or only its picture, goes: the list
+  // grows by that height, and gives it back when that part returns.
+  type PlayerPart = 'player' | 'picture';
+  const treeLent: Record<PlayerPart, number> = { player: 0, picture: 0 };
+  try {
+    const saved = JSON.parse(localStorage.getItem('mumh5.treeLent') ?? '{}');
+    for (const part of ['player', 'picture'] as const) treeLent[part] = Number(saved?.[part]) || 0;
+  } catch { /* storage unavailable */ }
+  $effect(() => {
+    const tree = stackEl?.querySelector<HTMLElement>(':scope > .tree'), chat = stackEl?.querySelector<HTMLElement>(':scope > .chat');
+    if (!tree || !chat) return;
+    // Heights as last shown: when a part is gone it is too late to measure
+    const heights = { player: 0, picture: 0, tree: 0 };
+    let shown = { player: false, picture: false };
+    const find = () => {
+      const player = chat.querySelector<HTMLElement>(':scope > .channel-player');
+      return { player, picture: player?.querySelector<HTMLElement>(':scope > .media-stage') ?? null };
+    };
+    const sized = new ResizeObserver(() => {
+      const { player, picture } = find();
+      heights.tree = tree.getBoundingClientRect().height;
+      if (picture) heights.picture = picture.getBoundingClientRect().height;
+      if (player) heights.player = player.getBoundingClientRect().height - (picture ? heights.picture : 0);
+    });
+    const watch = () => {
+      const { player, picture } = find(), now = { player: !!player, picture: !!picture };
+      const parts = ['player', 'picture'] as const;
+      let next = treeHeight;
+      for (const part of parts) {
+        if (!now[part] || !treeLent[part]) continue;
+        // Unless the list was made smaller since: then the chat has that room already
+        if (next - treeLent[part] >= 120) { next -= treeLent[part]; heights.tree -= treeLent[part]; }
+        treeLent[part] = 0;
+      }
+      // A chat with a height of its own stays anyway: the stream above it takes the room
+      if (!chat.classList.contains('log-fixed')) for (const part of parts) {
+        if (now[part] || !shown[part] || !heights[part]) continue;
+        // From the height the list had: a short window shows less than the chosen one
+        const grown = Math.max(120, Math.round(heights.tree + heights[part]));
+        treeLent[part] = grown - next;
+        next = heights.tree = grown;
+      }
+      shown = now;
+      if (next !== treeHeight) {
+        treeHeight = next;
+        try {
+          localStorage.setItem('mumh5.treeHeight', String(next));
+          localStorage.setItem('mumh5.treeLent', JSON.stringify(treeLent));
+        } catch { /* storage unavailable */ }
+      }
+      children.disconnect();
+      sized.disconnect();
+      children.observe(chat, { childList: true });
+      sized.observe(tree);
+      if (player) { children.observe(player, { childList: true }); sized.observe(player); }
+      if (picture) sized.observe(picture);
+    };
+    const children = new MutationObserver(watch);
+    untrack(watch);
+    return () => { children.disconnect(); sized.disconnect(); };
+  });
   let editing = $state<{ server: SavedServer | null } | null>(null);
 
-  const showPanel = $derived(ui.panelOpen && session.status === 'connected');
   // Not connected to the server shown: the start screen with the saved servers takes the window
   const home = $derived(session.status === 'idle');
   const railHidden = $derived(store.settings.railHidden);
@@ -121,10 +194,8 @@
     void layout; void arrangement;
     if (!homeOver || !appEl) return;
     navOpen = false;
-    // A member drawer would lie on top of it
-    untrack(() => { if (!panelInline) ui.panelOpen = false; });
     (document.activeElement as HTMLElement | null)?.blur();
-    const behind = [...appEl.querySelectorAll<HTMLElement>(':scope > .chat, :scope > .stack, :scope > .sidebar, :scope > .panel, .nav > .sidebar')];
+    const behind = [...appEl.querySelectorAll<HTMLElement>(':scope > .chat, :scope > .stack, :scope > .sidebar')];
     for (const el of behind) el.inert = true;
     return () => { for (const el of behind) el.inert = false; };
   });
@@ -183,24 +254,13 @@
     ui.rolesDialog = null;
   });
 
-  // The panel starts open only where it sits inline
-  let lastLayout = '';
-  $effect(() => {
-    const key = `${layout}/${arrangement}`;
-    if (key === lastLayout) return;
-    ui.panelOpen = panelInline;
-    lastLayout = key;
-  });
-  // On phones one drawer at a time
-  $effect(() => { if (layout === 'narrow' && ui.panelOpen) navOpen = false; });
-  // Opening a chat from anywhere (a profile card, a menu) shows it: drawers over it close
+  // Opening a chat from anywhere (a profile card, a menu) shows it: the channel drawer closes
   $effect(() => {
     void session.view;
     navOpen = false;
-    untrack(() => { if (!panelInline) ui.panelOpen = false; });
   });
 
-  // Escape closes a drawer (the member list, the channels on phones), unless something on top of
+  // Escape closes the channel drawer on phones, unless something on top of
   // it takes the key. Popups listen on the window too, so what is open is noted before they act.
   let escapeTaken = false;
   function escapeCapture(e: KeyboardEvent) {
@@ -210,12 +270,7 @@
   }
   function escapeDrawer(e: KeyboardEvent) {
     if (e.key !== 'Escape' || escapeTaken || e.defaultPrevented) return;
-    if (showPanel && !panelInline) ui.panelOpen = false;
-    else if (navOpen) navOpen = false;
-  }
-
-  function togglePanel() {
-    ui.panelOpen = !ui.panelOpen;
+    navOpen = false;
   }
 
   // Images in rendered text (messages, descriptions, the quick preview) and image embeds open
@@ -242,11 +297,6 @@
     }, () => {});
   }
 
-  const closeOverlays = () => {
-    navOpen = false;
-    if (!panelInline) ui.panelOpen = false;
-  };
-
   // Screen readers and spell check follow the interface language
   $effect(() => applyLanguage());
 </script>
@@ -259,7 +309,7 @@
 {/snippet}
 {#snippet chat()}
   <Chat tabs={chatTabs} showMenu={layout === 'narrow' && arrangement === 'side'} showStage={layout !== 'wide' && arrangement !== 'stacked'} videoOnly={arrangement === 'stacked'}
-    serverButton={railHidden && arrangement === 'classic' && !classicLeft} onmenu={() => (navOpen = true)} onpanel={togglePanel} />
+    serverButton={railHidden && listRight} onmenu={() => (navOpen = true)} />
 {/snippet}
 
 <div class="app-frame" data-window-frame={windowFrame.mode} data-window-state={windowState(windowFrame)}>
@@ -294,11 +344,6 @@
   {#if home}
     {#if !railHidden}{@render rail()}{/if}
     <Home top={arrangement === 'stacked'} onadd={() => (editing = { server: null })} onedit={s => (editing = { server: s })} onbrowse={() => (ui.publicServers = true)} />
-  {:else if arrangement === 'classic'}
-    {#if !railHidden}{@render rail()}{/if}
-    {#if classicLeft}<Sidebar serverButton={railHidden} onnavigate={() => {}} />{/if}
-    {@render chat()}
-    {#if !classicLeft}<Sidebar handleEdge="left" onnavigate={() => {}} />{/if}
   {:else if arrangement === 'stacked'}
     {#if !railHidden}{@render rail()}{/if}
     <div class="stack" bind:this={stackEl}>
@@ -310,15 +355,21 @@
       {@render chat()}
     </div>
   {:else}
-    {#if layout !== 'narrow' || navOpen}
-      <div class="nav" class:drawer={layout === 'narrow'}>
-        {#if !railHidden || layout === 'narrow'}{@render rail()}{/if}
-        <Sidebar resizable={layout !== 'narrow'} chats={!chatTabs} serverButton={railHidden && layout !== 'narrow'} onnavigate={() => { if (layout === 'narrow') navOpen = false; }} />
-      </div>
-      {#if layout === 'narrow'}<button class="scrim" aria-label={t('common.close')} onclick={() => (navOpen = false)}></button>{/if}
+    {#if layout === 'narrow'}
+      {#if navOpen}
+        <div class="nav">
+          {@render rail()}
+          <Sidebar resizable={false} chats={false} onnavigate={() => (navOpen = false)} />
+        </div>
+        <button class="scrim" aria-label={t('common.close')} onclick={() => (navOpen = false)}></button>
+      {/if}
+    {:else}
+      {#if !railHidden}{@render rail()}{/if}
+      {#if !listRight}<Sidebar serverButton={railHidden} onnavigate={() => {}} />{/if}
     {/if}
+    <!-- One chat for every width and side, so a draft and a playing stream survive the change -->
     {@render chat()}
-    {#if showPanel && panelInline}<RightPanel onnavigate={() => {}} onclose={() => (ui.panelOpen = false)} />{/if}
+    {#if listRight}<Sidebar handleEdge="left" onnavigate={() => {}} />{/if}
   {/if}
 
   {#if homeOver}
@@ -327,11 +378,6 @@
       {#if inDrawer && !railHidden}{@render rail(true)}{/if}
       <Home top={arrangement === 'stacked'} onadd={() => (editing = { server: null })} onedit={s => (editing = { server: s })} onbrowse={() => (ui.publicServers = true)} />
     </div>
-  {/if}
-
-  {#if showPanel && !panelInline}
-    <button class="scrim" aria-label={t('common.close')} onclick={() => (ui.panelOpen = false)}></button>
-    <div class="panel-drawer"><RightPanel onnavigate={closeOverlays} onclose={() => (ui.panelOpen = false)} /></div>
   {/if}
 </div>
 </div>
@@ -348,7 +394,7 @@
   {#key sessions.active}<ProfileDialog />{/key}
 {/if}
 {#if ui.quickAudio}<QuickAudio />{/if}
-{#if ui.toolbarEdit}<ToolbarEditor />{/if}
+{#if ui.toolbarEdit && !ui.toolbarEdit.windowed}<ToolbarEditor />{/if}
 {#if ui.userInfo != null && session.status === 'connected'}
   {#key ui.userInfo}<UserInfoDialog target={ui.userInfo} onclose={() => (ui.userInfo = null)} />{/key}
 {/if}
@@ -359,6 +405,10 @@
 {#if ui.channelDialog && session.status === 'connected'}
   {#key ui.channelDialog}<ChannelDialog {...ui.channelDialog} onclose={() => (ui.channelDialog = null)} />{/key}
 {/if}
+<AddonPlayer />
+{#if ui.mediaDialog != null && session.media.channels[ui.mediaDialog]}
+  {#key ui.mediaDialog}<MediaDialog id={ui.mediaDialog} onclose={() => (ui.mediaDialog = null)} />{/key}
+{/if}
 {#if ui.rolesDialog && session.status === 'connected'}
   {#key ui.rolesDialog}<RolesDialog {...ui.rolesDialog} onclose={() => (ui.rolesDialog = null)} />{/key}
 {/if}
@@ -366,6 +416,7 @@
 {#if ui.pokes.length}<PokeDialog />{/if}
 {#if ui.shortcutHelp}<ShortcutHelp onclose={() => (ui.shortcutHelp = false)} />{/if}
 {#if ui.channelMessage}<ChannelMessageDialog />{/if}
+{#if ui.sendFiles}{#key ui.sendFiles}<SendFilesDialog req={ui.sendFiles} />{/key}{/if}
 {#if ui.prompt && !settingsWindow.promptHere}<PromptDialog {...ui.prompt} onclose={() => { const p = ui.prompt; ui.prompt = null; p?.oncancel?.(); }} />{/if}
 <ProfileCard />
 <ImageViewer />
@@ -379,9 +430,8 @@
   .update-bar .msg { flex: 1; min-width: 0; }
   .update-bar .btn { padding-block: 5px; text-decoration: none; }
   .app { position: relative; height: 100%; display: flex; overflow: hidden; }
-  .nav { display: flex; flex: none; min-height: 0; }
-  .nav.drawer { position: absolute; z-index: 20; top: 0; bottom: 0; left: 0; width: min(calc(260px + var(--rail-w) + 1px), calc(100% - 48px)); border-right: 1px solid var(--line); }
-  .nav.drawer :global(.sidebar) { flex: 1; min-width: 0; width: auto; }
+  .nav { display: flex; min-height: 0; position: absolute; z-index: 20; top: 0; bottom: 0; left: 0; width: min(calc(260px + var(--rail-w) + 1px), calc(100% - 48px)); border-right: 1px solid var(--line); }
+  .nav :global(.sidebar) { flex: 1; min-width: 0; width: auto; }
   .stack { flex: 1; min-width: 0; display: flex; flex-direction: column; }
   /* Its minimum (the shortest chat and the message box) comes from Chat.svelte; the list above gives way to it */
   .stack > :global(.chat) { flex: 1; }
@@ -390,5 +440,4 @@
   .scrim { position: absolute; inset: 0; z-index: 15; background: rgb(0 0 0 / 0.5); }
   .home-over { position: absolute; z-index: 14; inset: 0; display: flex; }
   .home-over.after-rail { left: var(--rail-w); }
-  .panel-drawer { position: absolute; z-index: 20; top: 0; right: 0; bottom: 0; max-width: calc(100% - 48px); display: flex; }
 </style>

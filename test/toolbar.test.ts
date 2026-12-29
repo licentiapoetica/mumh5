@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  DEFAULT_TOOLBAR, TOOLS, addToolbarSpacer, moveToolbarItem, normalizeToolbar, removeToolbarSpacer,
+  DEFAULT_PLAYER_TOOLBAR, DEFAULT_TOOLBAR, TOOLS, addToolbarSpacer, moveToolbarItem, normalizeToolbar, removeToolbarSpacer,
   setToolHidden, visibleToolbarItems, type ToolbarLayout
 } from '../src/core/toolbar.ts';
 
@@ -61,11 +61,20 @@ test('your name stays last in a layout saved before it could move', () => {
 test('a bar without your name draws no spacer for it', () => {
   const l: ToolbarLayout = { items: ['you', 'sep', 'mic'], hidden: [] };
   assert.deepEqual(drawn(l), ['you', 'sep', 'mic']);
-  assert.deepEqual(visibleToolbarItems(l, false, false).map(s => s.item), ['mic']);
+  assert.deepEqual(visibleToolbarItems(l, false, id => id !== 'you').map(s => s.item), ['mic']);
   assert.deepEqual(drawn(setToolHidden(l, 'you', true)), ['mic']);
 });
 
 test('drawn items keep their layout index', () => {
   const l: ToolbarLayout = { items: ['sep', 'info', 'mic'], hidden: ['info'] };
   assert.deepEqual(visibleToolbarItems(l, false), [{ item: 'mic', index: 2 }]);
+});
+
+test('the player has buttons of its own', () => {
+  assert.deepEqual(normalizeToolbar(undefined, DEFAULT_PLAYER_TOOLBAR), DEFAULT_PLAYER_TOOLBAR);
+  const l = normalizeToolbar({ items: ['play', 'mic', 'sep', 'queue'], hidden: ['stop', 'mic'] }, DEFAULT_PLAYER_TOOLBAR);
+  assert.deepEqual(l.items.slice(0, 4), ['play', 'sep', 'queue', 'previous']);
+  assert.equal(l.items.length, DEFAULT_PLAYER_TOOLBAR.items.length + 1);
+  assert.deepEqual(l.hidden, ['stop']);
+  assert.deepEqual(visibleToolbarItems(l, false, id => id === 'queue').map(s => s.item), ['queue']);
 });

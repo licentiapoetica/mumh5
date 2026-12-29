@@ -4,19 +4,28 @@
   // Drag handle on one edge of a panel. `edge` is the side the handle sits on: a panel on
   // the right of the window is resized from its left edge and vice versa; a panel at the
   // bottom from its top edge and one at the top from its bottom edge (then `width` is its
-  // height). The size is remembered.
-  let { width = $bindable(), edge, min, max, initial, storageKey, label }:
-    { width: number; edge: 'left' | 'right' | 'top' | 'bottom'; min: number; max: () => number; initial: number; storageKey: string; label: string } = $props();
+  // height). The size is remembered. `room` is a limit measured from the page, for dragging and
+  // the keys only: while the window changes, the page around it has not settled yet.
+  let { width = $bindable(), edge, min, max, room, initial, storageKey, label }:
+    { width: number; edge: 'left' | 'right' | 'top' | 'bottom'; min: number; max: () => number; room?: () => number; initial: number; storageKey: string; label: string } = $props();
 
   let resizing = $state(false);
   // The size the user chose. A smaller window shows less of it, and it comes back when the
   // window grows again; only dragging, the keys and double-click change it.
   let chosen = untrack(() => width);
+  // The last size set here: another one came from the page around it and counts as chosen
+  let set = untrack(() => width);
 
   const fit = (w: number) => Math.round(Math.max(min, Math.min(max(), w)));
+  const fitNow = (w: number) => fit(Math.min(w, room?.() ?? Infinity));
   function setWidth(w: number) {
-    width = chosen = fit(w);
+    width = set = chosen = fitNow(w);
     try { localStorage.setItem(storageKey, String(width)); } catch { /* storage unavailable */ }
+  }
+
+  function refit() {
+    if (width !== set) chosen = width;
+    width = set = fit(chosen);
   }
 
   function start(e: PointerEvent) {
@@ -45,14 +54,15 @@
   function onkeydown(e: KeyboardEvent) {
     const grow = edge === 'left' ? 'ArrowLeft' : edge === 'top' ? 'ArrowUp' : edge === 'bottom' ? 'ArrowDown' : 'ArrowRight';
     const shrink = edge === 'left' ? 'ArrowRight' : edge === 'top' ? 'ArrowDown' : edge === 'bottom' ? 'ArrowUp' : 'ArrowLeft';
-    if (e.key === grow) setWidth(width + 16);
-    else if (e.key === shrink) setWidth(width - 16);
+    // From what fits now, so a size chosen in a larger window does not swallow the first presses
+    if (e.key === grow) setWidth(fitNow(width) + 16);
+    else if (e.key === shrink) setWidth(fitNow(width) - 16);
     else return;
     e.preventDefault();
   }
 </script>
 
-<svelte:window onresize={() => (width = fit(chosen))} />
+<svelte:window onresize={refit} />
 
 <!-- Focusable separator is the ARIA window-splitter pattern -->
 <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->

@@ -13,12 +13,11 @@
   import ResizeHandle from './ResizeHandle.svelte';
   import ShareStats from './ShareStats.svelte';
   import ZoomView from './ZoomView.svelte';
-  import { popupContent, raiseWindow } from '../lib/popup-look.ts';
-  import { watchPopup } from '../lib/popup-watch.ts';
-  import { mount, unmount } from 'svelte';
+  import { PictureWindow } from '../lib/picture-window.svelte.ts';
   import { t } from '../lib/i18n.svelte.ts';
+  import { spare } from '../lib/spare.ts';
 
-  // People in your voice channel as tiles. Shown on windows too narrow for the member list
+  // People in your voice channel as tiles. Shown on narrower windows
   // (always), and on any window while someone in the channel shares something. A screen is shown
   // large above the tiles, which become a strip; cameras play in the tiles themselves, as many
   // as are on, and a click enlarges one.
@@ -99,7 +98,14 @@
   const stored = (key: string, fallback: number) => { try { return Number(localStorage.getItem(key)) || fallback; } catch { return fallback; } };
   let tilesHeight = $state(stored('mumh5.stageHeight', 210));
   let meetingHeight = $state(stored('mumh5.stageHeightMeeting', 460));
+  let stage = $state<HTMLElement>();
   const maxHeight = () => Math.max(160, window.innerHeight - 220);
+  // With a media player above: until the chat, and for a large stream the player's picture, are at their minimum
+  const room = () => {
+    const player = stage?.parentElement?.querySelector<HTMLElement>(':scope > .channel-player');
+    const log = stage?.parentElement?.querySelector<HTMLElement>(':scope > .logbox');
+    return stage && player && log ? stage.offsetHeight + spare(log) + (focused ? spare(player) : 0) : Infinity;
+  };
 
   // The tiles fill the stage completely, like a meeting's tile view: rows of equal tiles, with
   // the number of columns chosen so the tiles come closest to a 16:9 shape. A last row with
@@ -164,6 +170,10 @@
       node.volume = store.settings.shareVolume;
       node.muted = store.settings.shareVolume === 0;
     });
+    $effect(() => {
+      const sink = voice.sink;
+      (node as HTMLMediaElement & { setSinkId?: (id: string) => Promise<void> }).setSinkId?.(sink).catch(() => { /* the system's device then */ });
+    });
   }
   const focusWatch = $derived(focus != null ? watchOf(focus) : undefined);
 
@@ -204,68 +214,21 @@
     else frame?.requestFullscreen().catch(() => {});
   }
 
-  // The large picture in a window of its own, to put on another screen. The window is an
-  // empty page that gets the same stream; sound keeps coming from the main window.
-  let popup: Window | null = null;
-  let popView: ReturnType<typeof mount> | null = null;
-  let disposePopup: (() => void) | null = null;
-  let popWatch: AbortController | null = null;
-  // Props of the picture in the window; it follows them like any component
-  const popProps = $state<{ stream: MediaStream | null; mirror: boolean; ondblclick?: () => void }>({ stream: null, mirror: false });
+  // The large picture in a window of its own
   let spotVideo = $state<HTMLVideoElement>();
+  const popup = new PictureWindow({
+    name: 'mumh5-stream',
+    onchange: open => { share.poppedOut = open; },
+    // Refused (a pop-up blocker, or an app build that predates this). The floating
+    // picture-in-picture window needs no permission where the browser has it.
+    blocked: () => {
+      if (document.pictureInPictureEnabled && spotVideo) spotVideo.requestPictureInPicture().catch(() => { share.error = t('stage.popFailed'); });
+      else share.error = t('stage.popBlocked');
+    },
+    failed: () => { share.error = t('stage.popFailed'); }
+  });
   const popped = $derived(share.poppedOut);
-  function popOut() {
-    if (popup && !popup.closed) return raiseWindow(popup, 'mumh5-stream');
-    const w = window.open('', 'mumh5-stream', 'popup,width=960,height=600');
-    if (!w) {
-      // Refused (a pop-up blocker, or an app build that predates this). The floating
-      // picture-in-picture window needs no permission where the browser has it.
-      if (document.pictureInPictureEnabled && spotVideo) {
-        spotVideo.requestPictureInPicture().catch(() => { share.error = t('stage.popFailed'); });
-      } else {
-        share.error = t('stage.popBlocked');
-      }
-      return;
-    }
-    popup = w;
-    share.poppedOut = true;
-    // An empty or failed window goes back to the stage
-    const failed = () => {
-      if (popup !== w) return;
-      popIn();
-      share.error = t('stage.popFailed');
-    };
-    try {
-      const doc = w.document;
-      const { content, dispose } = popupContent(w, 'mumh5-stream');
-      disposePopup = dispose;
-      content.style.cssText += 'position:relative;display:flex;overflow:hidden;background:#000;user-select:none';
-      popProps.stream = focused;
-      popProps.ondblclick = () => { if (doc.fullscreenElement) doc.exitFullscreen(); else content.requestFullscreen().catch(() => {}); };
-      popView = mount(ZoomView, { target: content, props: popProps });
-      const watching = popWatch = new AbortController();
-      w.addEventListener('pagehide', () => { if (popup === w) closePopup(); }, { signal: watching.signal });
-      watchPopup(w, content, failed, watching.signal);
-    } catch (err) {
-      console.error('Stream window failed', err);
-      failed();
-    }
-  }
-  function closePopup() {
-    popWatch?.abort();
-    popWatch = null;
-    if (popView) unmount(popView);
-    popView = null;
-    disposePopup?.();
-    disposePopup = null;
-    popup = null;
-    share.poppedOut = false;
-  }
-  function popIn() {
-    const w = popup;
-    closePopup();
-    w?.close();
-  }
+  const popOut = () => popup.show(focused);
   const yours = (kind: string) => kind === 'camera' ? t('stage.yourCamera') : t('stage.yourScreen');
   const watchingTitle = (kind: string | null) => kind === 'camera' ? t('stage.watchingCamera') : t('stage.watchingScreen');
   function tileTitle(stream: boolean, focusedTile: boolean, sharing: string | undefined, name: string, isSelf: boolean): string {
@@ -288,12 +251,12 @@
     const stream = focused;
     const title = focus === self?.session ? yours(focusKind) : focusUser ? store.displayName(focusUser) : t('stage.screenShare');
     if (!popped) return;
-    if (!stream) return popIn();
-    if (popProps.stream !== stream) popProps.stream = stream;
-    popProps.mirror = focusMirror;
-    if (popup) popup.document.title = `${title} - mumh5`;
+    if (!stream) return popup.close();
+    if (popup.props.stream !== stream) popup.props.stream = stream;
+    popup.props.mirror = focusMirror;
+    popup.title(title);
   });
-  $effect(() => () => popIn());
+  $effect(() => () => popup.close());
 </script>
 
 {#if share.error}<div class="bar bad" role="alert"><span>{statusText(share.error)}</span><button class="btn" onclick={() => (share.error = '')}>{t('common.dismiss')}</button></div>{/if}
@@ -328,7 +291,7 @@
             aria-label={t('stage.volume')} title={t('stage.volume')} />
         {/if}
         {#if popped}
-          <button class="btn small" onclick={popIn}>{t('stage.bringBack')}</button>
+          <button class="btn small" onclick={() => popup.close()}>{t('stage.bringBack')}</button>
         {:else}
           <button class="icon-btn" title={t('stage.popOut')} aria-label={t('stage.popOut')} onclick={popOut}><Icon name="popout" size={16} /></button>
           <button class="icon-btn" title={t('common.fullScreen')} aria-label={t('common.fullScreen')} onclick={fullscreen}><Icon name="expand" size={16} /></button>
@@ -411,13 +374,13 @@
     {/if}
   </section>
 {:else if visible && self}
-  <section class="stage" class:meeting={!!focused} class:collapsed aria-label={t('stage.voiceChannel')}
+  <section class="stage" class:meeting={!!focused} class:collapsed aria-label={t('stage.voiceChannel')} bind:this={stage}
     style:height={collapsed || (focused && popped) ? undefined : `${focused ? meetingHeight : tilesHeight}px`}>
     {#if !collapsed && !(focused && popped)}
       {#if focused}
-        <ResizeHandle bind:width={meetingHeight} edge="bottom" min={240} max={maxHeight} initial={460} storageKey="mumh5.stageHeightMeeting" label={t('stage.resizeMeeting')} />
+        <ResizeHandle bind:width={meetingHeight} edge="bottom" min={240} max={maxHeight} {room} initial={460} storageKey="mumh5.stageHeightMeeting" label={t('stage.resizeMeeting')} />
       {:else}
-        <ResizeHandle bind:width={tilesHeight} edge="bottom" min={110} max={maxHeight} initial={210} storageKey="mumh5.stageHeight" label={t('stage.resizeTiles')} />
+        <ResizeHandle bind:width={tilesHeight} edge="bottom" min={110} max={maxHeight} {room} initial={210} storageKey="mumh5.stageHeight" label={t('stage.resizeTiles')} />
       {/if}
     {/if}
     <header>
@@ -504,7 +467,7 @@
   .bar { flex: none; display: flex; align-items: center; gap: 8px; padding: 6px 12px; font-size: 13px; background: var(--bg-1); border-bottom: 1px solid var(--line); }
   .bar span { flex: 1; min-width: 0; }
   .bar.bad { color: var(--danger); }
-  .btn.small, .bar .btn { padding: 4px 10px; font-size: 12px; flex: none; }
+  .bar .btn { padding: 4px 10px; font-size: 12px; flex: none; }
   .status { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--speaking); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; margin-right: 4px; }
 
   /* Meeting view: the chosen picture large, everyone in one row below */

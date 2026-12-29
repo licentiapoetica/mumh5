@@ -1,4 +1,4 @@
-import { app, BaseWindow, BrowserWindow, WebContentsView, desktopCapturer, dialog, ipcMain, net, screen, shell, session, systemPreferences, type BrowserWindowConstructorOptions, type Rectangle, type WebContents } from 'electron';
+import { app, BaseWindow, BrowserWindow, WebContentsView, desktopCapturer, dialog, ipcMain, net, protocol, screen, shell, session, systemPreferences, type BrowserWindowConstructorOptions, type Rectangle, type WebContents } from 'electron';
 import { promises as fs, readFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -21,8 +21,14 @@ import type { DesktopFrame } from '../src/lib/theme-plugin.ts';
 import type { WindowFrameState } from '../src/lib/native.ts';
 import { watchKWinSnap } from './kwin-snap.ts';
 import { watchX11Snap } from './x11-snap.ts';
+import { AddonStore } from './addons.ts';
+import { appIpc, PopupGate } from './app-ipc.ts';
+import { ADDON_SCHEME } from '../src/core/addon.ts';
+import { DEFAULT_KEY_SIZE, checkKeySize } from '../src/core/key-size.ts';
 
 const devUrl = process.env.VITE_DEV_SERVER_URL;
+
+const ipc = appIpc(ipcMain, () => mainView?.webContents);
 
 // Two copies on one profile wait seconds for each other's storage lock before the page can draw,
 // and the later one loses what it saves. Dev runs get their own profile, so they can stay open
@@ -57,14 +63,14 @@ let savedStateStore: SavedState | null = null;
 const savedState = () => (savedStateStore ??= new SavedState(app.getPath('userData')));
 
 // Answers null or false on failure, and the renderer keeps using localStorage
-ipcMain.on('state:sync', (e, key: unknown, local: unknown, merge: unknown) => {
+ipc.on('state:sync', (e, key: unknown, local: unknown, merge: unknown) => {
   try {
     e.returnValue = isSavedKey(key) && (local === null || isSavedValue(local)) ? savedState().sync(key, local, merge === true) : null;
   } catch {
     e.returnValue = null;
   }
-});
-ipcMain.on('state:write', (e, key: unknown, raw: unknown) => {
+}, true);
+ipc.on('state:write', (e, key: unknown, raw: unknown) => {
   try {
     if (!isSavedKey(key) || !isSavedValue(raw)) throw new Error('Invalid saved state');
     savedState().write(key, raw);
@@ -72,15 +78,15 @@ ipcMain.on('state:write', (e, key: unknown, raw: unknown) => {
   } catch {
     e.returnValue = false;
   }
-});
+}, true);
 
 let soundStore: SoundStore | null = null;
 const soundFiles = () => (soundStore ??= new SoundStore(app.getPath('userData')));
-ipcMain.handle('sounds:load', () => soundFiles().load());
-ipcMain.handle('sounds:save', (_e, settings: unknown) => soundFiles().save(settings));
-ipcMain.handle('sounds:read', (_e, key: string) => soundFiles().read(key));
-ipcMain.handle('sounds:write', (_e, key: string, bytes: Uint8Array) => soundFiles().write(key, bytes));
-ipcMain.handle('sounds:remove', (_e, key: string) => soundFiles().remove(key));
+ipc.handle('sounds:load', () => soundFiles().load());
+ipc.handle('sounds:save', (_e, settings: unknown) => soundFiles().save(settings), true);
+ipc.handle('sounds:read', (_e, key: string) => soundFiles().read(key));
+ipc.handle('sounds:write', (_e, key: string, bytes: Uint8Array) => soundFiles().write(key, bytes));
+ipc.handle('sounds:remove', (_e, key: string) => soundFiles().remove(key));
 
 // ─── Mumble TLS connections, one per renderer request ─────────────────────────
 
@@ -94,20 +100,20 @@ const conns = new Map<string, Conn>();
 
 // ─── Identities (client certificates) ─────────────────────────────────────────
 
-ipcMain.handle('identities:list', () => identities().list());
-ipcMain.handle('identities:create', (_e, name: string, email: string) => identities().create(String(name), String(email ?? '')));
-ipcMain.handle('identities:import', (_e, bytes: Uint8Array, password: string, name: string) =>
+ipc.handle('identities:list', () => identities().list());
+ipc.handle('identities:create', (_e, name: string, keyBits: unknown) => identities().create(String(name), checkKeySize(keyBits ?? DEFAULT_KEY_SIZE)));
+ipc.handle('identities:import', (_e, bytes: Uint8Array, password: string, name: string) =>
   identities().importP12(new Uint8Array(bytes), String(password ?? ''), String(name ?? '')));
-ipcMain.handle('identities:findMumble', () => identities().findMumbleCertificate().then(f => f && { name: f.name }));
-ipcMain.handle('identities:importMumble', (_e, name: string) => identities().importFromMumble(String(name ?? '')));
-ipcMain.handle('identities:setDefault', (_e, id: string) => identities().setDefault(String(id)));
-ipcMain.handle('identities:rename', (_e, id: string, name: string) => identities().rename(String(id), String(name)));
-ipcMain.handle('identities:remove', (_e, id: string) => identities().remove(String(id)));
-ipcMain.handle('identities:finishSetup', () => identities().finishSetup());
+ipc.handle('identities:findMumble', () => identities().findMumbleCertificate().then(f => f && { name: f.name }));
+ipc.handle('identities:importMumble', (_e, name: string) => identities().importFromMumble(String(name ?? '')));
+ipc.handle('identities:setDefault', (_e, id: string) => identities().setDefault(String(id)));
+ipc.handle('identities:rename', (_e, id: string, name: string) => identities().rename(String(id), String(name)));
+ipc.handle('identities:remove', (_e, id: string) => identities().remove(String(id)));
+ipc.handle('identities:finishSetup', () => identities().finishSetup());
 
 // Saves a password-protected .p12 backup where the user chooses; returns the path or null
 // words: the dialog in the app's language
-ipcMain.handle('identities:export', async (e, id: string, password: string, words?: { title?: string; filter?: string }) => {
+ipc.handle('identities:export', async (e, id: string, password: string, words?: { title?: string; filter?: string }) => {
   const { bytes, name } = await identities().exportP12(String(id), String(password ?? ''));
   const win = windowFor(e.sender);
   const opts = {
@@ -122,7 +128,7 @@ ipcMain.handle('identities:export', async (e, id: string, password: string, word
 });
 
 // The renderer picks the connection id and subscribes before calling open, so no event can be missed
-ipcMain.handle('mumble:open', async (e, connId: string, host: string, port: number, identityId?: string) => {
+ipc.handle('mumble:open', async (e, connId: string, host: string, port: number, identityId?: string) => {
   if (typeof connId !== 'string' || conns.has(connId)) throw new Error('Invalid connection id');
   const id = await identities().get(identityId);
   const owner = e.sender;
@@ -156,7 +162,7 @@ ipcMain.handle('mumble:open', async (e, connId: string, host: string, port: numb
   owner.once('destroyed', () => conn.close());
 });
 
-ipcMain.on('mumble:send', (e, connId: string, bytes: Uint8Array) => {
+ipc.on('mumble:send', (e, connId: string, bytes: Uint8Array) => {
   const conn = conns.get(connId);
   if (conn && conn.owner === e.sender) conn.send(bytes);
 });
@@ -166,13 +172,13 @@ const ownUdp = (e: Electron.IpcMainEvent | Electron.IpcMainInvokeEvent, connId: 
   const conn = conns.get(connId);
   return conn && conn.owner === e.sender ? conn.udp : undefined;
 };
-ipcMain.on('mumble:udpSetup', (e, connId: string, key: Uint8Array, cn: Uint8Array, sn: Uint8Array, protobuf: boolean) =>
+ipc.on('mumble:udpSetup', (e, connId: string, key: Uint8Array, cn: Uint8Array, sn: Uint8Array, protobuf: boolean) =>
   ownUdp(e, connId)?.setup(new Uint8Array(key), new Uint8Array(cn), new Uint8Array(sn), !!protobuf));
-ipcMain.on('mumble:udpNonce', (e, connId: string, sn: Uint8Array) => ownUdp(e, connId)?.setServerNonce(new Uint8Array(sn)));
-ipcMain.on('mumble:udpSend', (e, connId: string, bytes: Uint8Array) => ownUdp(e, connId)?.send(new Uint8Array(bytes)));
-ipcMain.handle('mumble:udpClientNonce', (e, connId: string) => ownUdp(e, connId)?.clientNonce() ?? null);
+ipc.on('mumble:udpNonce', (e, connId: string, sn: Uint8Array) => ownUdp(e, connId)?.setServerNonce(new Uint8Array(sn)));
+ipc.on('mumble:udpSend', (e, connId: string, bytes: Uint8Array) => ownUdp(e, connId)?.send(new Uint8Array(bytes)));
+ipc.handle('mumble:udpClientNonce', (e, connId: string) => ownUdp(e, connId)?.clientNonce() ?? null);
 
-ipcMain.on('mumble:close', (e, connId: string) => {
+ipc.on('mumble:close', (e, connId: string) => {
   const conn = conns.get(connId);
   if (conn && conn.owner === e.sender) conn.close();
 });
@@ -183,7 +189,7 @@ function ownedConnection(owner: WebContents, connId: string): Conn | undefined {
   return conn?.owner === owner ? conn : undefined;
 }
 
-ipcMain.handle('mumpeer:open', async (e, connId: string, rid: unknown, address: unknown, token: unknown, lowSide: unknown) => {
+ipc.handle('mumpeer:open', async (e, connId: string, rid: unknown, address: unknown, token: unknown, lowSide: unknown) => {
   const conn = ownedConnection(e.sender, connId);
   const endpoint = relayEndpoint(address);
   if (!conn?.udp || !isRequestId(rid) || !endpoint || !isRelayToken(token) || typeof lowSide !== 'boolean') {
@@ -198,26 +204,26 @@ ipcMain.handle('mumpeer:open', async (e, connId: string, rid: unknown, address: 
   await link.ready;
 });
 
-ipcMain.handle('mumpeer:turn', (e, connId: string, rid: string, lane: number) => {
+ipc.handle('mumpeer:turn', (e, connId: string, rid: string, lane: number) => {
   const relay = ownedConnection(e.sender, connId)?.relays.get(rid);
   if (!relay || (lane !== 0 && lane !== 1)) throw new Error('The mumpeer allocation is unavailable');
   return relay.link.turn(lane, relay.lowSide);
 });
 
-ipcMain.on('mumpeer:closeLane', (e, connId: string, rid: string, lane: number) => {
+ipc.on('mumpeer:closeLane', (e, connId: string, rid: string, lane: number) => {
   ownedConnection(e.sender, connId)?.relays.get(rid)?.link.closeLane(lane);
 });
 
-ipcMain.on('mumpeer:close', (e, connId: string, rid: string) => {
+ipc.on('mumpeer:close', (e, connId: string, rid: string) => {
   ownedConnection(e.sender, connId)?.relays.get(rid)?.link.close();
 });
 
 // Parses DER certificates (e.g. a user's chain from UserStats) for the viewer
-ipcMain.handle('certs:describe', (_e, ders: Uint8Array[]) =>
+ipc.handle('certs:describe', (_e, ders: Uint8Array[]) =>
   (Array.isArray(ders) ? ders.slice(0, 8) : []).flatMap(d => { try { return [describeCert(Buffer.from(d))]; } catch { return []; } }));
 
 // Edit commands for the renderer's context menu (clipboard access goes through the browser engine)
-ipcMain.on('edit:action', (e, action: string, arg?: unknown) => {
+ipc.on('edit:action', (e, action: string, arg?: unknown) => {
   const wc = e.sender;
   switch (action) {
     case 'undo': return wc.undo();
@@ -233,10 +239,10 @@ ipcMain.on('edit:action', (e, action: string, arg?: unknown) => {
   }
 });
 
-ipcMain.handle('publist:fetch', (_e, url: string) => fetchPublicListWith(u => net.fetch(u), String(url)));
-ipcMain.handle('publist:ping', (_e, host: string, port: number) => pingServer(String(host), Number(port)));
+ipc.handle('publist:fetch', (_e, url: string) => fetchPublicListWith(u => net.fetch(u), String(url)));
+ipc.handle('publist:ping', (_e, host: string, port: number) => pingServer(String(host), Number(port)));
 
-ipcMain.handle('preview:fetch', (_e, url: string) => fetchLinkPreview(String(url).slice(0, 2048)));
+ipc.handle('preview:fetch', (_e, url: string) => fetchLinkPreview(String(url).slice(0, 2048)));
 
 // ─── Screen sharing ───────────────────────────────────────────────────────────
 // The renderer lists the sources, the user picks one, and the next getDisplayMedia call gets it.
@@ -247,19 +253,19 @@ let pickedSource: string | null = null;
 
 // Sound: PipeWire on Linux (one program or everything but this app), system loopback on Windows
 const shareAudio = new ShareAudio(() => app.getAppMetrics().map(m => m.pid));
-ipcMain.handle('share:info', async () => ({
+ipc.handle('share:info', async () => ({
   portal: onWayland(),
   audio: process.platform === 'win32' ? 'loopback' : (await pipewireAvailable()) ? 'pipewire' : 'none',
   micLabel: VIRTUAL_MIC_LABEL
 }));
 // Colors: Chromium's pipette cannot read the screen on Wayland, so there the desktop's own picker is offered
-ipcMain.handle('color:canPick', () => onWayland());
+ipc.handle('color:canPick', () => onWayland());
 let picking: Promise<string | null> | null = null;
-ipcMain.handle('color:pick', () => (picking ??= pickColor().finally(() => { picking = null; })));
-ipcMain.handle('share:audioApps', () => shareAudio.apps().catch(() => []));
-ipcMain.handle('share:audioStart', (_e, target: AudioTarget) =>
+ipc.handle('color:pick', () => (picking ??= pickColor().finally(() => { picking = null; })));
+ipc.handle('share:audioApps', () => shareAudio.apps().catch(() => []));
+ipc.handle('share:audioStart', (_e, target: AudioTarget) =>
   shareAudio.start(target?.kind === 'app' ? { kind: 'app', name: String(target.name) } : { kind: 'all' }));
-ipcMain.handle('share:audioStop', () => shareAudio.stop());
+ipc.handle('share:audioStop', () => shareAudio.stop());
 // Chromium fetches spellcheck dictionaries from Google (redirector.gvt1.com) as soon as a session
 // exists, even with spellcheck off; only an empty language list stops it
 // Windows shows notifications only for an app with this id; the installer's shortcut carries the same
@@ -274,7 +280,7 @@ app.on('will-quit', () => { shareAudio.stop(); });
 
 // Names first (fast and dependable), thumbnails in a second call: grabbing the pictures can be
 // slow and, under X11, can come back with nothing.
-ipcMain.handle('share:sources', async (_e, thumbnails: boolean) => {
+ipc.handle('share:sources', async (_e, thumbnails: boolean) => {
   const wayland = onWayland();
   const size = thumbnails ? { width: 320, height: 180 } : { width: 0, height: 0 };
   const list = () => desktopCapturer.getSources({ types: ['screen', 'window'], thumbnailSize: size });
@@ -290,12 +296,12 @@ ipcMain.handle('share:sources', async (_e, thumbnails: boolean) => {
     sources: found.map(s => ({ id: s.id, name: s.name, thumbnail: s.thumbnail.isEmpty() ? '' : s.thumbnail.toDataURL() }))
   };
 });
-ipcMain.on('share:pick', (_e, id: string) => { pickedSource = String(id); });
+ipc.on('share:pick', (_e, id: string) => { pickedSource = String(id); });
 
-ipcMain.on('tray:update', (_e, state: tray.TrayState) => tray.update(state));
+ipc.on('tray:update', (_e, state: tray.TrayState) => tray.update(state));
 // A poke while the window is in the background: flash its taskbar entry and blink the tray icon until it is focused
 let wantsAttention = false;
-ipcMain.on('window:attention', e => {
+ipc.on('window:attention', e => {
   const win = windowFor(e.sender);
   if (!win || win.isFocused()) return;
   win.flashFrame(true);
@@ -313,7 +319,7 @@ ipcMain.on('window:attention', e => {
   win.once('closed', clear);
 });
 
-ipcMain.on('window:show', e => {
+ipc.on('window:show', e => {
   const win = windowFor(e.sender);
   if (!win) return;
   if (win.isMinimized()) win.restore();
@@ -327,7 +333,7 @@ ipcMain.on('window:show', e => {
 // the page into a new window without reloading it.
 interface Popup { name: string; win: BaseWindow; view: WebContentsView; mode: DesktopFrame; options: BrowserWindowConstructorOptions }
 const popups = new Map<string, Popup>();
-ipcMain.on('window:raise', (_e, name: string) => {
+ipc.on('window:raise', (_e, name: string) => {
   const win = popups.get(String(name))?.win;
   if (!win) return;
   if (win.isMinimized()) win.restore();
@@ -336,13 +342,13 @@ ipcMain.on('window:raise', (_e, name: string) => {
 });
 
 const isShown = (win: BaseWindow) => win.isVisible() && !win.isMinimized();
-ipcMain.handle('window:isShown', e => {
+ipc.handle('window:isShown', e => {
   const win = windowFor(e.sender);
   return !!win && isShown(win);
 });
 
-setupUpdater(state => mainView?.webContents.send('update:state', state));
-ipcMain.handle('platform:info', () => ({ os: process.platform, osVersion: os.release() }));
+setupUpdater(ipc, state => mainView?.webContents.send('update:state', state));
+ipc.handle('platform:info', () => ({ os: process.platform, osVersion: os.release() }));
 
 // ─── Window ────────────────────────────────────────────────────────────────────
 
@@ -416,10 +422,18 @@ function isMaximized(win: BaseWindow, mode: DesktopFrame) {
 
 const popupOptions = new Map<string, BrowserWindowConstructorOptions>([
   ['mumh5-stream', { width: 960, height: 600, minWidth: 320, minHeight: 200, backgroundColor: '#000000', title: 'mumh5' }],
+  ['mumh5-media', { width: 960, height: 640, minWidth: 360, minHeight: 240, backgroundColor: '#141518', title: 'mumh5' }],
   ['mumh5-settings', { width: 920, height: 820, minWidth: 360, minHeight: 420, backgroundColor: '#141518', title: 'Settings' }],
   ['mumh5-themes', { width: 460, height: 820, minWidth: 360, minHeight: 420, backgroundColor: '#141518', title: 'Theme creator' }],
   ['mumh5-roles', { width: 980, height: 760, minWidth: 360, minHeight: 420, backgroundColor: '#141518', title: 'Roles and members' }]
 ]);
+
+// Announced by the page right before it opens one (AppWindow)
+const popupGate = new PopupGate();
+ipc.on('window:expect', (e, name: unknown) => {
+  popupGate.expect(String(name));
+  e.returnValue = true;
+});
 
 function windowFor(contents: WebContents): BaseWindow | null {
   if (mainView?.webContents === contents) return mainWindow;
@@ -440,8 +454,7 @@ function reportFrame() {
   contents.send('window:frame', windowFrameState(mainWindow, frameMode));
 }
 
-ipcMain.on('window:setFrameMode', (e, mode: unknown) => {
-  if (e.sender !== mainView?.webContents || e.senderFrame !== e.sender.mainFrame) return;
+ipc.on('window:setFrameMode', (_e, mode: unknown) => {
   if (mode !== 'system' && mode !== 'custom' && mode !== 'transparent') return;
   if (mode !== requestedFrameMode) fs.writeFile(frameFile(), JSON.stringify({ mode })).catch(() => {});
   requestedFrameMode = mode;
@@ -450,14 +463,13 @@ ipcMain.on('window:setFrameMode', (e, mode: unknown) => {
   switchPopups();
 });
 
-ipcMain.handle('window:popupFrame', (e, name: unknown) => {
-  if (e.sender !== mainView?.webContents || e.senderFrame !== e.sender.mainFrame || typeof name !== 'string') return null;
+ipc.handle('window:popupFrame', (_e, name: unknown) => {
+  if (typeof name !== 'string') return null;
   const popup = popups.get(name);
   return popup ? windowFrameState(popup.win, popup.mode) : null;
 });
 
-ipcMain.on('window:frameControl', (e, action: unknown, name: unknown) => {
-  if (e.sender !== mainView?.webContents || e.senderFrame !== e.sender.mainFrame) return;
+ipc.on('window:frameControl', (_e, action: unknown, name: unknown) => {
   const target = typeof name === 'string' ? popups.get(name) : name === undefined ? { win: mainWindow, mode: frameMode } : null;
   if (!target?.win || target.mode === 'system') return;
   const { win, mode } = target;
@@ -713,6 +725,14 @@ function switchPopups() {
   }
 }
 
+// Player add-ons run under a scheme of their own, which has to be known before the app is ready
+protocol.registerSchemesAsPrivileged([{ scheme: ADDON_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } }]);
+let addonStore: AddonStore | undefined;
+const addons = () => (addonStore ??= new AddonStore(app.getPath('userData')));
+ipc.handle('addons:list', () => addons().list());
+ipc.handle('addons:add', (_e, source: unknown) => (typeof source === 'string' ? addons().add(source) : null));
+ipc.handle('addons:remove', (_e, id: unknown) => (typeof id === 'string' ? addons().remove(id) : undefined));
+
 function createWindow() {
   const view = new WebContentsView({
     webPreferences: {
@@ -737,7 +757,7 @@ function createWindow() {
   // Links from chat open in the system browser, never inside the app
   contents.setWindowOpenHandler(({ url, frameName }) => {
     const options = popupOptions.get(frameName);
-    if (options && (url === 'about:blank' || url === '')) {
+    if (options && (url === 'about:blank' || url === '') && popupGate.take(frameName)) {
       return { action: 'allow', createWindow: created => openPopup(frameName, options, created) };
     }
     if (/^https?:\/\//i.test(url)) shell.openExternal(url);
@@ -779,6 +799,8 @@ app.whenReady().then(async () => {
     if (!details.requestHeaders.Referer) details.requestHeaders.Referer = 'https://mumh5.app/';
     cb({ requestHeaders: details.requestHeaders });
   });
+
+  protocol.handle(ADDON_SCHEME, request => addons().serve(request.url));
 
   session.defaultSession.setDisplayMediaRequestHandler((request, callback) => {
     const source = screenSources.find(s => s.id === pickedSource);

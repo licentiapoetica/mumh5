@@ -3,7 +3,7 @@
   import { store } from '../lib/settings.svelte.ts';
 
   // src: the person's picture (an object URL); the letter shows without one or when it cannot be decoded
-  // keep: the picture is the point here (chat, members, profiles, voice tiles), so the sphere setting does not replace it
+  // keep: the picture is the point here (chat, profiles, voice tiles), so the sphere setting does not replace it
   let { name, size = 32, speaking = false, src = null, keep = false }: { name: string; size?: number; speaking?: boolean; src?: string | null; keep?: boolean } = $props();
 
   const hue = $derived([...name].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7) % 360);
