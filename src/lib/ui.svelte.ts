@@ -74,6 +74,8 @@ class Ui {
   addServer = $state<{ host?: string; port?: number; label?: string } | null>(null);
   // A saved server being edited, from its context menu
   editServer = $state<SavedServer | null>(null);
+  // The saved server whose icon is being picked from the emoji, from its context menu
+  serverEmoji = $state.raw<{ id: string; anchor: HTMLElement } | null>(null);
   // Channel dialog: create a subchannel of `parent`, or edit channel `id`
   channelDialog = $state<{ mode: 'create'; parent: number } | { mode: 'edit'; id: number; tab?: 'general' | 'permissions' | 'groups' | 'media' } | null>(null);
   // Queue, library and playlists of a channel's media player

@@ -133,7 +133,7 @@ try {
   await page.waitForFunction(v => (document.getElementById('c-host') as HTMLSelectElement)?.value === v, `${host}:${port}`);
   assert.equal(await page.getByLabel('Label').inputValue(), 'Test Server');
   await page.getByLabel('Username').fill(name);
-  await page.getByRole('button', { name: 'Save and connect' }).click();
+  await page.locator('.modal footer').getByRole('button', { name: 'Connect', exact: true }).click();
   await page.getByText(/Connected/).first().waitFor();
   await page.locator('.sidebar').getByText('bob').waitFor();
   assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('mumh5.servers')!).length), 1, 'the default server was added once');
@@ -217,7 +217,7 @@ try {
   await page.locator('.rail .tile[title^="Test Server"]').click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Edit...' }).click();
   await page.getByLabel('Connect when mumh5 starts').check();
-  await page.getByRole('button', { name: 'Save and connect' }).click();
+  await page.locator('.modal footer').getByRole('button', { name: 'Connect', exact: true }).click();
   await page.getByText(/Connected/).first().waitFor();
   await page.reload();
   await page.getByText(/Connected/).first().waitFor();
@@ -310,7 +310,7 @@ try {
   assert.equal(await page2.evaluate(() => localStorage.getItem('mumh5.servers')), '[]');
   await page2.getByRole('button', { name: 'Show servers' }).click();
   await page2.getByTitle('Add a server').click();
-  await page2.getByRole('button', { name: 'Save and connect' }).click();
+  await page2.locator('.modal footer').getByRole('button', { name: 'Connect', exact: true }).click();
   await page2.getByText(/Connected/).first().waitFor();
 
   // Talking with the built-in codec: its packets are real Opus, checked by decoding them here

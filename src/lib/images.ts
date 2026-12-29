@@ -115,11 +115,35 @@ export async function makeServerIcon(file: File, size = 128): Promise<string> {
   ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(bmp, (bmp.width - side) / 2, (bmp.height - side) / 2, side, side, 0, 0, size, size);
   bmp.close();
+  return iconUri(canvas);
+}
+
+function iconUri(canvas: HTMLCanvasElement): string {
   const webp = canvas.toDataURL('image/webp', 0.85);
   // Browsers without WebP encoding fall back to PNG
   return webp.startsWith('data:image/webp') ? webp : canvas.toDataURL('image/png');
 }
 
+// An emoji as a server icon: drawn once to a picture, so it is stored and shown like any other icon
+export function makeEmojiIcon(emoji: string, size = 128): string {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  const font = (px: number) => `${px}px 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', sans-serif`;
+  const measure = () => {
+    const m = ctx.measureText(emoji);
+    return { m, w: m.actualBoundingBoxLeft + m.actualBoundingBoxRight, h: m.actualBoundingBoxAscent + m.actualBoundingBoxDescent };
+  };
+  // Emoji fonts differ in size and baseline, so the drawn shape is measured: it fills 3/4 and sits in the middle
+  ctx.font = font(size / 2);
+  const first = measure();
+  ctx.font = font((size / 2) * (size * 0.75) / Math.max(first.w, first.h, 1));
+  const { m, w, h } = measure();
+  // Only for emoji the system has no color picture of
+  ctx.fillStyle = getComputedStyle(document.body).color;
+  ctx.fillText(emoji, (size - w) / 2 + m.actualBoundingBoxLeft, (size - h) / 2 + m.actualBoundingBoxAscent);
+  return iconUri(canvas);
+}
 
 // A profile picture: square, cut from the middle, small enough for the server's image limit.
 // PNG keeps transparency when it fits; otherwise JPEG on a dark background. Both formats are

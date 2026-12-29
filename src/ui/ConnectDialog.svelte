@@ -3,7 +3,10 @@
   import { store, type SavedServer } from '../lib/settings.svelte.ts';
   import { sessions } from '../lib/session.svelte.ts';
   import { identities } from '../lib/identities.svelte.ts';
-  import { makeServerIcon } from '../lib/images.ts';
+  import PickColor from './PickColor.svelte';
+  import { tileStyle } from '../lib/server-menu.ts';
+  import EmojiPicker from './EmojiPicker.svelte';
+  import { makeEmojiIcon, makeServerIcon } from '../lib/images.ts';
   import { isWeb } from '../lib/native.ts';
   import { proxyInfo } from '../lib/web.svelte.ts';
   import { t } from '../lib/i18n.svelte.ts';
@@ -34,8 +37,11 @@
     if (next && (!username.trim() || username === suggested)) username = suggested = next;
   }
   let icon = $state(initial?.icon ?? '');
+  let color = $state(initial?.color ?? '');
   let iconError = $state('');
   let iconPicker: HTMLInputElement;
+  let emojiButton = $state<HTMLButtonElement>();
+  let emojiOpen = $state(false);
 
   // In the browser the proxy decides which servers can be reached; offer those instead of free text
   const listed = $derived(isWeb && !proxyInfo.any ? proxyInfo.servers : null);
@@ -70,18 +76,43 @@
     let h = host.trim(), p = Number(port);
     const m = /^(.+):(\d+)$/.exec(h);
     if (m && !h.includes(']')) { h = m[1]; p = Number(m[2]); }
-    return { id: initial?.id ?? crypto.randomUUID(), label: label.trim() || h, host: h, port: p, username: username.trim(), password, autoReconnect, autoConnect, identityId: identityId || undefined, icon: icon || undefined };
+    return { id: initial?.id ?? crypto.randomUUID(), label: label.trim() || h, host: h, port: p, username: username.trim(), password, autoReconnect, autoConnect, identityId: identityId || undefined, icon: icon || undefined, color: color || undefined };
   }
 
-  function saveAndConnect(e: SubmitEvent) {
-    e.preventDefault();
-    if (!valid) return;
+  // svelte-ignore state_referenced_locally
+  const live = !!initial && sessions.byServer(initial.id)?.status === 'connected';
+
+  function save() {
+    const s = build();
+    store.upsertServer(s);
+    sessions.byServer(s.id)?.serverSaved(s);
+    onclose();
+  }
+
+  function connect() {
     const s = build();
     store.upsertServer(s);
     // Reconnect with the new settings if it was connected
     if (sessions.byServer(s.id)) sessions.close(s.id);
     sessions.open(s);
     onclose();
+  }
+
+  // Both buttons submit, so the browser checks the fields; Enter takes the main one:
+  // Save for a saved server, Connect for a new one
+  function submit(e: SubmitEvent) {
+    e.preventDefault();
+    if (!valid) return;
+    const action = (e.submitter as HTMLButtonElement | null)?.value || (initial ? 'save' : 'connect');
+    if (action === 'save') save();
+    else connect();
+  }
+
+  // Enter would press the first submit button, whichever is the main one
+  function enter(e: KeyboardEvent) {
+    if (e.key !== 'Enter' || e.isComposing || !(e.target instanceof HTMLInputElement)) return;
+    e.preventDefault();
+    e.target.form?.requestSubmit();
   }
 
   function remove() {
@@ -92,8 +123,9 @@
   }
 </script>
 
-<Modal title={initial ? t('connect.edit') : t('home.addServer')} {onclose}>
-  <form id="connect" onsubmit={saveAndConnect}>
+<Modal title={initial ? t('connect.edit') : t('home.addServer')} {onclose} width={500}>
+  <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+  <form id="connect" onsubmit={submit} onkeydown={enter}>
     {#if listed}
       <label for="c-host">{t('access.group.server')}</label>
       <select id="c-host" value={pick} onchange={e => choose(e.currentTarget.value)}>
@@ -126,28 +158,42 @@
     <input id="c-label" bind:value={label} placeholder={host || t('connect.myServer')} />
     <label for="c-icon">{t('roles.icon')} <span class="opt">{t('settings.optional')}</span></label>
     <div class="icon-row">
-      <span class="preview">
+      <span class="preview" style={tileStyle(color)}>
         {#if icon}<img src={icon} alt="" />{:else}{(label || host || '?').trim().slice(0, 2).toUpperCase()}{/if}
       </span>
       <button id="c-icon" type="button" class="btn" onclick={() => iconPicker.click()}>{icon ? t('background.change') : t('background.choose')}</button>
+      <button bind:this={emojiButton} type="button" class="btn" aria-haspopup="dialog" aria-expanded={emojiOpen} onclick={() => (emojiOpen = !emojiOpen)}>{t('composer.emoji')}</button>
       {#if icon}<button type="button" class="btn" onclick={() => (icon = '')}>{t('common.remove')}</button>{/if}
       <input bind:this={iconPicker} type="file" accept="image/*" hidden onchange={pickIcon} />
     </div>
     {#if iconError}<p class="err">{iconError}</p>{/if}
+    <label for="c-color">{t('connect.color')} <span class="opt">{t('settings.optional')}</span></label>
+    <div class="icon-row">
+      <!-- The theme's grey while nothing is chosen -->
+      <input id="c-color" type="color" value={color || '#222429'} oninput={e => (color = e.currentTarget.value)} />
+      <PickColor label={t('connect.pickColor')} onpick={c => (color = c)} />
+      {#if color}<button type="button" class="btn" onclick={() => (color = '')}>{t('connect.defaultColor')}</button>{/if}
+    </div>
   </form>
   {#snippet footer()}
     {#if initial}<button class="btn danger" onclick={remove}>{t('common.remove')}</button><span style="flex:1"></span>{/if}
     <button class="btn" onclick={onclose}>{t('common.cancel')}</button>
-    <button class="btn primary" type="submit" form="connect" disabled={!valid}>{t('connect.saveConnect')}</button>
+    <button class="btn" class:primary={!!initial} type="submit" form="connect" value="save" disabled={!valid} title={live ? t('connect.saveHint') : undefined}>{t('common.save')}</button>
+    <button class="btn go" type="submit" form="connect" value="connect" disabled={!valid} title={live ? t('connect.reconnectHint') : t('connect.connectHint')}>{t('home.connect')}</button>
   {/snippet}
 </Modal>
+{#if emojiOpen && emojiButton}
+  <EmojiPicker anchor={emojiButton} onpick={emoji => { icon = makeEmojiIcon(emoji); iconError = ''; emojiOpen = false; }}
+    onclose={refocus => { emojiOpen = false; if (refocus) emojiButton?.focus(); }} />
+{/if}
 
 <style>
   .row { display: flex; gap: 8px; }
   .port { width: 100px; flex: none; }
-  .icon-row { display: flex; align-items: center; gap: 8px; }
+  .icon-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
   .preview { width: 44px; height: 44px; flex: none; display: flex; align-items: center; justify-content: center; background: var(--bg-3); font-weight: 700; overflow: hidden; }
   .preview img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  input[type="color"] { width: 64px; padding: 4px; }
   .note { margin: 6px 0 0; font-size: 13px; color: var(--text-dim); }
   .err { color: var(--danger); font-size: 13px; margin: 6px 0 0; }
   .opt { text-transform: none; font-weight: 400; letter-spacing: 0; color: var(--text-faint); }

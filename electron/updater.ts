@@ -74,6 +74,15 @@ function set(next: Partial<InstallState>): void {
   reportState(state);
 }
 
+// The version already downloaded while the feed is asked for a newer one, else empty
+let held = '';
+
+// A failed question to the feed leaves a downloaded build ready; only the reason is added
+function fail(e: unknown): void {
+  const error = e instanceof Error ? e.message : String(e);
+  set(held ? { error } : { phase: 'error', error });
+}
+
 function configure(): AppUpdater {
   if (updater) return updater;
   // Reading builtinUpdater creates electron-updater's own (AppImage or Windows), so only if it is the one
@@ -96,7 +105,7 @@ function configure(): AppUpdater {
   }
   autoUpdater.on('download-progress', p => set({ phase: 'downloading', percent: Math.round(p.percent) }));
   autoUpdater.on('update-downloaded', info => set({ phase: 'ready', percent: 100, version: info.version, error: '' }));
-  autoUpdater.on('error', e => set({ phase: 'error', error: e instanceof Error ? e.message : String(e) }));
+  autoUpdater.on('error', fail);
   return autoUpdater;
 }
 
@@ -108,13 +117,15 @@ async function download(changes: number): Promise<void> {
   if (!installSupported() || asking || state.phase === 'downloading') return;
   asking = true;
   const autoUpdater = configure();
-  const held = state.phase === 'ready' ? state.version : '';
+  held = state.phase === 'ready' ? state.version : '';
   const downloading: InstallState = { ...IDLE_INSTALL, phase: 'downloading', changes };
-  if (!held) set(downloading);
+  set(held ? { error: '' } : downloading);
   try {
     const found = await autoUpdater.checkForUpdates();
     if (held) {
       if (!found?.isUpdateAvailable || found.updateInfo.version === held) return set({ changes });
+      // From here the older file is given up: electron-updater clears it for the new one
+      held = '';
       set(downloading);
     }
     // The renderer saw a newer commit; the feed may not carry it yet (still publishing) or may
@@ -123,8 +134,9 @@ async function download(changes: number): Promise<void> {
     set({ version: found.updateInfo.version });
     await autoUpdater.downloadUpdate();
   } catch (e) {
-    set({ phase: 'error', error: e instanceof Error ? e.message : String(e) });
+    fail(e);
   } finally {
+    held = '';
     asking = false;
   }
 }

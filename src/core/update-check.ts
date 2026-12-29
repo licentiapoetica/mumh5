@@ -52,7 +52,7 @@ export interface InstallState {
   percent: number;  // 0 to 100 while downloading
   version: string;  // the build being downloaded or waiting to be installed
   changes: number;  // how many changes the check knew of when that download was asked for; more since then means a newer build
-  error: string;
+  error: string;    // with 'ready': asking for a newer build failed, the downloaded one can still be installed
 }
 
 export const IDLE_INSTALL: InstallState = { phase: 'idle', percent: 0, version: '', changes: 0, error: '' };

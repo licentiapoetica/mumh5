@@ -386,7 +386,7 @@ try {
   await page.getByLabel('Port').fill(port);
   assert.equal(await page.getByLabel('Username').inputValue(), 'alice', 'username suggested from the identity');
   await page.getByLabel('Label').fill('Test Server');
-  await page.getByRole('button', { name: 'Save and connect' }).click();
+  await page.locator('.modal footer').getByRole('button', { name: 'Connect', exact: true }).click();
   await page.getByText(/Connected/).first().waitFor();
   console.log('ok: connected');
   // The chat's title bar is solid, so a background starts under it, as under the voice tiles
@@ -1168,6 +1168,17 @@ try {
   await updateBar.getByRole('button', { name: 'Download and restart' }).click();
   await updateBar.getByText('The update is downloaded.').waitFor();
   assert.equal(installers(), 1);
+  // The feed cannot be read: the reason shows, and the downloaded one can still be installed
+  const feedInfo = process.platform === 'win32' ? 'latest.yml' : 'latest-linux.yml', feedText = feedFiles.get(feedInfo)!;
+  feedFiles.delete(feedInfo);
+  github.changes = 8;
+  await railUpdate.click();
+  await updateBar.getByRole('button', { name: 'Download and restart' }).click();
+  await updateBar.getByText('The update failed:').waitFor();
+  await updateBar.getByRole('button', { name: 'Restart to update' }).waitFor();
+  assert.deepEqual(await page.evaluate(async () => { const s = await (window as any).mumh5Native.updater.state(); return [s.phase, s.version]; }), ['ready', '99.0.0']);
+  assert.equal(installers(), 1);
+  feedFiles.set(feedInfo, feedText);
   // In the feed: it replaces the downloaded one
   publish('99.0.1');
   github.changes = 8;
@@ -3158,7 +3169,7 @@ try {
   await page.getByLabel('Port').fill(port);
   await page.getByLabel('Username').fill('alice-b');
   await page.getByLabel('Label').fill('Second');
-  await page.getByRole('button', { name: 'Save and connect' }).click();
+  await page.locator('.modal footer').getByRole('button', { name: 'Connect', exact: true }).click();
   await page.locator('.rail .tile.live').nth(1).waitFor();
   assert.equal(await page.locator('.rail .tile.live').count(), 2, 'both servers connected');
   const marker = (el: Element) => { const s = getComputedStyle(el, '::after'); return s.content !== 'none' ? s.backgroundColor : ''; };
@@ -3290,6 +3301,77 @@ try {
   assert.deepEqual(await icon.evaluate((i: HTMLImageElement) => [i.naturalWidth, i.naturalHeight, i.src.slice(0, 15)]), [128, 128, 'data:image/webp']);
   console.log('ok: custom server icon');
 
+  // An emoji as the icon, from the menu and from the server's dialog
+  const secondTile = page.locator('.rail .tile[title^="Second"]');
+  const pictureIcon = await icon.getAttribute('src');
+  await secondTile.click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Use emoji as icon...' }).click();
+  await emojiPop.getByLabel('Search emoji').fill('thumbs up');
+  await emojiPop.locator('.emoji-cell').first().click();
+  await emojiPop.waitFor({ state: 'detached' });
+  const emojiIcon = await icon.getAttribute('src');
+  assert.notEqual(emojiIcon, pictureIcon);
+  assert.match(emojiIcon ?? '', /^data:image\/(webp|png)/);
+  assert.ok(await icon.evaluate(async (el: HTMLImageElement) => {
+    await el.decode();
+    const c = document.createElement('canvas');
+    c.width = c.height = 128;
+    const ctx = c.getContext('2d')!;
+    ctx.drawImage(el, 0, 0);
+    const d = ctx.getImageData(0, 0, 128, 128).data;
+    let x0 = 128, x1 = 0, y0 = 128, y1 = 0;
+    for (let y = 0; y < 128; y++) for (let x = 0; x < 128; x++) if (d[(y * 128 + x) * 4 + 3] > 40) {
+      x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+    }
+    return Math.max(x1 - x0, y1 - y0) > 70 && x0 > 4 && y0 > 4 && x1 < 123 && y1 < 123
+      && Math.abs(x0 + x1 - 127) < 16 && Math.abs(y0 + y1 - 127) < 16;
+  }), 'the emoji is drawn, uncut and in the middle');
+  if (process.env.SHOTS_DIR) await page.screenshot({ path: path.join(process.env.SHOTS_DIR, 'server-emoji-icon.png') });
+  await secondTile.click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Edit...' }).click();
+  const serverDialog = page.getByRole('dialog', { name: 'Edit server' });
+  await serverDialog.getByRole('button', { name: 'Emoji', exact: true }).click();
+  await emojiPop.getByLabel('Search emoji').press('Escape');
+  await emojiPop.waitFor({ state: 'detached' });
+  assert.ok(await serverDialog.isVisible(), 'Escape closes the picker, not the dialog');
+  await serverDialog.getByRole('button', { name: 'Emoji', exact: true }).click();
+  await emojiPop.getByLabel('Search emoji').fill('fire');
+  await emojiPop.locator('.emoji-cell').first().waitFor();
+  if (process.env.SHOTS_DIR) await page.screenshot({ path: path.join(process.env.SHOTS_DIR, 'server-emoji-dialog.png') });
+  await emojiPop.locator('.emoji-cell').first().click();
+  await emojiPop.waitFor({ state: 'detached' });
+  assert.notEqual(await serverDialog.locator('.preview img').getAttribute('src'), emojiIcon);
+  await serverDialog.locator('#c-color').fill('#ffcc00');
+  assert.equal(await serverDialog.locator('.preview').evaluate(el => getComputedStyle(el).backgroundColor), 'rgb(255, 204, 0)');
+  if (process.env.SHOTS_DIR) await page.screenshot({ path: path.join(process.env.SHOTS_DIR, 'server-color.png') });
+  // Save keeps the connection; Enter in a field does the same for a saved server
+  const secondSession = userState('alice-b')!.session;
+  await serverDialog.getByRole('button', { name: 'Save', exact: true }).click();
+  await serverDialog.waitFor({ state: 'detached' });
+  assert.notEqual(await icon.getAttribute('src'), emojiIcon, 'the icon is saved');
+  await page.waitForFunction(() => getComputedStyle(document.querySelector('.rail .tile[title^="Second"]')!).backgroundColor === 'rgb(255, 204, 0)');
+  for (const label of ['Second renamed', 'Second']) {
+    await secondTile.click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Edit...' }).click();
+    await serverDialog.getByLabel('Label').fill(label);
+    await serverDialog.getByLabel('Label').press('Enter');
+    await serverDialog.waitFor({ state: 'detached' });
+    await page.locator('.sidebar .title').getByText(label, { exact: true }).waitFor();
+  }
+  assert.equal(await secondTile.evaluate(el => el.classList.contains('live')), true);
+  assert.equal(userState('alice-b')?.session, secondSession, 'saving does not reconnect');
+  await secondTile.click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Edit...' }).click();
+  await serverDialog.getByRole('button', { name: 'Use default' }).click();
+  await serverDialog.getByRole('button', { name: 'Save', exact: true }).click();
+  await serverDialog.waitFor({ state: 'detached' });
+  assert.equal(await secondTile.getAttribute('style'), null, 'back to the usual background');
+  console.log('ok: a server keeps its own icon background, and saving does not reconnect');
+  await secondTile.click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Remove icon' }).click();
+  await icon.waitFor({ state: 'detached' });
+  console.log('ok: an emoji as server icon');
+
   // Disconnecting the voice server hands voice back and restores the earlier state
   await page.locator('.rail .tile[title^="Second"]').click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Disconnect' }).click();
@@ -3348,7 +3430,7 @@ try {
   await page.locator('.rail .tile[title^="Test Server"]').click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Edit...' }).click();
   await page.getByLabel('Username').fill(newName);
-  await page.getByRole('button', { name: 'Save and connect' }).click();
+  await page.locator('.modal footer').getByRole('button', { name: 'Connect', exact: true }).click();
   await until2('bob sees the new account with the chosen name', () => userState(newName)?.chosenName === 'Alice Display');
   await page.locator('.me .who strong', { hasText: 'Alice Display' }).waitFor();
   await chooseName('');
@@ -3392,7 +3474,7 @@ try {
       const before = userState(newName)!.session;
       await page.locator('.rail .tile[title^="Test Server"]').click({ button: 'right' });
       await page.getByRole('menuitem', { name: 'Edit...' }).click();
-      await page.getByRole('button', { name: 'Save and connect' }).click();
+      await page.locator('.modal footer').getByRole('button', { name: 'Connect', exact: true }).click();
       await until2('connected again', () => (userState(newName)?.session ?? before) !== before);
       await page.locator('.sidebar .status', { hasText: 'Connected' }).waitFor();
     };

@@ -586,7 +586,23 @@ export class Session {
   }
 
   reconnect(): void {
-    if (this.server) this.connect($state.snapshot(this.server) as SavedServer);
+    const server = this.savedServer();
+    if (server) this.connect(server);
+  }
+
+  // The entry as it is saved now: it may have been edited since this connection was made
+  private savedServer(): SavedServer | null {
+    const id = this.server?.id;
+    return $state.snapshot(store.servers.find(s => s.id === id) ?? this.server) as SavedServer | null;
+  }
+
+  // The entry was edited without connecting again. A live connection keeps the address and account
+  // it was made with; those come with the next one.
+  serverSaved(s: SavedServer): void {
+    if (!this.server) return;
+    this.server.label = s.label;
+    this.server.autoReconnect = s.autoReconnect;
+    if (s.autoReconnect === false && this.reconnectTimer !== null) this.cancelReconnect();
   }
 
   acceptCertificate(): void {
@@ -628,7 +644,7 @@ export class Session {
     else if (this.reconnectTimer !== null && this.server) {
       connLog.add(`${this.server.label}: retrying now`);
       this.clearRetry();
-      void this.connect($state.snapshot(this.server) as SavedServer, true);
+      void this.connect(this.savedServer()!, true);
     }
   }
 
@@ -652,13 +668,12 @@ export class Session {
     // A login that held for a minute was a working connection: start the backoff over. One that is
     // dropped right after login (a kick on join) keeps backing off, so Murmur's autoban never trips.
     if (this.syncedAt && Date.now() - this.syncedAt > 60_000) this.reconnectAttempts = 0;
-    const server = $state.snapshot(this.server) as SavedServer;
     this.reconnectDelay = Math.min(5 * 2 ** Math.min(this.reconnectAttempts++, 3), 30);
     this.reconnectTimer = setInterval(() => {
       this.reconnectDelay = (this.reconnectDelay ?? 1) - 1;
       if (this.reconnectDelay > 0) return;
       this.clearRetry();
-      void this.connect(server, true);
+      void this.connect(this.savedServer()!, true);
     }, 1000);
     return true;
   }
