@@ -35,13 +35,12 @@ async function start(name: string) {
   await page.getByRole('button', { name: /Create a new identity/ }).click();
   await page.getByLabel('Name', { exact: true }).fill(name);
   await page.getByRole('button', { name: 'Create', exact: true }).click();
-  await page.getByRole('button', { name: 'Skip for now' }).click();
   await page.getByRole('button', { name: 'Done' }).click();
   await page.getByRole('button', { name: 'Show servers' }).click();
   await page.getByTitle('Add a server').click();
   await page.getByLabel('Address').fill(host);
   await page.getByLabel('Port').fill(port);
-  await page.getByRole('button', { name: 'Save and connect' }).click();
+  await page.locator('.modal footer').getByRole('button', { name: 'Connect', exact: true }).click();
   await page.getByText(/Connected/).first().waitFor();
   return { app, page };
 }
