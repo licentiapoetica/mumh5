@@ -211,6 +211,33 @@ await Promise.all([
     });
     assert.deepEqual(sinks, { players: 1, calls: ['usb'] });
   }),
+  step('a silent microphone is a fault only while you can talk', async page => {
+    const seen = await page.evaluate(async () => {
+      const { voice, client, sleep, contexts } = window as any;
+      const c = client();
+      const set = (patch: object) => { Object.assign(c.self, patch); c.handlers.user(c.self); };
+      const look = () => ({ error: voice.error, asked: (window as any).asked.length, contexts: contexts.length });
+      // Every microphone gives exact zeros, as a headset muted on the device does
+      const media = navigator.mediaDevices, gum = media.getUserMedia.bind(media);
+      media.getUserMedia = async (o: any) => { const s = await gum(o); for (const track of s.getAudioTracks()) track.enabled = false; return s; };
+      c.self.selfMute = true;
+      voice.attach(c); await sleep(1500);
+      const start = look();
+      await sleep(7000);
+      const muted = look();
+      set({ selfMute: false }); await sleep(20000);
+      const talking = look();
+      set({ selfMute: true });
+      const mutedAgain = look();
+      return { start, muted, talking, mutedAgain, open: voice.micOpen };
+    });
+    assert.deepEqual(seen.muted, seen.start, 'muted: no error, the microphone and the engine are left alone');
+    assert.equal(seen.start.error, '');
+    assert.match(seen.talking.error, /only silence/, 'unmuted: reported');
+    assert.ok(seen.talking.asked > seen.muted.asked, 'after trying to open it again');
+    assert.equal(seen.mutedAgain.error, '', 'muting takes the error away');
+    assert.equal(seen.open, true);
+  }),
   step('the microphone test is not sent to the channel', async page => {
     const sent = await page.evaluate(async () => {
       const w = window as any, c = w.client();

@@ -808,7 +808,7 @@ class VoiceEngine {
     this.client = client;
     this.autoOpens = this.rebuilds = 0;
     // Kept through an engine restart (the silence steps go on), new for each connection
-    this.silence = new MicSilence();
+    this.resetSilence();
     this.wasSilent = this.silent();
     this.stats = { sent: 0, received: 0, decoded: 0, lost: 0 };
     this.unsubscribe = [
@@ -819,6 +819,7 @@ class VoiceEngine {
         const silent = this.silent();
         if (this.wasSilent && !silent) this.autoOpens = this.rebuilds = 0;
         this.wasSilent = silent;
+        if (!this.silenceMatters()) this.resetSilence();
         this.syncInput();
         this.syncDenoisePause();
       })
@@ -942,12 +943,24 @@ class VoiceEngine {
     }
   }
 
+  // Muted or deafened, a silent microphone is no fault: many headsets give exact zeros while muted on
+  // the device, and restarting the engine for it would interrupt the people you hear
+  private silenceMatters(): boolean {
+    return this.testing || !this.silent();
+  }
+
+  // Silence counts from the start again, and what was said about it is gone
+  private resetSilence(): void {
+    this.silence = new MicSilence();
+    if (this.inputError === t('voice.micSilent')) this.inputError = '';
+  }
+
   private async onSilence(report: ReturnType<MicSilence['frame']>): Promise<void> {
     if (report === 'reopen' || report === 'rebuild') {
-      const client = this.client, ctx = this.ctx;
+      const client = this.client, ctx = this.ctx, silence = this.silence;
       const found = await this.probe();
-      // Gone or replaced while probing
-      if (this.client !== client || this.ctx !== ctx) return;
+      // Gone, replaced or muted while probing
+      if (this.client !== client || this.ctx !== ctx || this.silence !== silence) return;
       if (report === 'reopen') {
         connLog.add(`microphone gives only silence (${found}), opening it again`);
         this.reopenNow();
@@ -1003,7 +1016,7 @@ class VoiceEngine {
     this.lastRms = rms;
     if (rms > 0) this.lastSoundAt = now;
     // A gain of zero makes the silence itself
-    if (this.micOpen && s.inputGain > 0) {
+    if (this.micOpen && s.inputGain > 0 && this.silenceMatters()) {
       const report = this.silence.frame(rms, now);
       if (report) void this.onSilence(report);
     }
@@ -1250,6 +1263,7 @@ class VoiceEngine {
 
   setTesting(on: boolean): void {
     this.testing = on;
+    if (!this.silenceMatters()) this.resetSilence();
     this.syncInput();
     this.syncDenoisePause();
     if (on) this.start();
