@@ -1,6 +1,7 @@
 //! Work with keys that visitors send. A file can ask for any amount of it (the iterations of a
 //! PKCS#12 backup, also inside its encrypted parts, or the size of a key), and OpenSSL cannot be
 //! interrupted, so it runs in a process of its own that is ended when it takes too long.
+use crate::names;
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use mumh5_core::identity::Identity;
@@ -130,15 +131,20 @@ pub fn worker() -> Result<()> {
     println!("{answer}");
     Ok(())
 }
+fn fresh(identity: &Identity) -> Result<Value> {
+    let mut made = certificates::fresh(identity)?;
+    names::by_line(&mut made["cert"])?;
+    Ok(made)
+}
 fn work(action: &str, v: &Value) -> Result<Value> {
     let text = |k: &str| v[k].as_str().unwrap_or("");
     match action {
-        "create" => certificates::fresh(&make(text("name"), &v["keyBits"])?),
+        "create" => fresh(&make(text("name"), &v["keyBits"])?),
         "import" => {
             let p12 = STANDARD.decode(text("p12"))?;
             let identity = certificates::import(&p12, text("password"))?;
             check(&identity)?;
-            certificates::fresh(&identity)
+            fresh(&identity)
         }
         "export" => {
             let identity = Identity {

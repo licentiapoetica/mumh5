@@ -2141,6 +2141,7 @@ export const de: Partial<Record<Key, string>> = {
   'reason.invalidRequest': 'Ungültige Verbindungsanfrage',
   'reason.private': 'Dieser Proxy verbindet sich nicht mit privaten Adressen',
   'reason.badP12': 'Die Datei konnte nicht geöffnet werden. Falsches Passwort oder kein PKCS#12-Zertifikat.',
+  'reason.keySlow': 'Der Proxy hat zu lange für die Identität gebraucht. Versuche es noch einmal.',
   'reason.keySize': 'Diese Schlüssellänge wird nicht unterstützt.',
   'reason.noKey': 'Die Datei enthält nicht sowohl ein Zertifikat als auch den privaten Schlüssel.',
   'reason.noMumbleCert': 'Kein Zertifikat des Mumble-Desktopclients gefunden.',

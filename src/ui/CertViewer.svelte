@@ -9,8 +9,8 @@
   let index = $state(0);
   const cert = $derived(chain[index]);
 
-  // "CN=foo\nO=bar" (the gateway writes "CN=foo, O=bar") -> [["CN","foo"],["O","bar"]]
-  const parts = (dn: string) => dn.split(/\n|, (?=[A-Za-z]+=)/).filter(Boolean).map(l => {
+  // "CN=foo\nO=bar" -> [["CN","foo"],["O","bar"]]
+  const parts = (dn: string) => dn.split('\n').filter(Boolean).map(l => {
     const i = l.indexOf('=');
     return [l.slice(0, i), l.slice(i + 1)];
   });
@@ -34,9 +34,10 @@
   {/if}
   {#if cert}
     <h3>{t('cert.subject')}</h3>
-    <dl>{#each parts(cert.subject) as [k, v] (k + v)}<dt>{names[k] ?? k}</dt><dd>{v}</dd>{/each}</dl>
+    <!-- No keys: a name may hold the same field twice -->
+    <dl>{#each parts(cert.subject) as [k, v]}<dt>{names[k] ?? k}</dt><dd>{v}</dd>{/each}</dl>
     <h3>{t('cert.issuer')} {#if cert.selfSigned}<span class="tag">{t('cert.selfSigned')}</span>{/if}</h3>
-    <dl>{#each parts(cert.issuer) as [k, v] (k + v)}<dt>{names[k] ?? k}</dt><dd>{v}</dd>{/each}</dl>
+    <dl>{#each parts(cert.issuer) as [k, v]}<dt>{names[k] ?? k}</dt><dd>{v}</dd>{/each}</dl>
     <h3>{t('cert.validity')} {#if expired}<span class="tag bad">{t('cert.expired')}</span>{/if}</h3>
     <dl>
       <dt>{t('cert.notBefore')}</dt><dd>{date(cert.validFrom)}</dd>

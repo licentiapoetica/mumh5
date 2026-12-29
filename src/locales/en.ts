@@ -2139,6 +2139,7 @@ export const en = {
   'reason.invalidRequest': 'Invalid connection request',
   'reason.private': 'This proxy does not connect to private addresses',
   'reason.badP12': 'Could not open the file. Wrong password, or not a PKCS#12 certificate.',
+  'reason.keySlow': 'The proxy took too long to process the identity. Try again.',
   'reason.keySize': 'This key size is not supported.',
   'reason.noKey': 'The file does not contain both a certificate and its private key.',
   'reason.noMumbleCert': 'No certificate from the desktop Mumble client was found.',

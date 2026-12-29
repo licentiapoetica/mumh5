@@ -94,6 +94,10 @@ try {
   await page.getByLabel('Password for the backup file').fill('backup-pass');
   await page.getByRole('button', { name: 'Download', exact: true }).click();
   await page.getByText(/^Saved to .*alice\.p12/).waitFor();
+  await page.getByRole('button', { name: 'View certificate' }).click();
+  const viewer = page.getByRole('dialog', { name: 'Certificate: alice' });
+  assert.deepEqual(await viewer.locator('dl').first().locator('dt, dd').allTextContents(), ['Common name', 'alice']);
+  await viewer.locator('footer').getByRole('button', { name: 'Close', exact: true }).click();
   const saved = path.join(downloads, 'alice.p12');
   for (let i = 0; i < 50 && !existsSync(saved + '.done'); i++) await new Promise(r => setTimeout(r, 100));
   assert.ok(existsSync(saved + '.done') && statSync(saved).size > 1000, 'backup file downloaded');
