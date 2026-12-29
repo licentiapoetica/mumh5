@@ -80,19 +80,28 @@ try {
   await page.getByText(/passed to the proxy at/).waitFor();
   await page.getByRole('button', { name: /Create a new identity/ }).click();
   await page.getByLabel('Name', { exact: true }).fill('alice');
+  await page.getByText('Advanced', { exact: true }).click();
+  await page.getByLabel('Key size').selectOption('3072');
   await page.getByRole('button', { name: 'Create', exact: true }).click();
-  // Backup: downloaded as a .p12 file
-  await page.getByLabel(/^Backup password/).fill('backup-pass');
-  await page.getByLabel('Repeat password').fill('backup-pass');
-  await page.getByRole('button', { name: 'Save backup...' }).click();
-  await page.getByText('Backup saved to your downloads as alice.p12').waitFor();
+  await page.getByRole('button', { name: 'Done' }).click();
+  await page.getByRole('dialog', { name: 'Identity ready' }).waitFor({ state: 'detached' });
+  // The steps below use the server list directly
+  await page.getByRole('button', { name: 'Show servers' }).click();
+  // Backup, from Settings: downloaded as a .p12 file
+  await page.getByTitle('Settings').click();
+  await page.getByRole('tab', { name: 'Identities' }).click();
+  await page.getByRole('button', { name: 'Back up', exact: true }).click();
+  await page.getByLabel('Password for the backup file').fill('backup-pass');
+  await page.getByRole('button', { name: 'Download', exact: true }).click();
+  await page.getByText(/^Saved to .*alice\.p12/).waitFor();
+  await page.getByRole('button', { name: 'View certificate' }).click();
+  const viewer = page.getByRole('dialog', { name: 'Certificate: alice' });
+  assert.deepEqual(await viewer.locator('dl').first().locator('dt, dd').allTextContents(), ['Common name', 'alice']);
+  await viewer.locator('footer').getByRole('button', { name: 'Close', exact: true }).click();
   const saved = path.join(downloads, 'alice.p12');
   for (let i = 0; i < 50 && !existsSync(saved + '.done'); i++) await new Promise(r => setTimeout(r, 100));
   assert.ok(existsSync(saved + '.done') && statSync(saved).size > 1000, 'backup file downloaded');
-  await page.getByRole('button', { name: 'Done' }).click();
-  await page.getByRole('dialog', { name: 'Set up your identity' }).waitFor({ state: 'detached' });
-  // The steps below use the server list directly
-  await page.getByRole('button', { name: 'Show servers' }).click();
+  await page.getByRole('button', { name: 'Done', exact: true }).click();
   // Written for the Modern layout; Stacked is the default
   await page.getByTitle('Settings').click();
   await page.getByRole('tab', { name: 'Appearance' }).click();
@@ -100,6 +109,9 @@ try {
   await page.getByRole('button', { name: 'Done', exact: true }).click();
   const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('mumh5.identities')!));
   assert.equal(stored.identities.length, 1);
+  assert.deepEqual([stored.identities[0].cert.subject, stored.identities[0].cert.keyBits], ['CN=alice', 3072]);
+  const years = (Date.parse(stored.identities[0].cert.validTo) - Date.now()) / (365.25 * 86400000);
+  assert.ok(Math.abs(years - 20) < 0.1, `valid for ${years} years`);
   assert.equal(stored.setupDone, true);
   console.log('ok: identity created through the proxy and backed up');
 
@@ -286,7 +298,6 @@ try {
   await page2.evaluate(() => localStorage.setItem('mumh5.forceWasmOpus', '1'));
   await page2.getByLabel('Name', { exact: true }).fill(carol);
   await page2.getByRole('button', { name: 'Create', exact: true }).click();
-  await page2.getByRole('button', { name: 'Skip for now' }).click();
   await page2.getByRole('button', { name: 'Done' }).click();
   // A removed default server stays removed
   await page2.waitForFunction(() => localStorage.getItem('mumh5.defaultServer'));

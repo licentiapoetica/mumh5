@@ -1,6 +1,7 @@
 mod addons;
 mod config;
 mod keys;
+mod names;
 mod relay;
 // Browser frontend and Mumble WebSocket gateway, implemented entirely in Rust.
 use anyhow::{Context, Result};
@@ -283,7 +284,9 @@ async fn describe(Json(v): Json<Value>) -> ApiResult {
     for der in ders {
         let cert =
             openssl::x509::X509::from_der(&STANDARD.decode(der.as_str().context("Invalid DER")?)?)?;
-        out.push(mumh5_core::certificates::describe(&cert)?);
+        let mut described = mumh5_core::certificates::describe(&cert)?;
+        names::by_line(&mut described)?;
+        out.push(described);
     }
     Ok(Json(json!(out)))
 }
@@ -359,6 +362,9 @@ async fn tunnel(mut ws: WebSocket, app: Shared, address: SocketAddr) -> Result<(
         // Mumble only ever sees the gateway's address; the browser is told its own so the app can
         // show it (UserInfoDialog)
         let mut info = link.secure.clone();
+        for cert in info["chain"].as_array_mut().into_iter().flatten() {
+            names::by_line(cert)?;
+        }
         info["clientAddress"] = json!(address.ip().to_canonical().to_string());
         ws.send(Message::Text(
             json!({"type":"secure","info":info}).to_string().into(),

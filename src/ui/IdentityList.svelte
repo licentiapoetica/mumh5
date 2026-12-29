@@ -5,6 +5,7 @@
   import { store } from '../lib/settings.svelte.ts';
   import { ui } from '../lib/ui.svelte.ts';
   import { t } from '../lib/i18n.svelte.ts';
+  import { raiseMain } from '../lib/popup-look.ts';
 
   let message = $state('');
 
@@ -18,6 +19,12 @@
     } catch (e) {
       message = reasonText((e as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, ''));
     }
+  }
+
+  // The wizard is in the main window, which this window may cover
+  function add() {
+    ui.wizard = 'add';
+    raiseMain();
   }
 
   function exportId(i: IdentitySummary) {
@@ -66,7 +73,7 @@
     <li class="help">{t('identity.none')}</li>
   {/each}
 </ul>
-<button class="btn" onclick={() => (ui.wizard = 'add')}>{t('identity.add')}</button>
+<button class="btn" onclick={add}>{t('identity.add')}</button>
 {#if message}<p class="help msg">{message}</p>{/if}
 
 <style>

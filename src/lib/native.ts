@@ -29,7 +29,7 @@ export interface PlatformApi {
   pingServer(host: string, port: number): Promise<PingResult | null>;
   identities: {
     list(): Promise<{ identities: IdentitySummary[]; setupDone: boolean }>;
-    create(name: string, email: string): Promise<IdentitySummary>;
+    create(name: string, keyBits?: number): Promise<IdentitySummary>;
     importP12(bytes: Uint8Array, password: string, name: string): Promise<IdentitySummary>;
     findMumble(): Promise<{ name: string } | null>;
     importMumble(name: string): Promise<IdentitySummary>;

@@ -1,11 +1,19 @@
 //! Work with keys that visitors send. A file can ask for any amount of it (the iterations of a
 //! PKCS#12 backup, also inside its encrypted parts, or the size of a key), and OpenSSL cannot be
 //! interrupted, so it runs in a process of its own that is ended when it takes too long.
+use crate::names;
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use mumh5_core::identity::Identity;
 use mumh5_platform::certificates;
-use openssl::pkey::{Id, PKey};
+use openssl::{
+    asn1::Asn1Time,
+    bn::{BigNum, MsbOption},
+    hash::MessageDigest,
+    pkey::{Id, PKey},
+    rsa::Rsa,
+    x509::{X509, X509NameBuilder},
+};
 use serde_json::{Value, json};
 use std::{
     collections::HashMap,
@@ -24,6 +32,8 @@ use tokio::{
 /// The first argument that makes this program do one job from its input and end
 pub const WORKER: &str = "--key-worker";
 const TIME: Duration = Duration::from_secs(5);
+/// A new key is limited by its size already, and finding a large one can take a slow server a while
+const CREATE_TIME: Duration = Duration::from_secs(20);
 /// How long a job may wait for its turn
 const WAIT: Duration = Duration::from_secs(10);
 const AT_ONCE: usize = 4;
@@ -78,7 +88,12 @@ impl Keys {
         let mut command = Command::new(program);
         command.arg(WORKER);
         let job = json!({"action":action,"input":input}).to_string();
-        let answer: Value = serde_json::from_slice(&finish(command, job.as_bytes(), TIME).await?)?;
+        let time = if action == "create" {
+            CREATE_TIME
+        } else {
+            TIME
+        };
+        let answer: Value = serde_json::from_slice(&finish(command, job.as_bytes(), time).await?)?;
         match answer["error"].as_str() {
             Some(e) => Err(anyhow!("{e}")),
             None => Ok(answer["ok"].clone()),
@@ -116,15 +131,20 @@ pub fn worker() -> Result<()> {
     println!("{answer}");
     Ok(())
 }
+fn fresh(identity: &Identity) -> Result<Value> {
+    let mut made = certificates::fresh(identity)?;
+    names::by_line(&mut made["cert"])?;
+    Ok(made)
+}
 fn work(action: &str, v: &Value) -> Result<Value> {
     let text = |k: &str| v[k].as_str().unwrap_or("");
     match action {
-        "create" => certificates::fresh(&certificates::create(text("name"), text("email"))?),
+        "create" => fresh(&make(text("name"), &v["keyBits"])?),
         "import" => {
             let p12 = STANDARD.decode(text("p12"))?;
             let identity = certificates::import(&p12, text("password"))?;
             check(&identity)?;
-            certificates::fresh(&identity)
+            fresh(&identity)
         }
         "export" => {
             let identity = Identity {
@@ -137,6 +157,34 @@ fn work(action: &str, v: &Value) -> Result<Value> {
         }
         _ => bail!("Unknown identity operation"),
     }
+}
+
+/// A new self-signed identity (`src/core/key-size.ts` has the same key sizes).
+fn make(name: &str, bits: &Value) -> Result<Identity> {
+    let bits = match bits {
+        Value::Null => 4096,
+        n => n.as_u64().unwrap_or(0),
+    };
+    ensure!([2048, 3072, 4096].contains(&bits), "Invalid key size");
+    let mut subject = X509NameBuilder::new()?;
+    subject.append_entry_by_text("CN", name)?;
+    let subject = subject.build();
+    let key = PKey::from_rsa(Rsa::generate(bits as u32)?)?;
+    let mut serial = BigNum::new()?;
+    serial.rand(128, MsbOption::MAYBE_ZERO, false)?;
+    let mut cert = X509::builder()?;
+    cert.set_version(2)?;
+    cert.set_serial_number(&*serial.to_asn1_integer()?)?;
+    cert.set_subject_name(&subject)?;
+    cert.set_issuer_name(&subject)?;
+    cert.set_pubkey(&key)?;
+    cert.set_not_before(&*Asn1Time::days_from_now(0)?)?;
+    cert.set_not_after(&*Asn1Time::days_from_now(20 * 365 + 5)?)?;
+    cert.sign(&key, MessageDigest::sha256())?;
+    Ok(Identity {
+        cert_pem: String::from_utf8(cert.build().to_pem()?)?,
+        key_pem: String::from_utf8(key.private_key_to_pem_pkcs8()?)?,
+    })
 }
 
 /// Whether an identity is one to sign with here. A handshake runs on the thread that serves
@@ -210,6 +258,18 @@ mod tests {
         };
         let error = check(&marked).unwrap_err();
         assert!(error.to_string().contains("encrypted"), "{error}");
+    }
+    #[test]
+    fn only_known_key_sizes() {
+        for (asked, bits) in [(Value::Null, 4096), (json!(3072), 3072)] {
+            let made = certificates::fresh(&make("Jörg", &asked).unwrap()).unwrap();
+            assert_eq!(made["cert"]["subject"], "CN=Jörg");
+            assert_eq!(made["cert"]["keyBits"], bits);
+        }
+        for bad in [json!(1024), json!(16384), json!("2048"), json!(-1)] {
+            let error = make("a", &bad).err().expect("refused").to_string();
+            assert_eq!(error, "Invalid key size", "{bad}");
+        }
     }
     #[tokio::test]
     async fn jobs_of_one_visitor_take_turns() {

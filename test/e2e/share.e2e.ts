@@ -42,7 +42,6 @@ async function join(page: Page, name: string) {
   await page.getByRole('button', { name: /Create a new identity/ }).click();
   await page.getByLabel('Name', { exact: true }).fill(name);
   await page.getByRole('button', { name: 'Create', exact: true }).click();
-  await page.getByRole('button', { name: 'Skip for now' }).click();
   await page.getByRole('button', { name: 'Done' }).click();
   // The steps below use the server list directly
   await page.getByRole('button', { name: 'Show servers' }).click();

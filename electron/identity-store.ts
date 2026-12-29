@@ -2,7 +2,7 @@ import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { generateIdentity, identityFromP12, identityToP12, certCommonName, type Identity } from './identity.ts';
+import { generateIdentityAsync, identityFromP12, identityToP12, certCommonName, type Identity } from './identity.ts';
 import { describeCert, type CertDetails } from './certs.ts';
 
 export interface StoredIdentity extends Identity {
@@ -110,12 +110,16 @@ export class IdentityStore {
     return { identities: d.identities.map(i => this.summary(d, i)), setupDone: d.setupDone };
   }
 
+  private first: Promise<IdentitySummary> | null = null;
+
   // The identity to connect with: the requested one, else the default, else a new one
   async get(id?: string | null): Promise<StoredIdentity> {
     const d = await this.load();
     const found = d.identities.find(i => i.id === id) ?? d.identities.find(i => i.id === d.defaultId) ?? d.identities[0];
     if (found) return found;
-    const created = await this.add(generateIdentity(os.userInfo().username), os.userInfo().username);
+    // Connecting to two servers at once must not make two
+    this.first ??= this.create(os.userInfo().username).finally(() => { this.first = null; });
+    const created = await this.first;
     return d.identities.find(i => i.id === created.id)!;
   }
 
@@ -130,8 +134,8 @@ export class IdentityStore {
     return this.summary(d, stored);
   }
 
-  create(name: string, email: string): Promise<IdentitySummary> {
-    return this.add(generateIdentity(name, email), name);
+  async create(name: string, keyBits?: number): Promise<IdentitySummary> {
+    return this.add(await generateIdentityAsync(name, keyBits), name);
   }
 
   importP12(bytes: Uint8Array, password: string, name: string): Promise<IdentitySummary> {
