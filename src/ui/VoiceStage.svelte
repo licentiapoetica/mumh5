@@ -16,6 +16,7 @@
   import { PictureWindow } from '../lib/picture-window.svelte.ts';
   import { t } from '../lib/i18n.svelte.ts';
   import { spare } from '../lib/spare.ts';
+  import { tabsBelow } from '../lib/tabs-below.ts';
 
   // People in your voice channel as tiles. Shown on narrower windows
   // (always), and on any window while someone in the channel shares something. A screen is shown
@@ -100,6 +101,20 @@
   let meetingHeight = $state(stored('mumh5.stageHeightMeeting', 460));
   let stage = $state<HTMLElement>();
   const maxHeight = () => Math.max(160, window.innerHeight - 220);
+  // Stacked: only the picture has a height, like the media player's; its handle is at the edge to the chat
+  const PIC_MIN = 120;
+  const picInitial = Math.max(240, Math.round(window.innerHeight * 0.4));
+  let picHeight = $state(stored('mumh5.streamHeight', picInitial));
+  let pic = $state<HTMLElement>();
+  let stripHeight = $state(0);
+  let tabsUnder = $state(0);
+  const toChat = $derived((strip.length ? stripHeight : 0) + tabsUnder);
+  $effect(() => { if (videoOnly && stage) return tabsBelow(stage, h => (tabsUnder = h)); });
+  // As tall as the picture can get until the chat is at its minimum
+  const picRoom = () => {
+    const log = stage?.parentElement?.querySelector<HTMLElement>(':scope > .logbox');
+    return pic && log ? pic.offsetHeight + spare(log) : Infinity;
+  };
   // With a media player above: until the chat, and for a large stream the player's picture, are at their minimum
   const room = () => {
     const player = stage?.parentElement?.querySelector<HTMLElement>(':scope > .channel-player');
@@ -218,7 +233,11 @@
   let spotVideo = $state<HTMLVideoElement>();
   const popup = new PictureWindow({
     name: 'mumh5-stream',
-    onchange: open => { share.poppedOut = open; },
+    onchange: open => {
+      share.poppedOut = open;
+      // Else the main window stays in full screen with nothing but the bar
+      if (open && frame && document.fullscreenElement === frame) void document.exitFullscreen();
+    },
     // Refused (a pop-up blocker, or an app build that predates this). The floating
     // picture-in-picture window needs no permission where the browser has it.
     blocked: () => {
@@ -306,15 +325,18 @@
         {#if !videoOnly}<button class="icon-btn" title={t('stage.backToTiles')} aria-label={t('stage.backToTiles')} onclick={() => (focus = null)}><Icon name="x" size={16} /></button>{/if}
       </div>
       {#if !popped}
-        <div class="pic" role="presentation" oncontextmenu={streamMenu}
-          ontouchstart={touchStart} ontouchend={touchEnd} ontouchmove={touchEnd} ontouchcancel={touchEnd}>
-          <ZoomView stream={focused} mirror={focusMirror} bind:zoom bind:video={spotVideo} ondblclick={fullscreen} />
-          {#if focus !== self.session && focusWatch && focusWatch.state !== 'live'}
-            <p class="pending" class:bad={focusWatch.state === 'failed'}>{focusWatch.state === 'failed'
-              ? failedText(focusWatch.error)
-              : t('stage.connectingStream')}</p>
-          {/if}
-          {#if showStats}<ShareStats own={focus === self.session} session={focus} onclose={() => (showStats = false)} />{/if}
+        <div class="pic-box" class:over-tabs={tabsUnder > 0} bind:this={pic} style:height={videoOnly ? `${Math.max(picHeight, PIC_MIN)}px` : undefined} style:--to-chat="{toChat}px">
+          <div class="pic" role="presentation" oncontextmenu={streamMenu}
+            ontouchstart={touchStart} ontouchend={touchEnd} ontouchmove={touchEnd} ontouchcancel={touchEnd}>
+            <ZoomView stream={focused} mirror={focusMirror} bind:zoom bind:video={spotVideo} ondblclick={fullscreen} />
+            {#if focus !== self.session && focusWatch && focusWatch.state !== 'live'}
+              <p class="pending" class:bad={focusWatch.state === 'failed'}>{focusWatch.state === 'failed'
+                ? failedText(focusWatch.error)
+                : t('stage.connectingStream')}</p>
+            {/if}
+            {#if showStats}<ShareStats own={focus === self.session} session={focus} onclose={() => (showStats = false)} />{/if}
+          </div>
+          {#if videoOnly}<ResizeHandle bind:width={picHeight} edge="bottom" min={PIC_MIN} max={() => window.innerHeight} room={picRoom} initial={picInitial} storageKey="mumh5.streamHeight" label={t('stage.resizePicture')} />{/if}
         </div>
       {/if}
     </div>
@@ -361,11 +383,11 @@
 {/snippet}
 
 {#if visible && self && videoOnly}
-  <section class="stage solo" aria-label={t('stage.voiceChannel')}>
+  <section class="stage solo" aria-label={t('stage.voiceChannel')} bind:this={stage}>
     {#each withSound as w (w.session)}<audio use:media={w.stream} use:loud autoplay></audio>{/each}
     {#if focused}
       {@render spot()}
-      {#if strip.length}{@render tiles()}{/if}
+      {#if strip.length}<div class="strip-box" bind:offsetHeight={stripHeight}>{@render tiles()}</div>{/if}
     {:else if waiting}
       <p class="wait" class:bad={waiting.state === 'failed'}>
         <span>{waiting.state === 'failed' ? failedText(waiting.error) : t('stage.connectingStream')}</span>
@@ -476,21 +498,30 @@
   .spot-head { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; min-height: 36px; padding: 2px 6px 2px 12px; background: var(--bg-0); color: var(--text-dim); font-size: 13px; }
   .away-note { flex: none; font-size: 12px; color: var(--text-faint); white-space: nowrap; }
   /* The picture is in its own window: only the bar stays */
-  .spot.popped { flex: none !important; min-height: 0 !important; background: var(--bg-0); }
-  .stage.solo:has(.spot.popped) { flex: none; background: var(--bg-0); }
+  .spot.popped { flex: none; background: var(--bg-0); }
   .spot-who { flex: 1 0 auto; max-width: 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); font-weight: 600; }
+  .pic-box { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
   .pic { position: relative; flex: 1; min-height: 0; display: flex; overflow: hidden; -webkit-touch-callout: none; user-select: none; }
   .pending { position: absolute; inset: 0; margin: 0; display: flex; align-items: center; justify-content: center; text-align: center; padding: 16px;
     color: #ddd; font-size: 13px; background: rgb(0 0 0 / 0.6); }
   .pending.bad { color: #ffb3ad; }
   .vol { width: 110px; flex: none; padding: 0; }
-  /* Video only: the picture as wide as the chat, as tall as its shape asks */
-  /* It gives way when the window is short, so the chat below keeps its last lines in view */
-  .stage.solo { flex: 0 1 auto; background: #000; overflow: hidden; }
+  /* Stacked: the picture as wide as the chat, with a height of its own. It gives way when the
+     window is short, its bar and at least 120 px stay (PIC_MIN) */
+  .stage.solo { flex: none; }
+  .stage.solo:has(.spot:not(.popped)) { flex: 0 1 auto; }
   .stage.solo .spot { flex: 0 1 auto; }
-  .stage.solo .pic { flex: 0 1 auto; flex-direction: column; }
-  .stage.solo .spot .pic > :global(video) { flex: 0 1 auto; height: auto; max-height: 62vh; }
-  .wait { margin: 0; display: flex; align-items: center; gap: 8px; padding: 8px 12px; font-size: 13px; color: var(--text-dim); background: var(--bg-1); }
+  .stage.solo .spot.popped { flex: none; }
+  .stage.solo .spot:not(.popped) { min-height: 156px; }
+  .stage.solo .pic-box { flex: 0 1 auto; min-height: 120px; }
+  .spot:fullscreen .pic-box { flex: 1; height: auto !important; }
+  /* The handle is on the edge to the chat, like the media player's (ChannelPlayer.svelte) */
+  .pic-box > :global(.resize.bottom) { bottom: calc(-4px - var(--to-chat)); }
+  .pic-box.over-tabs > :global(.resize.bottom) { bottom: calc(-7px - var(--to-chat)); --line-at: 0px; }
+  .spot:fullscreen :global(.resize) { display: none; }
+  .strip-box { flex: none; }
+  /* As tall as the bar that takes its place */
+  .wait { margin: 0; display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 2px 6px 2px 12px; font-size: 13px; color: var(--text-dim); background: var(--bg-1); }
   .wait span { flex: 1; min-width: 0; }
   .wait.bad { color: var(--danger); }
   /* One row of a fixed height; tiles share the width and scroll sideways when there are many */

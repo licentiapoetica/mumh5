@@ -16,6 +16,7 @@
   import { store } from '../lib/settings.svelte.ts';
   import { ui } from '../lib/ui.svelte.ts';
   import { spare } from '../lib/spare.ts';
+  import { tabsBelow } from '../lib/tabs-below.ts';
 
   // The media player of your channel, above the chat: the picture, when there is one, and the
   // controls right under it. Shared controls ask the media server, which decides for everyone;
@@ -104,34 +105,17 @@
   let video = $state<HTMLVideoElement>();
   let height = $state(Number((() => { try { return localStorage.getItem('mumh5.mediaHeight'); } catch { return null; } })()) || 300);
 
-  // As tall as the picture can get until the chat is at its minimum. Under a stream with a
-  // chat of a chosen height, the stream's picture gives the room instead.
+  // As tall as the picture can get until the chat is at its minimum
   const room = () => {
     const chat = section?.parentElement;
     if (!chat || !frame) return Infinity;
-    const giving = chat.querySelector<HTMLElement>(chat.classList.contains('log-fixed') ? ':scope > .stage' : ':scope > .logbox');
+    const giving = chat.querySelector<HTMLElement>(':scope > .logbox');
     return Math.max(pictureMin, frame.offsetHeight + (giving ? spare(giving) : 0));
   };
 
   let section = $state<HTMLElement>();
-  // The handle sits on the edge to the chat: under the controls, and under the tabs when only
-  // they are between. Measured, since an empty stream area takes no room.
   let tabsUnder = $state(0);
-  $effect(() => {
-    const own = section, chat = own?.parentElement;
-    if (windowed || !own || !chat) return;
-    const place = () => {
-      const tabs = chat.querySelector<HTMLElement>(':scope > .tabs-wrap'), log = chat.querySelector<HTMLElement>(':scope > .logbox');
-      const touches = !!tabs && !!log && Math.abs(tabs.getBoundingClientRect().top - own.getBoundingClientRect().bottom) < 1;
-      tabsUnder = touches ? tabs.offsetHeight : 0;
-    };
-    const sized = new ResizeObserver(place);
-    const watch = () => { sized.disconnect(); for (const el of chat.children) sized.observe(el); place(); };
-    const children = new MutationObserver(watch);
-    children.observe(chat, { childList: true });
-    watch();
-    return () => { sized.disconnect(); children.disconnect(); };
-  });
+  $effect(() => { if (!windowed && section) return tabsBelow(section, h => (tabsUnder = h)); });
 
   function fullscreen() {
     const doc = section?.ownerDocument ?? document;

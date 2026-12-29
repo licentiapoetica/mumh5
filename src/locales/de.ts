@@ -924,6 +924,7 @@ export const de: Partial<Record<Key, string>> = {
   'stage.voiceChannel': 'Sprachkanal',
   'stage.resizeMeeting': 'Größe der Besprechungsansicht ändern',
   'stage.resizeTiles': 'Kachelgröße ändern',
+  'stage.resizePicture': 'Höhe des Streams',
   'stage.hideOthers': 'Kameras anderer ausblenden',
   'stage.showOthers': 'Kameras anderer anzeigen',
   'stage.hideAll': 'Alle Kameras ausblenden',
@@ -1498,7 +1499,6 @@ export const de: Partial<Record<Key, string>> = {
   'userInfo.hidden': 'Clientdetails, Adresse und Zertifikat werden nur Admins und der Person selbst angezeigt.',
   // chat
   'chat.openChannels': 'Kanäle öffnen',
-  'chat.resize': 'Größe des Chats ändern',
   'chat.dmTitle': 'Direktnachrichten mit {name}',
   'chat.welcome': 'Willkommen in #{name}',
   'chat.dmHelp': 'Nachrichten hier sehen nur ihr beide.',
