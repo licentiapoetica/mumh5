@@ -2113,6 +2113,7 @@ export const en = {
   'voice.unnamedDevice': 'Unnamed device',
   'voice.noOpus': 'This browser has no Opus audio codec, and the built-in one could not be loaded ({error})',
   'voice.micUnavailable': 'Microphone unavailable: {error}',
+  'voice.micNotOpen': 'The microphone is not open. Others cannot hear you.',
   'voice.micStuck': 'The browser does not answer requests for the microphone. Reload the page.',
   'voice.micSilent': 'The microphone gives only silence. It may be muted on the device or in the system sound settings.',
   'voice.outputUnavailable': 'Output device unavailable: {error}',

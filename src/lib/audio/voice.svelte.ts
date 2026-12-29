@@ -89,6 +89,8 @@ const WAIT_MS = 10, MAX_WAIT_MS = 40, WAIT_CALM_MS = 60000;
 
 // How long an open microphone is kept for an automatic reconnect
 const KEEP_MS = 5 * 60000;
+// Connected without a microphone for this long is shown as an error
+const NO_MIC_MS = 5000;
 
 export interface DeviceInfo { id: string; label: string }
 
@@ -110,7 +112,8 @@ class VoiceEngine {
   private engineError = $state('');
   private inputError = $state('');
   private outputError = $state('');
-  get error(): string { return this.engineError || this.inputError || this.outputError; }
+  private micMissing = $state(false);   // connected and not muted, but the microphone does not open
+  get error(): string { return this.engineError || this.inputError || (this.micMissing ? t('voice.micNotOpen') : '') || this.outputError; }
   // The chosen device is not there: the system's default stands in until it is back
   inputMissing = $state(false);
   outputMissing = $state(false);
@@ -356,8 +359,8 @@ class VoiceEngine {
         connLog.add(`audio ${ctx.state}`);
         if ((ctx.state as string) === 'interrupted') ctx.resume().catch(() => {});
       });
-      await this.applyOutputDevice();
-      if (stopped()) return;
+      // Not awaited: an output that does not answer must not keep the microphone closed
+      void this.applyOutputDevice();
       // Not awaited: a browser may hold the request while the tab is hidden, and the watchdog
       // opens the microphone later if it did not come
       void this.syncInput();
@@ -401,6 +404,8 @@ class VoiceEngine {
     this.stream?.getTracks().forEach(t => t.stop());
     this.stream = null;
     this.micOpen = false;
+    this.noMicSince = 0;
+    this.micMissing = false;
     // A request still out belongs to this graph; the next start asks anew
     this.inputRequest++;
     this.openingSince = 0;
@@ -792,7 +797,7 @@ class VoiceEngine {
         if (el.setSinkId) await el.setSinkId(device);
       } catch (e) {
         // Only the element carries voice where the context cannot change its device
-        if (!ctx?.setSinkId) this.outputError = t('voice.outputUnavailable', { error: (e as Error).message });
+        if (this.ctx === ctx && !ctx?.setSinkId) this.outputError = t('voice.outputUnavailable', { error: (e as Error).message });
       }
       if (this.outputEl === el && el.paused) el.play().catch(e => this.mediaNote(`blocked (${(e as Error).name}), waiting for a tap`));
     }
@@ -800,7 +805,8 @@ class VoiceEngine {
     try {
       await ctx.setSinkId(device);
     } catch (e) {
-      this.outputError = t('voice.outputUnavailable', { error: (e as Error).message });
+      // The error of a closed context says nothing about a newer one
+      if (this.ctx === ctx) this.outputError = t('voice.outputUnavailable', { error: (e as Error).message });
     }
   }
 
@@ -927,11 +933,27 @@ class VoiceEngine {
     this.syncInput(true);
   }
 
+  private noMicSince = 0;
+
+  // Also with the page hidden, where the browser may never answer: you hear others, they do not hear you
+  private noteMissingMic(now: number): void {
+    if (this.stream || !this.client?.self || this.silent()) {
+      this.noMicSince = 0;
+      this.micMissing = false;
+      return;
+    }
+    this.noMicSince ||= now;
+    if (this.micMissing || now - this.noMicSince < NO_MIC_MS) return;
+    this.micMissing = true;
+    connLog.add(`connected without a microphone for ${NO_MIC_MS / 1000} s, others cannot hear you`);
+  }
+
   // Two things that fail without any event: the microphone going quiet for good (no audio frames
   // although it is open), and speech that reaches the encoder but never leaves
   private watchdog(): void {
     const now = performance.now();
     this.tendDevices(now);
+    this.noteMissingMic(now);
     // Wanted but not open: the request failed or was held while the page was hidden (a reconnect
     // that happened in the background), or never came. Only tried with the page visible, where the
     // browser answers; a request still out after 10 s is tried again.

@@ -184,6 +184,36 @@ await Promise.all([
     }, muted);
     assert.deepEqual(seen, { before: true, waiting: !muted, sent: true, open: false, running: false });
   })),
+  step('an output that never answers does not keep the microphone closed', async page => {
+    const sent = await page.evaluate(async () => {
+      const w = window as any, c = w.client();
+      (AudioContext.prototype as any).setSinkId = () => new Promise(() => {});
+      w.voice.update({ outputDevice: 'usb' }); w.voice.attach(c); await w.sleep(1500);
+      return c.sent;
+    });
+    assert.ok(sent > 10, `sends (${sent})`);
+  }),
+  step('a microphone request without an answer is shown, also in the background', async page => {
+    const seen = await page.evaluate(async () => {
+      const w = window as any, v = w.voice, c = w.client(), media = navigator.mediaDevices, open = media.getUserMedia;
+      let answer: (s: MediaStream) => void = () => {};
+      Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
+      media.getUserMedia = () => new Promise(r => { answer = r; });
+      v.attach(c); await w.sleep(2000);
+      const early = v.error;
+      await w.sleep(5000);
+      const missing = v.error;
+      // Nobody expects to be heard while muted
+      c.self.selfMute = true; await w.sleep(1200);
+      const muted = v.error;
+      c.self.selfMute = false; await w.sleep(7000);
+      const again = v.error;
+      answer(await open({ audio: true })); await w.sleep(1200);
+      return { early, missing, muted, again, opened: v.error, sent: c.sent > 5 };
+    });
+    const text = 'The microphone is not open. Others cannot hear you.';
+    assert.deepEqual(seen, { early: '', missing: text, muted: '', again: text, opened: '', sent: true });
+  }),
   step('a microphone that cannot open ends the transmission and says why', async page => {
     const seen = await page.evaluate(async () => {
       const w = window as any, v = w.voice;
