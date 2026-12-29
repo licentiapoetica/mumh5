@@ -1778,6 +1778,8 @@ export const de: Partial<Record<Key, string>> = {
   'panel.openChat': 'Chat öffnen',
   'members.hint': 'Doppelklick für eine Nachricht, {hint}',
   'rail.voice': 'Sprache',
+  'rail.ping': 'Ping',
+  'rail.unread': '{n} ungelesen',
   'rail.back': 'Zurück zum Server',
   'rail.home': 'Zum Startbildschirm',
   'rail.hide': 'Serverliste ausblenden',

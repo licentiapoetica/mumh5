@@ -3183,9 +3183,19 @@ try {
   });
   assert.equal(await page.locator('.rail .tile.live').first().evaluate(marker), speaking, 'connected servers carry the green marker');
   await until2('background server shows deafened', () => !!userState('alice-b')?.selfDeaf);
-  assert.equal(await page.locator('.rail .tile.voice').getAttribute('title').then(t => t?.startsWith('Test Server')), true);
+  assert.equal(await page.locator('.rail .tile.voice').getAttribute('aria-label').then(t => t?.startsWith('Test Server')), true);
   await page.getByText('Voice is on Test Server').waitFor();
   console.log('ok: second server connected, deafened in the background');
+  // Resting on a server tells who is on it, with the hints setting off as well
+  await page.locator('.rail .tile.voice').hover();
+  const serverTip = page.getByRole('tooltip').filter({ hasText: 'Test Server' });
+  await serverTip.getByText(/^\d+ of \d+ online$/).waitFor();
+  await serverTip.getByText('Connected, voice').waitFor();
+  await serverTip.getByText(`${host}:${port}`).waitFor();
+  if (process.env.TIP_SHOT) await page.screenshot({ path: process.env.TIP_SHOT });
+  await page.mouse.move(700, 400);
+  await serverTip.waitFor({ state: 'detached' });
+  console.log('ok: server tooltip');
   // A newer sound cuts off the one playing, and the second server's connect sound lands right
   // on alice-b arriving, so this is checked with someone arriving on their own
   await page.evaluate(() => { (window as any).__mumh5Sounds = []; });
@@ -3200,16 +3210,16 @@ try {
   // Joining a channel on the second server moves voice there
   await page.locator('.channel .name', { hasText: 'Root' }).dblclick();
   await until2('voice moved to the second server', () => !userState('alice-b')?.selfDeaf && !!userState('alice')?.selfDeaf);
-  assert.equal(await page.locator('.rail .tile.voice').getAttribute('title').then(t => t?.startsWith('Second')), true);
+  assert.equal(await page.locator('.rail .tile.voice').getAttribute('aria-label').then(t => t?.startsWith('Second')), true);
   // The server with voice leads the rail, although it was added last
-  const railTop = (title: string) => page.locator(`.rail .tile[title^="${title}"]`).boundingBox().then(b => b!.y);
+  const railTop = (title: string) => page.locator(`.rail .tile[aria-label^="${title}"]`).boundingBox().then(b => b!.y);
   assert.ok(await railTop('Second') < await railTop('Test Server'), 'voice server on top');
-  assert.match(await page.locator('.rail .tile').first().getAttribute('title') ?? '', /^Test Server/, 'the saved order is untouched');
+  assert.match(await page.locator('.rail .tile').first().getAttribute('aria-label') ?? '', /^Test Server/, 'the saved order is untouched');
   console.log('ok: voice follows the channel you join');
 
   // Messages on the server not on screen show as unread on its tile
   bob.sendText({ channels: [0] }, 'ping both');
-  await page.locator('.rail .tile[title^="Test Server"] .unread').waitFor();
+  await page.locator('.rail .tile[aria-label^="Test Server"] .unread').waitFor();
   console.log('ok: unread badge on the background server');
 
   // With the list hidden, the button carries the other server's unread count
@@ -3267,10 +3277,10 @@ try {
   await page.getByRole('button', { name: 'Back to server' }).click();
   await homeOver.waitFor({ state: 'detached' });
   assert.equal(await page.locator('.rail .tile.active').count(), 1);
-  assert.match(await page.locator('.rail .tile.active').getAttribute('title') ?? '', /^Second/);
+  assert.match(await page.locator('.rail .tile.active').getAttribute('aria-label') ?? '', /^Second/);
 
   // Double click: on a server it closes the list, on the button it opens it and stays open
-  await page.locator('.rail .tile[title^="Second"]').dblclick();
+  await page.locator('.rail .tile[aria-label^="Second"]').dblclick();
   await page.locator('.rail').waitFor({ state: 'detached' });
   await page.locator('.server-btn').dblclick();
   await page.locator('.rail').waitFor();
@@ -3283,8 +3293,8 @@ try {
   console.log('ok: right-click on the current server button');
 
   // Reorder by dragging Second above Test Server
-  await page.locator('.rail .tile[title^="Second"]').dragTo(page.locator('.rail .tile[title^="Test Server"]'), { targetPosition: { x: 22, y: 4 } });
-  assert.match(await page.locator('.rail .tile').first().getAttribute('title') ?? '', /^Second/);
+  await page.locator('.rail .tile[aria-label^="Second"]').dragTo(page.locator('.rail .tile[aria-label^="Test Server"]'), { targetPosition: { x: 22, y: 4 } });
+  assert.match(await page.locator('.rail .tile').first().getAttribute('aria-label') ?? '', /^Second/);
   console.log('ok: servers reordered by drag and drop');
 
   // Custom icon from the tile's context menu: square-cropped and shown instead of initials
@@ -3292,17 +3302,17 @@ try {
   writeFileSync(iconFile, testPng(300, 200));
   // With hints off, the title of whatever the pointer rests on is set aside; move off the tile first
   await page.mouse.move(700, 400);
-  await page.locator('.rail .tile[title^="Second"]').click({ button: 'right' });
+  await page.locator('.rail .tile[aria-label^="Second"]').click({ button: 'right' });
   const chooser = page.waitForEvent('filechooser');
   await page.getByRole('menuitem', { name: 'Change icon...' }).click();
   await (await chooser).setFiles(iconFile);
-  const icon = page.locator('.rail .tile[title^="Second"] img.icon');
+  const icon = page.locator('.rail .tile[aria-label^="Second"] img.icon');
   await icon.waitFor();
   assert.deepEqual(await icon.evaluate((i: HTMLImageElement) => [i.naturalWidth, i.naturalHeight, i.src.slice(0, 15)]), [128, 128, 'data:image/webp']);
   console.log('ok: custom server icon');
 
   // An emoji as the icon, from the menu and from the server's dialog
-  const secondTile = page.locator('.rail .tile[title^="Second"]');
+  const secondTile = page.locator('.rail .tile[aria-label^="Second"]');
   const pictureIcon = await icon.getAttribute('src');
   await secondTile.click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Use emoji as icon...' }).click();
@@ -3349,7 +3359,7 @@ try {
   await serverDialog.getByRole('button', { name: 'Save', exact: true }).click();
   await serverDialog.waitFor({ state: 'detached' });
   assert.notEqual(await icon.getAttribute('src'), emojiIcon, 'the icon is saved');
-  await page.waitForFunction(() => getComputedStyle(document.querySelector('.rail .tile[title^="Second"]')!).backgroundColor === 'rgb(255, 204, 0)');
+  await page.waitForFunction(() => getComputedStyle(document.querySelector('.rail .tile[aria-label^="Second"]')!).backgroundColor === 'rgb(255, 204, 0)');
   for (const label of ['Second renamed', 'Second']) {
     await secondTile.click({ button: 'right' });
     await page.getByRole('menuitem', { name: 'Edit...' }).click();
@@ -3373,12 +3383,12 @@ try {
   console.log('ok: an emoji as server icon');
 
   // Disconnecting the voice server hands voice back and restores the earlier state
-  await page.locator('.rail .tile[title^="Second"]').click({ button: 'right' });
+  await page.locator('.rail .tile[aria-label^="Second"]').click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Disconnect' }).click();
   await until2('voice back on the first server', () => !userState('alice-b') && !userState('alice')?.selfDeaf);
   assert.equal(userState('alice')?.selfMute, true, 'earlier self-mute kept');
-  await page.locator('.rail .tile[title^="Test Server"]').click();
-  await page.locator('.rail .tile[title^="Test Server"] .unread').waitFor({ state: 'detached' });
+  await page.locator('.rail .tile[aria-label^="Test Server"]').click();
+  await page.locator('.rail .tile[aria-label^="Test Server"] .unread').waitFor({ state: 'detached' });
   console.log('ok: voice returns when the other server disconnects');
 
   // Narrow window: voice channel as tiles, speaking lights up the tile
@@ -3427,7 +3437,7 @@ try {
   // the reconnect, since guests lose their comment. Unique per run: a reused test server may
   // still have an earlier run's name registered.
   const newName = `alice${Date.now() % 100000}`;
-  await page.locator('.rail .tile[title^="Test Server"]').click({ button: 'right' });
+  await page.locator('.rail .tile[aria-label^="Test Server"]').click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Edit...' }).click();
   await page.getByLabel('Username').fill(newName);
   await page.locator('.modal footer').getByRole('button', { name: 'Connect', exact: true }).click();
@@ -3472,7 +3482,7 @@ try {
     await until2('in the room', () => roomId() != null && userState(newName)?.channelId === roomId());
     const again = async () => {
       const before = userState(newName)!.session;
-      await page.locator('.rail .tile[title^="Test Server"]').click({ button: 'right' });
+      await page.locator('.rail .tile[aria-label^="Test Server"]').click({ button: 'right' });
       await page.getByRole('menuitem', { name: 'Edit...' }).click();
       await page.locator('.modal footer').getByRole('button', { name: 'Connect', exact: true }).click();
       await until2('connected again', () => (userState(newName)?.session ?? before) !== before);
