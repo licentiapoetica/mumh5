@@ -84,7 +84,7 @@
 <style>
   /* It sticks over the list, so it takes at most half of the scroll area (the % is of that),
      but never less than the count and the move row; the rest scrolls inside it */
-  .selection { position: sticky; bottom: 0; z-index: 1; display: flex; flex-direction: column; gap: 8px; margin: 8px 0 0; padding: 8px; background: var(--bg-2); border: 1px solid var(--line); font-size: 12px;
+  .selection { position: sticky; bottom: 0; z-index: 1; display: flex; flex-direction: column; gap: 8px; margin: auto 0 0; padding: 8px; background: var(--bg-2); border: 1px solid var(--line); font-size: 12px;
     max-height: max(50%, calc(2 * var(--control-h) + 26px)); overflow-y: auto; }
   .selection > * { flex: none; } /* scroll instead of squashing the fields */
   .summary { display: flex; align-items: center; justify-content: space-between; gap: 8px; }

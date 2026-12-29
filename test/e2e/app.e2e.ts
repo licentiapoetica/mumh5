@@ -2612,10 +2612,17 @@ try {
       for (const suffix of ['a', 'b', 'c', 'd', 'e', 'f']) movers.push(await headless(`move-${suffix}`));
       const mover = (suffix: string) => page.locator('.sidebar .user', { hasText: `move-${suffix}` });
       await mover('f').waitFor();
+      // Starting a selection moves nothing in the list
+      const geometry = () => page.locator('.sidebar .user').evaluateAll(rows => rows.map(r => {
+        const row = r.getBoundingClientRect(), label = r.querySelector('.label')!.getBoundingClientRect();
+        return [label.x, row.y, row.height];
+      }));
+      const beforeSelecting = await geometry();
       // Shift and Ctrl/Cmd both add or remove one person; Shift does not select a range
       await mover('a').click({ modifiers: ['Shift'] });
       await page.locator('.sidebar').getByRole('button', { name: 'Clear', exact: true }).waitFor();
       assert.ok(await page.locator('.sidebar .user .user-check').count() > 0, 'modifier-click shows the same selection controls');
+      assert.deepEqual(await geometry(), beforeSelecting, 'rows keep their size and place while selecting');
       await mover('f').click();
       assert.equal(await page.locator('.sidebar .user[aria-pressed="true"]').count(), 2, 'a plain click continues the selection started with Shift');
       for (const suffix of ['b', 'c']) await mover(suffix).click({ modifiers: ['Control'] });

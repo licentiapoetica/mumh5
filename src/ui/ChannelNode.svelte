@@ -395,17 +395,18 @@
             aria-pressed={session.selectedUsers.includes(u.session)}
             title={isSelf ? `${t('message.you')}. ${selectHint()}` : `${store.displayName(u)}. ${t('members.hint', { hint: selectHintMid() })}`} {...clicks}
             oncontextmenu={e => menu.show(e, userMenu(u))}>
-            {#if lines}<span class="branch person" class:end={lastRow} class:marked={mark && store.settings.avatars !== 'spheres'}></span>{/if}
-            <UserSelectMark id={u.session} />
-            <!-- The icon takes a sphere's place; beside a picture it sits in the indent. Names stay aligned either way -->
+            {#if lines}<span class="branch person" class:end={lastRow} class:marked={mark && store.settings.avatars !== 'spheres'} class:picking={session.selectingUsers}></span>{/if}
+            <UserSelectMark id={u.session} left={22 + depth * 14} />
+            <!-- The icon takes a sphere's place; beside a picture it sits in the indent, or behind the name while the checkbox is there. Names stay aligned either way -->
             {#if mark && store.settings.avatars === 'spheres'}
               <span class="state face" class:admin={mark.admin} title={mark.title}><Icon name={mark.icon} size={18} /></span>
             {:else}
-              {#if mark}<span class="state voice" style:left="{24 + depth * 14}px" class:admin={mark.admin} title={mark.title}><Icon name={mark.icon} size={14} /></span>{/if}
+              {#if mark && !session.selectingUsers}<span class="state voice" style:left="{24 + depth * 14}px" class:admin={mark.admin} title={mark.title}><Icon name={mark.icon} size={14} /></span>{/if}
               <Avatar name={store.displayName(u)} size={22} speaking={voice.talking[u.session] || (isSelf && voice.transmitting)} src={session.avatar(u.session)} />
             {/if}
             <span class="label" class:talking={studio.colorsTalkingName && (voice.talking[u.session] || (isSelf && voice.transmitting))} style:color={studio.colorsTalkingName && (voice.talking[u.session] || (isSelf && voice.transmitting)) ? undefined : session.roleColor(u)}>{store.displayName(u)}</span>
             <RoleBadges user={u} />{#if !session.isAdmin(u) && u.userId != null && !session.rolesFor(u).length}<span class="reg" title={t('audience.auth')}>R</span>{/if}
+            {#if mark && session.selectingUsers && store.settings.avatars !== 'spheres'}<span class="state" class:admin={mark.admin} title={mark.title}><Icon name={mark.icon} size={14} /></span>{/if}
             {#if session.sharing[u.session]}
               {@const kind = session.sharing[u.session]}
               {#if isSelf}
@@ -461,6 +462,8 @@
   .branch.person { width: 21px; }
   /* Stops at the voice icon in the indent */
   .branch.person.marked { width: 9px; }
+  /* Stops at the checkbox */
+  .branch.person.picking { width: 7px; }
   .row { display: flex; align-items: center; gap: 4px; width: 100%; min-height: 30px; padding-right: 8px; color: var(--text-dim); transition: background 260ms var(--ease), color 260ms var(--ease); }
   /* A see-through tint of the accent, so the list's background shows through */
   .channel:hover, .user:hover { background: color-mix(in srgb, var(--accent) 9%, transparent); color: var(--text); transition-duration: 70ms; }
@@ -509,6 +512,9 @@
   .count { flex: none; font-size: 11px; font-weight: 600; color: var(--text-dim); background: var(--bg-3); padding: 0 6px; line-height: 18px; }
   .badge { flex: none; min-width: 18px; text-align: center; background: var(--danger); color: #fff; font-size: 11px; font-weight: 700; padding: 0 5px; line-height: 18px; }
   .user { position: relative; gap: 8px; min-height: 28px; text-align: left; user-select: none; }
+  /* Selected people look like a selected channel */
+  .user[aria-pressed=true] { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--text); }
+  .user[aria-pressed=true]:hover { background: color-mix(in srgb, var(--accent) 20%, transparent); }
   .state.voice { position: absolute; top: 50%; transform: translateY(-50%); }
   /* Your own name in bold, as in the desktop client */
   .user.self .label { color: var(--text); font-weight: 600; }
