@@ -296,6 +296,49 @@ await Promise.all([
     assert.equal(seen.mutedAgain.error, '', 'muting takes the error away');
     assert.equal(seen.open, true);
   }),
+  ...[true, false].map(muted => step(`a silent microphone is left alone while reconnecting${muted ? ' muted' : ''}`, async page => {
+    const seen = await page.evaluate(async muted => {
+      const w = window as any, { voice, sleep } = w;
+      const { sessions } = await import('/src/lib/session.svelte.ts' as string);
+      const s = sessions.active, look = () => ({ error: voice.error, asked: w.asked.length, contexts: w.contexts.length, open: voice.micOpen });
+      const login = () => { const c = Object.assign(w.client(), { channels: new Map() }); c.self.selfMute = muted; return c; };
+      s.server = { id: 'x', host: 'h', port: 1, label: 'x' };
+      s.client = login(); sessions.setVoice(s, true); await sleep(1500);
+      const before = look();
+      s.client = null; sessions.onClosed(s, true);
+      for (const track of w.stream.getAudioTracks()) track.enabled = false;
+      await sleep(12000);
+      const waiting = look();
+      s.client = login(); sessions.setVoice(s, true); await sleep(7000);
+      return { before, waiting, after: w.asked.length };
+    }, muted);
+    assert.deepEqual(seen.before, { error: '', asked: 1, contexts: 1, open: true });
+    assert.deepEqual(seen.waiting, seen.before, 'no error, the microphone and the engine are left alone');
+    assert.equal(seen.after > 1, !muted, 'connected again it is opened anew, unless muted');
+  })),
+  step('a silent microphone is kept while the page is hidden and opened again after', async page => {
+    const seen = await page.evaluate(async () => {
+      const w = window as any, { voice, sleep } = w;
+      const show = (hidden: boolean) => {
+        Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden });
+        document.dispatchEvent(new Event('visibilitychange'));
+      };
+      const look = () => ({ error: voice.error, asked: w.asked.length, contexts: w.contexts.length, open: voice.micOpen });
+      voice.attach(w.client()); await sleep(1500);
+      show(true);
+      for (const track of w.stream.getAudioTracks()) track.enabled = false;
+      await sleep(12000);
+      const hidden = look();
+      show(false); await sleep(2000);
+      const early = w.asked.length;
+      await sleep(5000);
+      return { hidden, early, after: w.asked.length, open: voice.micOpen };
+    });
+    assert.deepEqual(seen.hidden, { error: '', asked: 1, contexts: 1, open: true });
+    assert.equal(seen.early, 1, 'the silence counts from the return');
+    assert.ok(seen.after > 1, 'then it is opened again');
+    assert.equal(seen.open, true);
+  }),
   step('the microphone test is not sent to the channel', async page => {
     const sent = await page.evaluate(async () => {
       const w = window as any, c = w.client();
