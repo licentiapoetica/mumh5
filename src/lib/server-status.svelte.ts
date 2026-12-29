@@ -2,7 +2,7 @@ import { native } from './native.ts';
 import { store } from './settings.svelte.ts';
 import { sessions } from './session.svelte.ts';
 
-export interface ServerCount { users: number; maxUsers: number; ping: number }
+export interface ServerCount { users: number; maxUsers: number; ping: number; version: string }
 
 // How many people are on each saved server, before connecting: a UDP ping (through the proxy in
 // the browser) at start, for servers added later, and once a minute while the window is visible
@@ -29,7 +29,7 @@ class ServerStatus {
   private refresh(list: { id: string; host: string; port: number }[]): void {
     for (const s of list) {
       native!.pingServer(s.host, s.port).catch(() => null).then(r => {
-        this.counts[s.id] = r ? { users: r.users, maxUsers: r.maxUsers, ping: Math.round(r.ping) } : null;
+        this.counts[s.id] = r ? { users: r.users, maxUsers: r.maxUsers, ping: Math.round(r.ping), version: r.version } : null;
       });
     }
   }

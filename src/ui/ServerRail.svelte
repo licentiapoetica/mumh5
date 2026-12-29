@@ -1,5 +1,6 @@
 <script lang="ts">
   import Icon from './Icon.svelte';
+  import ServerTip from './ServerTip.svelte';
   import { serverInitials as initials, store } from '../lib/settings.svelte.ts';
   import { sessions } from '../lib/session.svelte.ts';
   import { menu } from '../lib/menu.svelte.ts';
@@ -24,9 +25,9 @@
   // The update button's name, short: also what screen readers say
   const updateTitle = $derived(updates.available ? t('rail.update') : updates.checking ? t('rail.checking') : t('rail.checkUpdates'));
 
-  // Its tooltip says how the last check went and what a click does. It shows whether or not
-  // hints are on, since nothing else on screen says it, and the button has no title attribute
-  // so the two never show together.
+  // Its tooltip says how the last check went and what a click does. Like the servers' tooltips it
+  // shows whether or not hints are on, since nothing else on screen says it, and these buttons
+  // have no title attribute so the two never show together.
   const tipStatus = $derived.by(() => {
     const install = updates.install;
     if (install.phase === 'downloading') return t('update.downloading', { percent: install.percent });
@@ -48,30 +49,31 @@
 
   const tipId = $props.id();
   let tipFor = $state<HTMLElement | null>(null);
-  let tipEl = $state<HTMLElement>();
+  let tipServerId = $state<string | null>(null); // null: the update button's
+  const tipServer = $derived(store.servers.find(s => s.id === tipServerId));
+  let tipW = $state(0), tipH = $state(0);
   let tipPos = $state({ x: 0, y: 0 });
   let tipTimer: ReturnType<typeof setTimeout> | undefined;
 
-  function showTip(button: HTMLElement, delay: number) {
+  function showTip(button: HTMLElement, delay: number, server: string | null = null) {
     clearTimeout(tipTimer);
-    tipTimer = setTimeout(() => { tipFor = button; }, delay);
+    tipTimer = setTimeout(() => { tipFor = button; tipServerId = server; }, delay);
   }
   function hideTip() {
     clearTimeout(tipTimer);
     tipFor = null;
   }
   // Keyboard focus only: a tap focuses the button too, and its result shows in the bar
-  function focusTip(e: FocusEvent) {
+  function focusTip(e: FocusEvent, server: string | null = null) {
     const button = e.currentTarget as HTMLElement;
-    if (button.matches(':focus-visible')) showTip(button, 0);
+    if (button.matches(':focus-visible')) showTip(button, 0, server);
   }
 
-  // Right of the button, centred on it, inside the window
+  // Right of the button, centred on it, inside the window; again when its text changes its size
   $effect(() => {
-    if (!tipFor || !tipEl) return;
-    void tipStatus; void tipAction;
+    if (!tipFor) return;
     const r = tipFor.getBoundingClientRect(), view = tipFor.ownerDocument.defaultView ?? window;
-    const w = tipEl.offsetWidth, h = tipEl.offsetHeight, gap = 8, edge = 8;
+    const w = tipW, h = tipH, gap = 8, edge = 8;
     const x = Math.min(r.right + gap, view.innerWidth - w - edge);
     const y = Math.max(edge, Math.min(r.top + r.height / 2 - h / 2, view.innerHeight - h - edge));
     tipPos = { x, y };
@@ -134,14 +136,17 @@
     <button class="tile" class:active={sessions.activeId === s.id && !homeOver} class:live={state === 'connected'}
       class:connecting={state === 'connecting'} class:voice={sessions.voiceId === s.id && state === 'connected'}
       class:dragged={dragging === s.id} style={tileStyle(s.color)}
-      title="{s.label} ({s.host}){state === 'connected' ? `, ${sessions.voiceId === s.id ? t('rail.voice') : t('home.connected')}` : ''}"
+      aria-label="{s.label} ({s.host}){state === 'connected' ? `, ${sessions.voiceId === s.id ? t('rail.voice') : t('home.connected')}` : ''}{unread ? `, ${t('rail.unread', { n: unread })}` : ''}"
+      aria-describedby={tipFor && tipServerId === s.id ? tipId : undefined}
+      onpointerenter={e => { if (e.pointerType !== 'touch') showTip(e.currentTarget, 0, s.id); }} onpointerleave={hideTip}
+      onpointerdown={hideTip} onfocus={e => focusTip(e, s.id)} onblur={hideTip}
       draggable="true"
-      ondragstart={e => { dragging = s.id; e.dataTransfer?.setData('text/plain', s.id); if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move'; }}
+      ondragstart={e => { hideTip(); dragging = s.id; e.dataTransfer?.setData('text/plain', s.id); if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move'; }}
       ondragend={() => { dragging = null; dropIndex = null; }}
       ondragover={e => onDragOver(e, i)}
       onclick={() => sessions.open(s)}
       ondblclick={() => { if (canHide && firstClickHere) hide(); }}
-      oncontextmenu={e => menu.show(e, railMenu(s, i, e.currentTarget))}>
+      oncontextmenu={e => { hideTip(); menu.show(e, railMenu(s, i, e.currentTarget)); }}>
       {#if s.icon}<img class="icon" src={s.icon} alt="" draggable="false" />{:else}{initials(s.label)}{/if}
       {#if unread}<span class="unread">{unread > 99 ? '99+' : unread}</span>{/if}
     </button>
@@ -158,18 +163,20 @@
   {#if canHide}<button class="tile ghost" title={t('rail.hide')} aria-label={t('rail.hide')} onclick={hide}><Icon name="sidebar" size={18} /></button>{/if}
   {#if updates.inRail}
     <button class="tile ghost update" class:new={updates.available} class:checking={updates.checking} aria-label={updateTitle}
-      aria-describedby={tipFor ? tipId : undefined}
+      aria-describedby={tipFor && !tipServerId ? tipId : undefined}
       onpointerenter={e => { if (e.pointerType !== 'touch') showTip(e.currentTarget, 400); }} onpointerleave={hideTip}
       onfocus={focusTip} onblur={hideTip}
       onclick={() => void updates.reveal()}><Icon name={updates.available && !updates.checking ? 'download' : 'refresh'} size={18} /></button>
   {/if}
   <button class="tile ghost" title={t('settings.title')} onclick={onsettings}><Icon name="settings" size={18} /></button>
 </nav>
-{#if tipFor}
-  <div class="update-tip" id={tipId} role="tooltip" bind:this={tipEl} use:portal style:left="{tipPos.x}px" style:top="{tipPos.y}px">
+{#if tipFor && (!tipServerId || tipServer)}
+  <div class="rail-tip" id={tipId} role="tooltip" bind:offsetWidth={tipW} bind:offsetHeight={tipH} use:portal style:left="{tipPos.x}px" style:top="{tipPos.y}px">
+    {#if tipServer}<ServerTip server={tipServer} />{:else}
     <div class="tip-head">mumh5 {build.version}{#if build.commit}, {t('about.build')} <code>{build.commit.slice(0, 7)}</code>{/if}</div>
     <div class="tip-status">{tipStatus}</div>
     {#if tipAction}<div class="tip-action">{tipAction}</div>{/if}
+    {/if}
   </div>
 {/if}
 
@@ -215,7 +222,7 @@
     background: var(--accent); border: 2px solid var(--bg-0);
   }
   .update.checking :global(svg) { animation: spin 900ms linear infinite; }
-  .update-tip {
+  .rail-tip {
     position: fixed; z-index: 1000; width: max-content; max-width: min(340px, calc(100vw - 16px)); padding: 8px 10px; pointer-events: none;
     font-size: 13px; line-height: 1.4; color: var(--text); background: var(--bg-1); border: 1px solid var(--line-strong);
   }

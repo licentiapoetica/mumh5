@@ -117,49 +117,67 @@
     const chatMin = chat ? parseFloat(getComputedStyle(chat).minHeight) || 0 : 220;
     return Math.max(120, (stackEl?.clientHeight ?? window.innerHeight) - chatMin);
   };
-  // The chat stays where it is when the media player above it, or only its picture, goes: the list
-  // grows by that height, and gives it back when that part returns.
-  type PlayerPart = 'player' | 'picture';
-  const treeLent: Record<PlayerPart, number> = { player: 0, picture: 0 };
+  // The chat stays where it is when something above it comes or goes: the media player, a stream,
+  // or only a part of them. The list gives the room and gets it back; what it was lent is kept per part.
+  const ABOVE = {
+    player: ':scope > .channel-player', picture: ':scope > .channel-player > .media-stage',
+    stream: ':scope > .stage.solo', video: ':scope > .stage.solo .pic-box', others: ':scope > .stage.solo > .strip-box'
+  };
+  type AbovePart = keyof typeof ABOVE;
+  const PARTS = Object.keys(ABOVE) as AbovePart[];
+  // For a part that comes for the first time the list gives only down to this height
+  const TREE_KEEP = 200;
+  const each = <T,>(value: (part: AbovePart) => T) => Object.fromEntries(PARTS.map(part => [part, value(part)])) as Record<AbovePart, T>;
+  const treeLent = each(() => 0);
   try {
     const saved = JSON.parse(localStorage.getItem('mumh5.treeLent') ?? '{}');
-    for (const part of ['player', 'picture'] as const) treeLent[part] = Number(saved?.[part]) || 0;
+    for (const part of PARTS) treeLent[part] = Number(saved?.[part]) || 0;
   } catch { /* storage unavailable */ }
   $effect(() => {
     const tree = stackEl?.querySelector<HTMLElement>(':scope > .tree'), chat = stackEl?.querySelector<HTMLElement>(':scope > .chat');
     if (!tree || !chat) return;
     // Heights as last shown: when a part is gone it is too late to measure
-    const heights = { player: 0, picture: 0, tree: 0 };
-    let shown = { player: false, picture: false };
-    const find = () => {
-      const player = chat.querySelector<HTMLElement>(':scope > .channel-player');
-      return { player, picture: player?.querySelector<HTMLElement>(':scope > .media-stage') ?? null };
+    const heights = each(() => 0);
+    let treeNow = 0;
+    let shown = each(() => false);
+    const find = () => each(part => chat.querySelector<HTMLElement>(ABOVE[part]));
+    const height = (el: HTMLElement | null) => el?.getBoundingClientRect().height ?? 0;
+    const measure = (now = find()) => {
+      treeNow = height(tree);
+      const own = { ...each(part => height(now[part])) };
+      // What contains other parts counts only the rest
+      own.player -= own.picture;
+      own.stream -= own.video + own.others;
+      for (const part of PARTS) if (now[part]) heights[part] = own[part];
     };
-    const sized = new ResizeObserver(() => {
-      const { player, picture } = find();
-      heights.tree = tree.getBoundingClientRect().height;
-      if (picture) heights.picture = picture.getBoundingClientRect().height;
-      if (player) heights.player = player.getBoundingClientRect().height - (picture ? heights.picture : 0);
-    });
+    const sized = new ResizeObserver(() => measure());
     const watch = () => {
-      const { player, picture } = find(), now = { player: !!player, picture: !!picture };
-      const parts = ['player', 'picture'] as const;
+      const now = find();
+      const before = treeNow;
+      measure(now);
+      // As last shown, not as it is now that something above the chat changed
+      if (before) treeNow = before;
       let next = treeHeight;
-      for (const part of parts) {
-        if (!now[part] || !treeLent[part]) continue;
-        // Unless the list was made smaller since: then the chat has that room already
-        if (next - treeLent[part] >= 120) { next -= treeLent[part]; heights.tree -= treeLent[part]; }
+      for (const part of PARTS) {
+        if (!now[part] || shown[part]) continue;
+        // Back again: what was lent for it, unless the list was made smaller since. New: what the list can spare
+        const lent = treeLent[part];
+        // (a picture's chosen height, since a full window has squeezed it already)
+        const wants = Math.round(parseFloat(now[part].style.height) || heights[part]);
+        const gives = lent ? (next - lent >= 120 ? lent : 0) : started ? Math.max(0, Math.min(wants, next - TREE_KEEP)) : 0;
+        next -= gives;
+        treeNow -= gives;
         treeLent[part] = 0;
       }
-      // A chat with a height of its own stays anyway: the stream above it takes the room
-      if (!chat.classList.contains('log-fixed')) for (const part of parts) {
+      for (const part of PARTS) {
         if (now[part] || !shown[part] || !heights[part]) continue;
         // From the height the list had: a short window shows less than the chosen one
-        const grown = Math.max(120, Math.round(heights.tree + heights[part]));
+        const grown = Math.max(120, Math.round(treeNow + heights[part]));
         treeLent[part] = grown - next;
-        next = heights.tree = grown;
+        next = treeNow = grown;
       }
-      shown = now;
+      shown = each(part => !!now[part]);
+      started = true;
       if (next !== treeHeight) {
         treeHeight = next;
         try {
@@ -169,11 +187,12 @@
       }
       children.disconnect();
       sized.disconnect();
-      children.observe(chat, { childList: true });
       sized.observe(tree);
-      if (player) { children.observe(player, { childList: true }); sized.observe(player); }
-      if (picture) sized.observe(picture);
+      for (const part of PARTS) if (now[part]) sized.observe(now[part]);
+      // Where parts come and go
+      for (const el of [chat, now.player, now.stream, now.stream?.querySelector(':scope > .spot')]) if (el) children.observe(el, { childList: true });
     };
+    let started = false;
     const children = new MutationObserver(watch);
     untrack(watch);
     return () => { children.disconnect(); sized.disconnect(); };
