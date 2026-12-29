@@ -108,8 +108,6 @@ class ScreenShare {
   // People whose camera we chose not to see, by certificate (or name); until the app restarts
   hidden = $state<Record<string, boolean>>({});
   error = $state('');
-  // The large picture is in a window of its own; the main window keeps only a bar for it
-  poppedOut = $state(false);
   // The program whose sound goes with our screen, as chosen in the dialog; empty is none
   soundChoice = '';
   // The server the share dialog is open for, to start a share or to change the running one

@@ -5,25 +5,29 @@
   import { roleTint } from '../core/roles.ts';
   import { captionHeight } from '../lib/caption-height.ts';
 
+  // win: the window it shows menus for; the stream's own window has a ContextMenu too
+  let { win = window }: { win?: Window } = $props();
+  const open = $derived(menu.open?.doc === win.document ? menu.open : null);
+
   let el: HTMLDivElement | undefined = $state();
   let subEl: HTMLDivElement | undefined = $state();
   // Live values of slider items while the menu is open
   let sliderValues = $state<Record<number, number>>({});
   let sub = $state<{ index: number; rect: DOMRect } | null>(null);
   let subPos = $state({ x: 0, y: 0 });
-  const subItems = $derived(sub ? menu.open?.items[sub.index]?.submenu?.items() ?? [] : []);
+  const subItems = $derived(sub ? open?.items[sub.index]?.submenu?.items() ?? [] : []);
   let subTrigger: HTMLButtonElement | null = null;
   // Opened by keyboard: focus moves in as soon as there is something to focus
   let focusSub = false;
   let hoverTimer: ReturnType<typeof setTimeout> | undefined;
-  $effect(() => { void menu.open; sliderValues = {}; sub = null; clearTimeout(hoverTimer); });
+  $effect(() => { void open; sliderValues = {}; sub = null; clearTimeout(hoverTimer); });
   let pos = $state({ x: 0, y: 0 });
 
   // Full screen shows only the element's own content, so the menu moves into it while open
   let host: HTMLDivElement;
   $effect(() => {
-    const full = document.fullscreenElement;
-    if (!menu.open || !full) return;
+    const full = win.document.fullscreenElement;
+    if (!open || !full) return;
     const home = host.parentNode!, next = host.nextSibling;
     full.appendChild(host);
     return () => { home.insertBefore(host, next); };
@@ -31,12 +35,12 @@
 
   // Keep the menu on screen near the pointer
   $effect(() => {
-    const m = menu.open;
+    const m = open;
     if (!m || !el) return;
     const r = el.getBoundingClientRect();
     pos = {
-      x: Math.max(4, Math.min(m.x, window.innerWidth - r.width - 4)),
-      y: Math.max(captionHeight() + 4, Math.min(m.y, window.innerHeight - r.height - 4))
+      x: Math.max(4, Math.min(m.x, win.innerWidth - r.width - 4)),
+      y: Math.max(captionHeight(win.document) + 4, Math.min(m.y, win.innerHeight - r.height - 4))
     };
     if (!m.keepFocus) el.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus();
   });
@@ -49,8 +53,8 @@
     const right = sub.rect.right + 6;
     const left = sub.rect.left - r.width - 6;
     subPos = {
-      x: right + r.width <= window.innerWidth - 4 ? right : left >= 4 ? left : Math.max(4, window.innerWidth - r.width - 4),
-      y: Math.max(captionHeight() + 4, Math.min(sub.rect.top - 6, window.innerHeight - r.height - 4))
+      x: right + r.width <= win.innerWidth - 4 ? right : left >= 4 ? left : Math.max(4, win.innerWidth - r.width - 4),
+      y: Math.max(captionHeight(win.document) + 4, Math.min(sub.rect.top - 6, win.innerHeight - r.height - 4))
     };
     if (focusSub) {
       const first = subEl.querySelector<HTMLButtonElement>('button:not(:disabled)');
@@ -72,7 +76,7 @@
 
   function closeSub() {
     clearTimeout(hoverTimer);
-    if (subEl?.contains(document.activeElement)) subTrigger?.focus();
+    if (subEl?.contains(win.document.activeElement)) subTrigger?.focus();
     sub = null;
   }
 
@@ -93,8 +97,8 @@
   }
 
   function onkeydown(e: KeyboardEvent) {
-    if (!menu.open) return;
-    const active = document.activeElement as HTMLElement | null;
+    if (!open) return;
+    const active = win.document.activeElement as HTMLElement | null;
     const inSub = !!subEl?.contains(active);
     if (e.key === 'Escape') {
       if (sub) closeSub();
@@ -104,7 +108,7 @@
     if (e.key === 'ArrowRight' && !inSub && active?.dataset.sub != null) {
       e.preventDefault();
       const index = Number(active.dataset.sub);
-      openSub(menu.open.items[index], index, active as HTMLButtonElement, true);
+      openSub(open.items[index], index, active as HTMLButtonElement, true);
     }
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault();
@@ -115,9 +119,15 @@
       buttons[(i + (e.key === 'ArrowDown' ? 1 : -1) + buttons.length) % buttons.length]?.focus();
     }
   }
-</script>
 
-<svelte:window {onkeydown} onblur={() => menu.close()} onresize={() => menu.close()} />
+  $effect(() => {
+    const close = () => menu.close(), ends = new AbortController(), { signal } = ends;
+    win.addEventListener('keydown', onkeydown, { signal });
+    win.addEventListener('blur', close, { signal });
+    win.addEventListener('resize', close, { signal });
+    return () => ends.abort();
+  });
+</script>
 
 {#snippet content(item: MenuItem)}
   {#if item.role}<span class="ri" style:--tint={roleTint(item.role.c)}><RoleIcon role={item.role} size={15} /></span>{/if}
@@ -129,10 +139,10 @@
 <!-- A right click inside the menu stays here: in full screen the menu sits inside the player,
      whose own right click would open a new menu over this one -->
 <div class="host" bind:this={host} role="presentation" oncontextmenu={e => { e.preventDefault(); e.stopPropagation(); }}>
-{#if menu.open}
+{#if open}
   <div class="catcher" role="presentation" onmousedown={() => menu.close()} oncontextmenu={e => { e.preventDefault(); menu.close(); }}></div>
   <div class="menu" role="menu" bind:this={el} style:left="{pos.x}px" style:top="{pos.y}px">
-    {#each menu.open.items as item, i (i)}
+    {#each open.items as item, i (i)}
       {#if item.header}
         <div class="head" role="presentation">{item.label}</div>
       {:else if item.separator}
@@ -161,7 +171,7 @@
     {/each}
   </div>
   {#if sub}
-    <div class="menu side" role="menu" tabindex="-1" aria-label={menu.open.items[sub.index]?.label} bind:this={subEl}
+    <div class="menu side" role="menu" tabindex="-1" aria-label={open.items[sub.index]?.label} bind:this={subEl}
       style:left="{subPos.x}px" style:top="{subPos.y}px" onmouseenter={() => clearTimeout(hoverTimer)}>
       {#each subItems as item, i (i)}
         {#if item.separator}

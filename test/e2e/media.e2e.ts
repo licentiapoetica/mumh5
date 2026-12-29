@@ -376,6 +376,50 @@ try {
       near((await tree()).height, list.height, 'the list as before');
     }
     await boss.setViewportSize({ width: 1280, height: 900 });
+    // A stream next to the player follows the same rules: the list gives the room, the chat stays
+    {
+      const video = boss.getByRole('separator', { name: 'Height of the stream' }), stream = boss.locator('.stage.solo');
+      await boss.setViewportSize({ width: 1280, height: 1150 });
+      await drag(picture, -400);
+      await player(boss).getByRole('button', { name: 'Hide the picture' }).click();
+      await boss.locator('.media-stage').waitFor({ state: 'detached' });
+      await until(async () => Math.abs((await box(list)).y - (await log()).y + 1) <= 2, 'the list\'s handle at the chat again');
+      await drag(list, 600);
+      await player(boss).getByRole('button', { name: 'Show the picture' }).click();
+      await boss.locator('.media-stage video').waitFor();
+      await delay(300);
+      const chat = await log(), rows = await tree(), film = await stage();
+      await boss.locator('.me').getByRole('button', { name: 'Turn on your camera' }).click();
+      await boss.getByRole('button', { name: 'Continue' }).click();
+      await stream.locator('.pic > video').waitFor();
+      await delay(300);
+      near((await stage()).height, film.height, 'the player keeps its picture beside a stream');
+      near((await log()).y, chat.y, 'the chat stays when a stream starts');
+      assert.ok(Math.abs((await box(video)).y - (await log()).y) < 8, 'the stream has the handle at the chat');
+      assert.ok(Math.abs((await box(picture)).y - (await box(stream)).y) < 8, 'the player keeps its own above the stream');
+      if (process.env.SHOTS_DIR) await boss.screenshot({ path: path.join(process.env.SHOTS_DIR, 'media-stream.png') });
+      const both = (await log()).y;
+      await player(boss).getByRole('button', { name: /^Hide the media player/ }).click();
+      await player(boss).waitFor({ state: 'detached' });
+      near((await log()).y, both, 'the chat stays without the player');
+      await boss.locator('.sidebar').getByTitle('Show the media player').click();
+      await boss.locator('.media-stage video').waitFor();
+      await until(async () => Math.abs((await log()).y - both) <= 2, 'the chat in its place with the player back');
+      await boss.setViewportSize({ width: 1280, height: 640 });
+      await delay(300);
+      const composer = await box(boss.locator('.composer'));
+      assert.ok(composer.y + composer.height <= 641, 'the message box stays in view beside both');
+      if (process.env.SHOTS_DIR) await boss.screenshot({ path: path.join(process.env.SHOTS_DIR, 'media-stream-short.png') });
+      await boss.setViewportSize({ width: 1280, height: 1150 });
+      await boss.locator('.me').getByRole('button', { name: 'Turn off your camera' }).click();
+      await stream.waitFor({ state: 'detached' });
+      await delay(300);
+      near((await log()).y, both, 'the chat stays when the stream goes');
+      near((await tree()).height, rows.height, 'the list has its room back');
+      await boss.setViewportSize({ width: 1280, height: 900 });
+      await picture.dblclick();
+      await list.dblclick();
+    }
     // Voice tiles, player and chat share a small window
     await layout('Modern');
     near((await box(picture)).y + 4, (await log()).y, 'handle at the chat without tabs');

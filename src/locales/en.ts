@@ -920,6 +920,7 @@ export const en = {
   'stage.voiceChannel': 'Voice channel',
   'stage.resizeMeeting': 'Resize the meeting view',
   'stage.resizeTiles': 'Resize the tiles',
+  'stage.resizePicture': 'Height of the stream',
   'stage.hideOthers': 'Hide other people\'s cameras',
   'stage.showOthers': 'Show other people\'s cameras',
   'stage.hideAll': 'Hide all cameras',
@@ -1499,7 +1500,6 @@ export const en = {
   'userInfo.hidden': 'Client details, address and certificate are only shown to admins and to the user themselves.',
   // chat
   'chat.openChannels': 'Open channels',
-  'chat.resize': 'Resize the chat',
   'chat.dmTitle': 'Direct messages with {name}',
   'chat.welcome': 'Welcome to #{name}',
   'chat.dmHelp': 'Messages here are only visible to the two of you.',

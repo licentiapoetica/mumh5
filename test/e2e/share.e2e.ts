@@ -133,17 +133,18 @@ try {
   assert.ok(logH >= 120, `chat keeps its lines: ${logH}`);
   assert.ok(videoH > 40, `the picture is still shown: ${videoH}`);
   await alice.page.setViewportSize({ width: 600, height: 800 });
-  // The chat can be dragged taller, never below its minimum; the picture takes the rest
-  const chatHandle = alice.page.getByRole('separator', { name: 'Resize the chat' });
+  // The handle at the chat sizes the picture: smaller gives the chat room, larger stops at the chat's minimum
+  const chatHandle = alice.page.getByRole('separator', { name: 'Height of the stream' });
   await chatHandle.focus();
   for (let i = 0; i < 12; i++) await alice.page.keyboard.press('ArrowUp');
-  await alice.page.waitForFunction(() => document.querySelector('.chat [role=log]')!.getBoundingClientRect().height > 200);
+  await alice.page.waitForFunction(() => document.querySelector('.stage.solo .pic > video')!.getBoundingClientRect().height < 125);
   const grown = (await heights())[0];
   for (let i = 0; i < 40; i++) await alice.page.keyboard.press('ArrowDown');
   await alice.page.waitForFunction(() => document.querySelector('.chat [role=log]')!.getBoundingClientRect().height < 130);
   const [smallest, videoNow] = await heights();
+  assert.ok(grown > smallest, `a smaller picture leaves the chat more: ${grown}, ${smallest}`);
   assert.ok(smallest >= 124, `not below the minimum: ${smallest}`);
-  assert.ok(videoNow > 100, `the picture fills the rest: ${videoNow}`);
+  assert.ok(videoNow > 125, `the picture grew: ${videoNow}`);
   console.log(`ok: stacked chat resizable (${Math.round(grown)} px down to ${Math.round(smallest)} px)`);
   if (process.env.SHOTS_DIR) await alice.page.screenshot({ path: `${process.env.SHOTS_DIR}/stacked.png` });
   await alice.page.getByText('0 watching').waitFor();
@@ -344,7 +345,7 @@ try {
   assert.ok(Number(await popPanel.getByRole('slider', { name: 'Zoom' }).inputValue()) > 1, 'zoomed in the separate window');
   assert.notEqual(await streamWindow.evaluate(() => getComputedStyle(document.querySelector('video')!).transform), 'none');
   const panelBox = (await popPanel.boundingBox())!;
-  assert.ok(Math.abs(panelBox.x + panelBox.width + 8 - popBox.width) < 4 && Math.abs(panelBox.y + panelBox.height + 8 - popBox.height) < 4,
+  assert.ok(Math.abs(panelBox.x + panelBox.width + 8 - popBox.x - popBox.width) < 4 && Math.abs(panelBox.y + panelBox.height + 8 - popBox.y - popBox.height) < 4,
     `the panel sits in the bottom right corner of the window (${JSON.stringify(panelBox)} in ${popBox.width}x${popBox.height})`);
   for (let i = 0; i < 6 && await popPanel.count(); i++) await popPanel.getByRole('button', { name: 'Zoom out' }).click();
   await popPanel.waitFor({ state: 'detached' });

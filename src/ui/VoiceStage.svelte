@@ -13,7 +13,8 @@
   import ResizeHandle from './ResizeHandle.svelte';
   import ShareStats from './ShareStats.svelte';
   import ZoomView from './ZoomView.svelte';
-  import { PictureWindow } from '../lib/picture-window.svelte.ts';
+  import { StreamWindowStore } from '../lib/stream-window.svelte.ts';
+  import { tabsBelow } from '../lib/tabs-below.ts';
   import { t } from '../lib/i18n.svelte.ts';
   import { spare } from '../lib/spare.ts';
 
@@ -100,6 +101,20 @@
   let meetingHeight = $state(stored('mumh5.stageHeightMeeting', 460));
   let stage = $state<HTMLElement>();
   const maxHeight = () => Math.max(160, window.innerHeight - 220);
+  // Stacked: only the picture has a height, like the media player's; its handle is at the edge to the chat
+  const PIC_MIN = 120;
+  const picInitial = Math.max(240, Math.round(window.innerHeight * 0.4));
+  let picHeight = $state(stored('mumh5.streamHeight', picInitial));
+  let pic = $state<HTMLElement>();
+  let stripHeight = $state(0);
+  let tabsUnder = $state(0);
+  const toChat = $derived((strip.length ? stripHeight : 0) + tabsUnder);
+  $effect(() => { if (videoOnly && stage) return tabsBelow(stage, h => (tabsUnder = h)); });
+  // As tall as the picture can get until the chat is at its minimum
+  const picRoom = () => {
+    const log = stage?.parentElement?.querySelector<HTMLElement>(':scope > .logbox');
+    return pic && log ? pic.offsetHeight + spare(log) : Infinity;
+  };
   // With a media player above: until the chat, and for a large stream the player's picture, are at their minimum
   const room = () => {
     const player = stage?.parentElement?.querySelector<HTMLElement>(':scope > .channel-player');
@@ -187,7 +202,7 @@
   let showStats = $state(false);
   const streamItems = () => [
     ...(zoom > 1 ? [{ label: t('stage.resetZoom'), action: resetZoom }] : []),
-    { label: t('stage.popOut'), action: popOut },
+    popped ? { label: t('stage.bringBack'), action: () => popup.close() } : { label: t('stage.popOut'), action: popOut },
     { label: t('common.fullScreen'), action: fullscreen },
     { separator: true, label: '' },
     { label: t('stage.stats'), checked: showStats, action: () => (showStats = !showStats) }
@@ -200,7 +215,8 @@
     clearTimeout(hold);
     if (e.touches.length !== 1) return;
     const { clientX, clientY } = touch;
-    hold = setTimeout(() => menu.showAt(clientX, clientY, streamItems()), 550);
+    const doc = (e.currentTarget as HTMLElement).ownerDocument;
+    hold = setTimeout(() => menu.showAt(clientX, clientY, streamItems(), false, doc), 550);
   }
   const touchEnd = () => clearTimeout(hold);
 
@@ -210,25 +226,25 @@
 
   let frame = $state<HTMLElement>();
   function fullscreen() {
-    if (document.fullscreenElement) document.exitFullscreen();
+    const doc = frame?.ownerDocument ?? document;
+    if (doc.fullscreenElement) void doc.exitFullscreen();
     else frame?.requestFullscreen().catch(() => {});
   }
 
-  // The large picture in a window of its own
+  // The large picture in a window of its own, with everything that belongs to it
   let spotVideo = $state<HTMLVideoElement>();
-  const popup = new PictureWindow({
-    name: 'mumh5-stream',
-    onchange: open => { share.poppedOut = open; },
-    // Refused (a pop-up blocker, or an app build that predates this). The floating
-    // picture-in-picture window needs no permission where the browser has it.
-    blocked: () => {
-      if (document.pictureInPictureEnabled && spotVideo) spotVideo.requestPictureInPicture().catch(() => { share.error = t('stage.popFailed'); });
-      else share.error = t('stage.popBlocked');
-    },
+  const popup = new StreamWindowStore({
+    onchange: open => { popped = open; },
     failed: () => { share.error = t('stage.popFailed'); }
   });
-  const popped = $derived(share.poppedOut);
-  const popOut = () => popup.show(focused);
+  let popped = $state(false);
+  function popOut() {
+    if (popup.open(windowView)) return;
+    // Refused (a pop-up blocker, or an app build that predates this). The floating
+    // picture-in-picture window needs no permission where the browser has it.
+    if (document.pictureInPictureEnabled && spotVideo) spotVideo.requestPictureInPicture().catch(() => { share.error = t('stage.popFailed'); });
+    else share.error = t('stage.popBlocked');
+  }
   const yours = (kind: string) => kind === 'camera' ? t('stage.yourCamera') : t('stage.yourScreen');
   const watchingTitle = (kind: string | null) => kind === 'camera' ? t('stage.watchingCamera') : t('stage.watchingScreen');
   function tileTitle(stream: boolean, focusedTile: boolean, sharing: string | undefined, name: string, isSelf: boolean): string {
@@ -252,8 +268,6 @@
     const title = focus === self?.session ? yours(focusKind) : focusUser ? store.displayName(focusUser) : t('stage.screenShare');
     if (!popped) return;
     if (!stream) return popup.close();
-    if (popup.props.stream !== stream) popup.props.stream = stream;
-    popup.props.mirror = focusMirror;
     popup.title(title);
   });
   $effect(() => () => popup.close());
@@ -275,50 +289,61 @@
   {/if}
 {/snippet}
 
-{#snippet spot()}
-  {#if self && focus != null && focused}
-      <div class="spot" class:popped role="region" aria-label={t('stage.screenShare')} bind:this={frame}>
-      <div class="spot-head">
-        <Icon name={focusKind} size={16} />
-        <span class="spot-who">{focus === self.session ? yours(focusKind) : focusUser ? store.displayName(focusUser) : t('stage.screenShare')}</span>
-        {#if popped}<span class="away-note">{t('stage.inWindow')}</span>{/if}
-        {#if focusWatch?.route === 'mumpeer' && focusWatch.state === 'live'}
-          <span class="away-note" title={t('stage.viaMumpeerHint')}>{t('stage.viaMumpeer')}</span>
+{#snippet head(windowed: boolean)}
+  <div class="spot-head">
+    <Icon name={focusKind} size={16} />
+    <span class="spot-who">{focus === self?.session ? yours(focusKind) : focusUser ? store.displayName(focusUser) : t('stage.screenShare')}</span>
+    {#if popped && !windowed}<span class="away-note">{t('stage.inWindow')}</span>{/if}
+    {#if focusWatch?.route === 'mumpeer' && focusWatch.state === 'live'}
+      <span class="away-note" title={t('stage.viaMumpeerHint')}>{t('stage.viaMumpeer')}</span>
+    {/if}
+    {#if focus !== self?.session && hasSound}
+      <Icon name={store.settings.shareVolume === 0 ? 'headphones-off' : 'headphones'} size={16} />
+      <input class="vol" type="range" min="0" max="1" step="0.01" bind:value={store.settings.shareVolume} onchange={() => store.saveSettings()}
+        aria-label={t('stage.volume')} title={t('stage.volume')} />
+    {/if}
+    {#if popped && !windowed}
+      <button class="btn small" onclick={() => popup.close()}>{t('stage.bringBack')}</button>
+    {:else}
+      {#if !windowed}<button class="icon-btn" title={t('stage.popOut')} aria-label={t('stage.popOut')} onclick={popOut}><Icon name="popout" size={16} /></button>{/if}
+      <button class="icon-btn" title={t('common.fullScreen')} aria-label={t('common.fullScreen')} onclick={fullscreen}><Icon name="expand" size={16} /></button>
+    {/if}
+    {#if focus !== self?.session}<button class="btn small" onclick={() => { if (focus != null) share.unwatch(focus); }}>{t('stage.stopWatching')}</button>
+    {:else if windowed || videoOnly}
+      <!-- Changing the source opens a dialog, which belongs to the main window -->
+      {#if !windowed}{@render switcher()}{/if}
+      <span class="status" role="status" title={watchingTitle(share.kind)}>{t('stage.viewers', { n: share.viewers })}</span>
+      {#if !windowed}{@render changer()}{/if}
+      <button class="btn small" onclick={() => share.stop()}>{t('stage.stopSharing')}</button>
+    {/if}
+    {#if !videoOnly && !windowed}<button class="icon-btn" title={t('stage.backToTiles')} aria-label={t('stage.backToTiles')} onclick={() => (focus = null)}><Icon name="x" size={16} /></button>{/if}
+  </div>
+{/snippet}
+
+<!-- The large picture with its bar, on the stage or in a window of its own -->
+{#snippet view(windowed: boolean)}
+  <div class="spot" role="region" aria-label={t('stage.screenShare')} bind:this={frame}>
+    {@render head(windowed)}
+    <div class="pic-box" class:over-tabs={tabsUnder > 0} bind:this={pic} style:height={videoOnly && !windowed ? `${Math.max(picHeight, PIC_MIN)}px` : undefined} style:--to-chat="{toChat}px">
+      <div class="pic" role="presentation" oncontextmenu={streamMenu}
+        ontouchstart={touchStart} ontouchend={touchEnd} ontouchmove={touchEnd} ontouchcancel={touchEnd}>
+        <ZoomView stream={focused} mirror={focusMirror} bind:zoom bind:video={spotVideo} ondblclick={fullscreen} />
+        {#if focus !== self?.session && focusWatch && focusWatch.state !== 'live'}
+          <p class="pending" class:bad={focusWatch.state === 'failed'}>{focusWatch.state === 'failed'
+            ? failedText(focusWatch.error)
+            : t('stage.connectingStream')}</p>
         {/if}
-        {#if focus !== self.session && hasSound}
-          <Icon name={store.settings.shareVolume === 0 ? 'headphones-off' : 'headphones'} size={16} />
-          <input class="vol" type="range" min="0" max="1" step="0.01" bind:value={store.settings.shareVolume} onchange={() => store.saveSettings()}
-            aria-label={t('stage.volume')} title={t('stage.volume')} />
-        {/if}
-        {#if popped}
-          <button class="btn small" onclick={() => popup.close()}>{t('stage.bringBack')}</button>
-        {:else}
-          <button class="icon-btn" title={t('stage.popOut')} aria-label={t('stage.popOut')} onclick={popOut}><Icon name="popout" size={16} /></button>
-          <button class="icon-btn" title={t('common.fullScreen')} aria-label={t('common.fullScreen')} onclick={fullscreen}><Icon name="expand" size={16} /></button>
-        {/if}
-        {#if focus !== self.session}<button class="btn small" onclick={() => { if (focus != null) share.unwatch(focus); }}>{t('stage.stopWatching')}</button>
-        {:else if videoOnly}
-          {@render switcher()}
-          <span class="status" role="status" title={watchingTitle(share.kind)}>{t('stage.viewers', { n: share.viewers })}</span>
-          {@render changer()}
-          <button class="btn small" onclick={() => share.stop()}>{t('stage.stopSharing')}</button>
-        {/if}
-        {#if !videoOnly}<button class="icon-btn" title={t('stage.backToTiles')} aria-label={t('stage.backToTiles')} onclick={() => (focus = null)}><Icon name="x" size={16} /></button>{/if}
+        {#if showStats}<ShareStats own={focus === self?.session} session={focus} onclose={() => (showStats = false)} />{/if}
       </div>
-      {#if !popped}
-        <div class="pic" role="presentation" oncontextmenu={streamMenu}
-          ontouchstart={touchStart} ontouchend={touchEnd} ontouchmove={touchEnd} ontouchcancel={touchEnd}>
-          <ZoomView stream={focused} mirror={focusMirror} bind:zoom bind:video={spotVideo} ondblclick={fullscreen} />
-          {#if focus !== self.session && focusWatch && focusWatch.state !== 'live'}
-            <p class="pending" class:bad={focusWatch.state === 'failed'}>{focusWatch.state === 'failed'
-              ? failedText(focusWatch.error)
-              : t('stage.connectingStream')}</p>
-          {/if}
-          {#if showStats}<ShareStats own={focus === self.session} session={focus} onclose={() => (showStats = false)} />{/if}
-        </div>
-      {/if}
+      {#if videoOnly && !windowed}<ResizeHandle bind:width={picHeight} edge="bottom" min={PIC_MIN} max={() => window.innerHeight} room={picRoom} initial={picInitial} storageKey="mumh5.streamHeight" label={t('stage.resizePicture')} />{/if}
     </div>
-  {/if}
+  </div>
+{/snippet}
+{#snippet windowView()}{@render view(true)}{/snippet}
+
+{#snippet spot()}
+  {#if popped}<div class="spot popped" role="region" aria-label={t('stage.screenShare')}>{@render head(false)}</div>
+  {:else}{@render view(false)}{/if}
 {/snippet}
 
 {#snippet tiles()}
@@ -361,11 +386,11 @@
 {/snippet}
 
 {#if visible && self && videoOnly}
-  <section class="stage solo" aria-label={t('stage.voiceChannel')}>
+  <section class="stage solo" aria-label={t('stage.voiceChannel')} bind:this={stage}>
     {#each withSound as w (w.session)}<audio use:media={w.stream} use:loud autoplay></audio>{/each}
     {#if focused}
       {@render spot()}
-      {#if strip.length}{@render tiles()}{/if}
+      {#if strip.length}<div class="strip-box" bind:offsetHeight={stripHeight}>{@render tiles()}</div>{/if}
     {:else if waiting}
       <p class="wait" class:bad={waiting.state === 'failed'}>
         <span>{waiting.state === 'failed' ? failedText(waiting.error) : t('stage.connectingStream')}</span>
@@ -476,21 +501,29 @@
   .spot-head { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; min-height: 36px; padding: 2px 6px 2px 12px; background: var(--bg-0); color: var(--text-dim); font-size: 13px; }
   .away-note { flex: none; font-size: 12px; color: var(--text-faint); white-space: nowrap; }
   /* The picture is in its own window: only the bar stays */
-  .spot.popped { flex: none !important; min-height: 0 !important; background: var(--bg-0); }
-  .stage.solo:has(.spot.popped) { flex: none; background: var(--bg-0); }
+  .spot.popped { flex: none; background: var(--bg-0); }
   .spot-who { flex: 1 0 auto; max-width: 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); font-weight: 600; }
+  .pic-box { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
   .pic { position: relative; flex: 1; min-height: 0; display: flex; overflow: hidden; -webkit-touch-callout: none; user-select: none; }
   .pending { position: absolute; inset: 0; margin: 0; display: flex; align-items: center; justify-content: center; text-align: center; padding: 16px;
     color: #ddd; font-size: 13px; background: rgb(0 0 0 / 0.6); }
   .pending.bad { color: #ffb3ad; }
   .vol { width: 110px; flex: none; padding: 0; }
-  /* Video only: the picture as wide as the chat, as tall as its shape asks */
-  /* It gives way when the window is short, so the chat below keeps its last lines in view */
-  .stage.solo { flex: 0 1 auto; background: #000; overflow: hidden; }
+  /* Stacked: the picture as wide as the chat, with a height of its own. It gives way when the
+     window is short, its bar and at least 120 px stay (PIC_MIN) */
+  .stage.solo { flex: none; }
+  .stage.solo:has(.spot:not(.popped)) { flex: 0 1 auto; }
   .stage.solo .spot { flex: 0 1 auto; }
-  .stage.solo .pic { flex: 0 1 auto; flex-direction: column; }
-  .stage.solo .spot .pic > :global(video) { flex: 0 1 auto; height: auto; max-height: 62vh; }
-  .wait { margin: 0; display: flex; align-items: center; gap: 8px; padding: 8px 12px; font-size: 13px; color: var(--text-dim); background: var(--bg-1); }
+  .stage.solo .spot:not(.popped) { min-height: 156px; }
+  .stage.solo .pic-box { flex: 0 1 auto; min-height: 120px; }
+  .spot:fullscreen .pic-box { flex: 1; height: auto !important; }
+  /* The handle is on the edge to the chat, like the media player's (ChannelPlayer.svelte) */
+  .pic-box > :global(.resize.bottom) { bottom: calc(-4px - var(--to-chat)); }
+  .pic-box.over-tabs > :global(.resize.bottom) { bottom: calc(-7px - var(--to-chat)); --line-at: 0px; }
+  .spot:fullscreen :global(.resize) { display: none; }
+  .strip-box { flex: none; }
+  /* As tall as the bar that takes its place */
+  .wait { margin: 0; display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 2px 6px 2px 12px; font-size: 13px; color: var(--text-dim); background: var(--bg-1); }
   .wait span { flex: 1; min-width: 0; }
   .wait.bad { color: var(--danger); }
   /* One row of a fixed height; tiles share the width and scroll sideways when there are many */

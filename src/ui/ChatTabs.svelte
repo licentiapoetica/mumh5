@@ -35,7 +35,7 @@
     if (!own || !stack || !tree || !chat) return;
     const place = () => {
       stack.classList.toggle('tabs-under-list', Math.abs(own.getBoundingClientRect().top - tree.getBoundingClientRect().bottom) < 1);
-      const other = chat.querySelector(':scope > .channel-player > .media-stage, :scope > .logbox > .resize');
+      const other = chat.querySelector(':scope > .channel-player > .media-stage, :scope > .stage.solo .pic-box');
       stack.style.setProperty('--list-reach', `${other ? 0 : own.getBoundingClientRect().bottom - tree.getBoundingClientRect().bottom}px`);
       stack.classList.toggle('list-over-chat', !other);
     };
