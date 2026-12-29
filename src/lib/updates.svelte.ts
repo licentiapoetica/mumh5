@@ -37,20 +37,34 @@ class Updates {
   // The rail's update button brought the bar back, past a dismissal or a turned off check
   private revealed = $state(false);
   private started = false;
+  private running: Promise<void> | null = null;
 
   readonly web = isWeb;
   readonly possible = desktop ? !!build.commit : /^[0-9a-f]{6,64}$/.test(webBuild);
+  // The server list's update button and its markers: desktop only. The browser build shows its
+  // bar by itself and a reload is the update, so a button there would only repeat it.
+  readonly inRail = this.possible && !isWeb;
 
   // Something to act on: a newer build, or one downloading or downloaded
   get available(): boolean {
     return !!this.info?.newer || this.install.phase === 'downloading' || this.install.phase === 'ready';
   }
 
+  // The build waiting for a restart is no longer the newest
+  get outdated(): boolean {
+    return this.install.phase === 'ready' && !!this.info?.newer && this.info.changes > this.install.changes;
+  }
+
+  // The marker on the update button, and where that button is out of sight
+  get marked(): boolean {
+    return this.inRail && this.available;
+  }
+
   get showBar(): boolean {
     if (this.revealed && this.available) return true;
     // A download in progress stays on screen; a finished one can be put aside (Settings > About still has the restart)
     if (this.install.phase === 'downloading') return true;
-    if (this.install.phase === 'ready') return !this.readyHidden;
+    if (this.install.phase === 'ready' && !(this.readyHidden && this.outdated)) return !this.readyHidden;
     if (!this.info?.newer || !store.settings.updateCheck) return false;
     return this.web ? this.info.build !== this.dismissedBuild : this.info.changes > this.dismissed;
   }
@@ -81,8 +95,13 @@ class Updates {
     document.addEventListener('visibilitychange', () => { if (!document.hidden) tick(); });
   }
 
-  async check(): Promise<void> {
-    if (!this.possible || this.checking) return;
+  // Asked again during a check, it waits for that one
+  check(): Promise<void> {
+    if (!this.possible) return Promise.resolve();
+    return this.running ??= this.ask().finally(() => { this.running = null; });
+  }
+
+  private async ask(): Promise<void> {
     this.checking = true;
     this.error = '';
     try {
@@ -103,21 +122,26 @@ class Updates {
   dismiss(): void {
     if (this.web) this.dismissedBuild = this.info?.build ?? '';
     else this.dismissed = this.info?.changes ?? 0;
-    this.readyHidden = true;
+    // Only a finished download is put aside here: a later one still has to offer its restart
+    if (this.install.phase === 'ready') this.readyHidden = true;
     this.revealed = false;
     this.persist();
   }
 
-  // The rail's update button: the bar again when there is an update, else a check now,
-  // which brings the bar if it finds one
+  // The rail's update button: a known update shows at once, and a check runs behind it, since
+  // more may have been published. Without one, the check brings the bar if it finds something.
   async reveal(): Promise<void> {
-    if (!this.available) await this.check();
-    if (this.available) this.revealed = true;
+    const known = this.available;
+    if (known) this.revealed = true;
+    await this.check();
+    // A bar put aside during the check comes back only if there is more than it showed (showBar)
+    if (!known || !this.available) this.revealed = this.available;
   }
 
   // Desktop: fetch the build and verify it, then offer the restart (install.phase 'ready')
   download(): void {
-    if (desktop) void desktop.updater.download();
+    this.readyHidden = false;
+    if (desktop) void desktop.updater.download(this.info?.changes ?? 0);
   }
 
   restart(): void {

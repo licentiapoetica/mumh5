@@ -100,12 +100,23 @@ function configure(): AppUpdater {
   return autoUpdater;
 }
 
-async function download(): Promise<void> {
-  if (!installSupported() || state.phase === 'downloading' || state.phase === 'ready') return;
+let asking = false;
+
+// Always the newest build in the feed. Asked again with a build already downloaded, that one
+// stays ready unless the feed has another.
+async function download(changes: number): Promise<void> {
+  if (!installSupported() || asking || state.phase === 'downloading') return;
+  asking = true;
   const autoUpdater = configure();
-  set({ ...IDLE_INSTALL, phase: 'downloading' });
+  const held = state.phase === 'ready' ? state.version : '';
+  const downloading: InstallState = { ...IDLE_INSTALL, phase: 'downloading', changes };
+  if (!held) set(downloading);
   try {
     const found = await autoUpdater.checkForUpdates();
+    if (held) {
+      if (!found?.isUpdateAvailable || found.updateInfo.version === held) return set({ changes });
+      set(downloading);
+    }
     // The renderer saw a newer commit; the feed may not carry it yet (still publishing) or may
     // not be newer by version (a local build)
     if (!found?.isUpdateAvailable) return set({ phase: 'error', error: 'No installable update is published yet' });
@@ -113,6 +124,8 @@ async function download(): Promise<void> {
     await autoUpdater.downloadUpdate();
   } catch (e) {
     set({ phase: 'error', error: e instanceof Error ? e.message : String(e) });
+  } finally {
+    asking = false;
   }
 }
 
@@ -120,7 +133,7 @@ export function setupUpdater(ipc: AppIpc, report: (state: InstallState) => void)
   reportState = report;
   ipc.handle('update:supported', () => installSupported());
   ipc.handle('update:state', () => state);
-  ipc.handle('update:download', () => download());
+  ipc.handle('update:download', (_e, changes: unknown) => download(Number(changes) || 0));
   ipc.on('update:install', () => {
     if (state.phase !== 'ready') return;
     // silent, then start again; the tray's hide-on-close gives way because quitting is under way

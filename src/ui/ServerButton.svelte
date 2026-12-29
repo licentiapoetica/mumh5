@@ -14,8 +14,8 @@
 </script>
 
 <!-- The list's update button is out of sight too, so its marker shows here (top left, apart from unread) -->
-<button class="server-btn" class:update={updates.available}
-  title={`${server ? `${server.label}. ` : ''}${t('rail.show')}${updates.available ? `\n${t('rail.update')}` : ''}`} aria-label={t('rail.show')}
+<button class="server-btn" class:update={updates.marked}
+  title={`${server ? `${server.label}. ` : ''}${t('rail.show')}${updates.marked ? `\n${t('rail.update')}` : ''}`} aria-label={t('rail.show')}
   onclick={() => { store.settings.railHidden = false; store.saveSettings(); }}
   oncontextmenu={e => menu.show(e, currentServerMenu(server))}>
   {#if server?.icon}<img src={server.icon} alt="" draggable="false" />

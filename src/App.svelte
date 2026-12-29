@@ -323,8 +323,9 @@
     {:else if updates.install.phase === 'downloading'}
       <span class="msg">{t('update.downloading', { percent: updates.install.percent })}</span>
     {:else if updates.install.phase === 'ready'}
-      <span class="msg">{t('update.ready')}</span>
-      <button class="btn primary" title={t('update.restartHint')} onclick={() => updates.restart()}>{t('update.restart')}</button>
+      <span class="msg">{updates.outdated ? t('update.outdated') : t('update.ready')}</span>
+      {#if updates.outdated}<button class="btn primary" title={t('update.installHint')} onclick={() => updates.download()}>{t('update.install')}</button>{/if}
+      <button class="btn" class:primary={!updates.outdated} title={t('update.restartHint')} onclick={() => updates.restart()}>{t('update.restart')}</button>
     {:else if updates.info}
       <span class="msg">{updates.install.phase === 'error' ? t('update.failed', { error: updates.install.error }) : tn('update.newer', updates.info.changes)}</span>
       {#if updates.canInstall}

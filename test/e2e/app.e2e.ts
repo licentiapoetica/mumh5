@@ -81,12 +81,14 @@ function within<T>(p: Promise<T>, label: string, ms = 10000): Promise<T> {
 const feedFiles = new Map<string, Buffer>();
 const feedAsks: string[] = [];
 const installerName = process.platform === 'win32' ? 'mumh5-win-x64.exe' : 'mumh5-linux-x64.AppImage';
-const installerBytes = randomBytes(200_000);
-feedFiles.set(installerName, installerBytes);
-feedFiles.set(process.platform === 'win32' ? 'latest.yml' : 'latest-linux.yml', Buffer.from([
-  'version: 99.0.0', 'files:', `  - url: ${installerName}`, `    sha512: ${createHash('sha512').update(installerBytes).digest('base64')}`,
-  `    size: ${installerBytes.length}`, `path: ${installerName}`, `sha512: ${createHash('sha512').update(installerBytes).digest('base64')}`,
-  `releaseDate: '${new Date().toISOString()}'`, ''].join('\n')));
+const publish = (version: string) => {
+  const bytes = randomBytes(200_000), sha512 = createHash('sha512').update(bytes).digest('base64');
+  feedFiles.set(installerName, bytes);
+  feedFiles.set(process.platform === 'win32' ? 'latest.yml' : 'latest-linux.yml', Buffer.from([
+    `version: ${version}`, 'files:', `  - url: ${installerName}`, `    sha512: ${sha512}`, `    size: ${bytes.length}`,
+    `path: ${installerName}`, `sha512: ${sha512}`, `releaseDate: '${new Date().toISOString()}'`, ''].join('\n')));
+};
+publish('99.0.0');
 const feedServer = http.createServer((req, res) => {
   const name = new URL(req.url ?? '/', 'http://x').pathname.slice(1);
   feedAsks.push(name);
@@ -107,10 +109,12 @@ const app = await electron.launch({
 });
 // The update check asks GitHub; answer for it, as if the release had three newer commits
 const updateAsks: string[] = [];
-await app.context().route('https://api.github.com/**', route => {
+const github = { status: 200, changes: 3, hold: Promise.resolve() };
+await app.context().route('https://api.github.com/**', async route => {
   updateAsks.push(route.request().url());
-  return route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' },
-    body: JSON.stringify({ status: 'ahead', ahead_by: 3, behind_by: 0 }) });
+  await github.hold;
+  return route.fulfill({ status: github.status, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' },
+    body: JSON.stringify({ status: 'ahead', ahead_by: github.changes, behind_by: 0 }) });
 });
 const bob = await headless('bob');
 // SuperUser can create channels; needs MUMBLE_SUPERUSER_PASSWORD on the test server
@@ -1068,14 +1072,69 @@ try {
   await page.getByTitle('Settings').click();
   await page.getByRole('tab', { name: 'About' }).click();
   await page.getByRole('status').getByText('A newer build is available (3 changes).').waitFor();
-  assert.ok(await page.getByLabel('Check for updates').isChecked());
+  assert.ok(await page.getByRole('checkbox', { name: 'Check for updates' }).isChecked());
   await page.getByRole('button', { name: 'Check now' }).click();
   for (let i = 0; i < 50 && updateAsks.length < 2; i++) await page.waitForTimeout(100);
   assert.equal(updateAsks.length, 2, 'Check now asks again');
   await page.getByRole('button', { name: 'Done', exact: true }).click();
+  // The rail's button asks again too, with the known update on screen meanwhile
+  const railUpdate = page.locator('.rail').getByRole('button', { name: 'Update available' });
+  const checkTip = page.getByRole('tooltip');
+  let answer = () => {};
+  github.hold = new Promise<void>(res => { answer = res; });
+  github.changes = 5;
+  await updateBar.getByRole('button', { name: 'Not now' }).click();
+  await updateBar.waitFor({ state: 'detached' });
+  await railUpdate.click();
+  await updateBar.getByText('A newer mumh5 is available (3 changes).').waitFor();
+  await checkTip.getByText('Checking...').waitFor();
+  assert.ok(await railUpdate.evaluate(b => b.classList.contains('checking')));
+  answer();
+  await updateBar.getByText('A newer mumh5 is available (5 changes).').waitFor();
+  await checkTip.getByText('Shows the update and checks again.').waitFor();
+  assert.equal(updateAsks.length, 3);
+  // A failed check keeps the update it knew
+  github.status = 403;
+  await railUpdate.click();
+  await checkTip.getByText('A newer build is available (5 changes). Could not check: GitHub answered 403').waitFor();
+  await updateBar.getByText('A newer mumh5 is available (5 changes).').waitFor();
+  await page.mouse.move(600, 400);
+  await checkTip.waitFor({ state: 'detached' });
+  // Settings > About keeps its links after a failed check too
+  const about = async () => { await page.getByTitle('Settings').click(); await page.getByRole('tab', { name: 'About' }).click(); };
+  const done = () => page.getByRole('button', { name: 'Done', exact: true }).click();
+  const aboutStatus = page.getByRole('dialog', { name: 'Settings' }).getByRole('status');
+  await about();
+  await aboutStatus.getByText('Could not check: GitHub answered 403').waitFor();
+  await aboutStatus.getByRole('button', { name: 'Download and restart' }).waitFor();
+  // A click during another check waits for its answer, also with the automatic check off
+  github.status = 200;
+  github.changes = 0;
+  await page.getByRole('button', { name: 'Check now' }).click();
+  await aboutStatus.getByText('Up to date').waitFor();
+  await updateBar.waitFor({ state: 'detached' });
+  await page.getByRole('checkbox', { name: 'Check for updates' }).uncheck();
+  github.hold = new Promise<void>(res => { answer = res; });
+  github.changes = 5;
+  await page.getByRole('button', { name: 'Check now' }).click();
+  await aboutStatus.getByText('Checking...').waitFor();
+  await done();
+  await page.locator('.rail').getByRole('button', { name: 'Checking for updates' }).click();
+  answer();
+  await updateBar.getByText('A newer mumh5 is available (5 changes).').waitFor();
+  await about();
+  await page.getByRole('checkbox', { name: 'Check for updates' }).check();
+  await done();
+  console.log('ok: the rail update button checks again while an update is waiting');
   // Install in place: nothing is fetched from the feed until the button is pressed
   assert.equal(feedAsks.length, 0);
-  await updateBar.getByRole('button', { name: 'Download and restart' }).click();
+  await updateBar.getByRole('button', { name: 'Download and restart' }).waitFor();
+  // Put aside and then downloaded from Settings, the bar still offers the restart
+  await updateBar.getByRole('button', { name: 'Not now' }).click();
+  await updateBar.waitFor({ state: 'detached' });
+  await about();
+  await aboutStatus.getByRole('button', { name: 'Download and restart' }).click();
+  await done();
   await updateBar.getByText('The update is downloaded.').waitFor({ timeout: 20000 });
   assert.deepEqual(feedAsks.filter(n => !n.endsWith('.blockmap')), [process.platform === 'win32' ? 'latest.yml' : 'latest-linux.yml', installerName]);
   assert.ok(!feedAsks.some(n => n.endsWith('.blockmap')), 'no differential download');
@@ -1083,13 +1142,41 @@ try {
   console.log('ok: the updater downloads and verifies a newer build on request');
   await updateBar.getByRole('button', { name: 'Not now' }).click();
   await updateBar.waitFor({ state: 'detached' });
-  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('mumh5.updateCheck')!).dismissed), 3);
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('mumh5.updateCheck')!).dismissed), 5);
   console.log('ok: update check shows a newer build and can be dismissed');
   // The rail's update button keeps the marker and brings the bar back
-  const railUpdate = page.locator('.rail').getByRole('button', { name: 'Update available' });
+  const asked = updateAsks.length;
   assert.ok(await railUpdate.evaluate(b => b.classList.contains('new')));
+  // Its tooltip shows without hints: how the update stands and what a click does
+  await railUpdate.hover();
+  const railTip = page.getByRole('tooltip').filter({ hasText: 'The update is downloaded.' });
+  await railTip.getByText('Shows the update and checks again.').waitFor();
+  assert.equal(await railUpdate.getAttribute('title'), null, 'no native tooltip on top of it');
+  await page.mouse.move(600, 400);
+  await railTip.waitFor({ state: 'detached' });
   await railUpdate.click();
   await updateBar.getByRole('button', { name: 'Restart to update' }).waitFor();
+  for (let i = 0; i < 50 && updateAsks.length === asked; i++) await page.waitForTimeout(100);
+  assert.equal(updateAsks.length, asked + 1, 'a downloaded update is checked again too');
+  // Published after the download: the bar offers it beside the restart
+  github.changes = 7;
+  await railUpdate.click();
+  await updateBar.getByText('A newer build than the downloaded one is available.').waitFor();
+  await updateBar.getByRole('button', { name: 'Restart to update' }).waitFor();
+  // Not in the feed yet: the downloaded one stays the one to install, without another download
+  const installers = () => feedAsks.filter(n => n === installerName).length;
+  await updateBar.getByRole('button', { name: 'Download and restart' }).click();
+  await updateBar.getByText('The update is downloaded.').waitFor();
+  assert.equal(installers(), 1);
+  // In the feed: it replaces the downloaded one
+  publish('99.0.1');
+  github.changes = 8;
+  await railUpdate.click();
+  await updateBar.getByRole('button', { name: 'Download and restart' }).click();
+  await updateBar.getByText('The update is downloaded.').waitFor({ timeout: 20000 });
+  assert.equal(installers(), 2);
+  assert.equal(await page.evaluate(async () => (await (window as any).mumh5Native.updater.state()).version), '99.0.1');
+  console.log('ok: a build published after the download is offered and replaces it');
   await updateBar.getByRole('button', { name: 'Not now' }).click();
   await updateBar.waitFor({ state: 'detached' });
   // With the list hidden, the server button carries the marker
