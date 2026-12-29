@@ -22,8 +22,7 @@ export interface MenuItem {
 // One context menu for the whole app, opened at the pointer position
 class MenuStore {
   // keepFocus: leave focus (and the text selection) where it is, for text editing menus
-  // doc: the page it belongs to, the app's or that of a window of its own
-  open = $state<{ x: number; y: number; items: MenuItem[]; keepFocus?: boolean; doc: Document } | null>(null);
+  open = $state<{ x: number; y: number; items: MenuItem[]; keepFocus?: boolean } | null>(null);
   // Where the last menu opened; items that open something next to it read this after the menu closed
   last = { x: 0, y: 0 };
   lastRow: Element | null = null;
@@ -33,16 +32,16 @@ class MenuStore {
   show(e: MouseEvent, items: MenuItem[]): void {
     e.preventDefault();
     e.stopPropagation();
-    this.showAt(e.clientX, e.clientY, items, false, e.view?.document);
+    this.showAt(e.clientX, e.clientY, items);
     this.lastRow = e.target instanceof Element ? e.target.closest('[data-menu-row]') : null;
     this.mark(this.lastRow);
   }
 
-  showAt(x: number, y: number, items: MenuItem[], keepFocus = false, doc = document): void {
+  showAt(x: number, y: number, items: MenuItem[], keepFocus = false): void {
     this.mark(null);
     this.lastRow = null;
     this.last = { x, y };
-    this.open = { x, y, items, keepFocus, doc };
+    this.open = { x, y, items, keepFocus };
   }
 
   close(): void {

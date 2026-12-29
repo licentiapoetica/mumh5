@@ -13,10 +13,10 @@
   import ResizeHandle from './ResizeHandle.svelte';
   import ShareStats from './ShareStats.svelte';
   import ZoomView from './ZoomView.svelte';
-  import { StreamWindowStore } from '../lib/stream-window.svelte.ts';
-  import { tabsBelow } from '../lib/tabs-below.ts';
+  import { PictureWindow } from '../lib/picture-window.svelte.ts';
   import { t } from '../lib/i18n.svelte.ts';
   import { spare } from '../lib/spare.ts';
+  import { tabsBelow } from '../lib/tabs-below.ts';
 
   // People in your voice channel as tiles. Shown on narrower windows
   // (always), and on any window while someone in the channel shares something. A screen is shown
@@ -202,7 +202,7 @@
   let showStats = $state(false);
   const streamItems = () => [
     ...(zoom > 1 ? [{ label: t('stage.resetZoom'), action: resetZoom }] : []),
-    popped ? { label: t('stage.bringBack'), action: () => popup.close() } : { label: t('stage.popOut'), action: popOut },
+    { label: t('stage.popOut'), action: popOut },
     { label: t('common.fullScreen'), action: fullscreen },
     { separator: true, label: '' },
     { label: t('stage.stats'), checked: showStats, action: () => (showStats = !showStats) }
@@ -215,8 +215,7 @@
     clearTimeout(hold);
     if (e.touches.length !== 1) return;
     const { clientX, clientY } = touch;
-    const doc = (e.currentTarget as HTMLElement).ownerDocument;
-    hold = setTimeout(() => menu.showAt(clientX, clientY, streamItems(), false, doc), 550);
+    hold = setTimeout(() => menu.showAt(clientX, clientY, streamItems()), 550);
   }
   const touchEnd = () => clearTimeout(hold);
 
@@ -226,25 +225,29 @@
 
   let frame = $state<HTMLElement>();
   function fullscreen() {
-    const doc = frame?.ownerDocument ?? document;
-    if (doc.fullscreenElement) void doc.exitFullscreen();
+    if (document.fullscreenElement) document.exitFullscreen();
     else frame?.requestFullscreen().catch(() => {});
   }
 
-  // The large picture in a window of its own, with everything that belongs to it
+  // The large picture in a window of its own
   let spotVideo = $state<HTMLVideoElement>();
-  const popup = new StreamWindowStore({
-    onchange: open => { popped = open; },
-    failed: () => { share.error = t('stage.popFailed'); }
-  });
-  let popped = $state(false);
-  function popOut() {
-    if (popup.open(windowView)) return;
+  const popup = new PictureWindow({
+    name: 'mumh5-stream',
+    onchange: open => {
+      share.poppedOut = open;
+      // Else the main window stays in full screen with nothing but the bar
+      if (open && frame && document.fullscreenElement === frame) void document.exitFullscreen();
+    },
     // Refused (a pop-up blocker, or an app build that predates this). The floating
     // picture-in-picture window needs no permission where the browser has it.
-    if (document.pictureInPictureEnabled && spotVideo) spotVideo.requestPictureInPicture().catch(() => { share.error = t('stage.popFailed'); });
-    else share.error = t('stage.popBlocked');
-  }
+    blocked: () => {
+      if (document.pictureInPictureEnabled && spotVideo) spotVideo.requestPictureInPicture().catch(() => { share.error = t('stage.popFailed'); });
+      else share.error = t('stage.popBlocked');
+    },
+    failed: () => { share.error = t('stage.popFailed'); }
+  });
+  const popped = $derived(share.poppedOut);
+  const popOut = () => popup.show(focused);
   const yours = (kind: string) => kind === 'camera' ? t('stage.yourCamera') : t('stage.yourScreen');
   const watchingTitle = (kind: string | null) => kind === 'camera' ? t('stage.watchingCamera') : t('stage.watchingScreen');
   function tileTitle(stream: boolean, focusedTile: boolean, sharing: string | undefined, name: string, isSelf: boolean): string {
@@ -268,6 +271,8 @@
     const title = focus === self?.session ? yours(focusKind) : focusUser ? store.displayName(focusUser) : t('stage.screenShare');
     if (!popped) return;
     if (!stream) return popup.close();
+    if (popup.props.stream !== stream) popup.props.stream = stream;
+    popup.props.mirror = focusMirror;
     popup.title(title);
   });
   $effect(() => () => popup.close());
@@ -289,61 +294,53 @@
   {/if}
 {/snippet}
 
-{#snippet head(windowed: boolean)}
-  <div class="spot-head">
-    <Icon name={focusKind} size={16} />
-    <span class="spot-who">{focus === self?.session ? yours(focusKind) : focusUser ? store.displayName(focusUser) : t('stage.screenShare')}</span>
-    {#if popped && !windowed}<span class="away-note">{t('stage.inWindow')}</span>{/if}
-    {#if focusWatch?.route === 'mumpeer' && focusWatch.state === 'live'}
-      <span class="away-note" title={t('stage.viaMumpeerHint')}>{t('stage.viaMumpeer')}</span>
-    {/if}
-    {#if focus !== self?.session && hasSound}
-      <Icon name={store.settings.shareVolume === 0 ? 'headphones-off' : 'headphones'} size={16} />
-      <input class="vol" type="range" min="0" max="1" step="0.01" bind:value={store.settings.shareVolume} onchange={() => store.saveSettings()}
-        aria-label={t('stage.volume')} title={t('stage.volume')} />
-    {/if}
-    {#if popped && !windowed}
-      <button class="btn small" onclick={() => popup.close()}>{t('stage.bringBack')}</button>
-    {:else}
-      {#if !windowed}<button class="icon-btn" title={t('stage.popOut')} aria-label={t('stage.popOut')} onclick={popOut}><Icon name="popout" size={16} /></button>{/if}
-      <button class="icon-btn" title={t('common.fullScreen')} aria-label={t('common.fullScreen')} onclick={fullscreen}><Icon name="expand" size={16} /></button>
-    {/if}
-    {#if focus !== self?.session}<button class="btn small" onclick={() => { if (focus != null) share.unwatch(focus); }}>{t('stage.stopWatching')}</button>
-    {:else if windowed || videoOnly}
-      <!-- Changing the source opens a dialog, which belongs to the main window -->
-      {#if !windowed}{@render switcher()}{/if}
-      <span class="status" role="status" title={watchingTitle(share.kind)}>{t('stage.viewers', { n: share.viewers })}</span>
-      {#if !windowed}{@render changer()}{/if}
-      <button class="btn small" onclick={() => share.stop()}>{t('stage.stopSharing')}</button>
-    {/if}
-    {#if !videoOnly && !windowed}<button class="icon-btn" title={t('stage.backToTiles')} aria-label={t('stage.backToTiles')} onclick={() => (focus = null)}><Icon name="x" size={16} /></button>{/if}
-  </div>
-{/snippet}
-
-<!-- The large picture with its bar, on the stage or in a window of its own -->
-{#snippet view(windowed: boolean)}
-  <div class="spot" role="region" aria-label={t('stage.screenShare')} bind:this={frame}>
-    {@render head(windowed)}
-    <div class="pic-box" class:over-tabs={tabsUnder > 0} bind:this={pic} style:height={videoOnly && !windowed ? `${Math.max(picHeight, PIC_MIN)}px` : undefined} style:--to-chat="{toChat}px">
-      <div class="pic" role="presentation" oncontextmenu={streamMenu}
-        ontouchstart={touchStart} ontouchend={touchEnd} ontouchmove={touchEnd} ontouchcancel={touchEnd}>
-        <ZoomView stream={focused} mirror={focusMirror} bind:zoom bind:video={spotVideo} ondblclick={fullscreen} />
-        {#if focus !== self?.session && focusWatch && focusWatch.state !== 'live'}
-          <p class="pending" class:bad={focusWatch.state === 'failed'}>{focusWatch.state === 'failed'
-            ? failedText(focusWatch.error)
-            : t('stage.connectingStream')}</p>
-        {/if}
-        {#if showStats}<ShareStats own={focus === self?.session} session={focus} onclose={() => (showStats = false)} />{/if}
-      </div>
-      {#if videoOnly && !windowed}<ResizeHandle bind:width={picHeight} edge="bottom" min={PIC_MIN} max={() => window.innerHeight} room={picRoom} initial={picInitial} storageKey="mumh5.streamHeight" label={t('stage.resizePicture')} />{/if}
-    </div>
-  </div>
-{/snippet}
-{#snippet windowView()}{@render view(true)}{/snippet}
-
 {#snippet spot()}
-  {#if popped}<div class="spot popped" role="region" aria-label={t('stage.screenShare')}>{@render head(false)}</div>
-  {:else}{@render view(false)}{/if}
+  {#if self && focus != null && focused}
+      <div class="spot" class:popped role="region" aria-label={t('stage.screenShare')} bind:this={frame}>
+      <div class="spot-head">
+        <Icon name={focusKind} size={16} />
+        <span class="spot-who">{focus === self.session ? yours(focusKind) : focusUser ? store.displayName(focusUser) : t('stage.screenShare')}</span>
+        {#if popped}<span class="away-note">{t('stage.inWindow')}</span>{/if}
+        {#if focusWatch?.route === 'mumpeer' && focusWatch.state === 'live'}
+          <span class="away-note" title={t('stage.viaMumpeerHint')}>{t('stage.viaMumpeer')}</span>
+        {/if}
+        {#if focus !== self.session && hasSound}
+          <Icon name={store.settings.shareVolume === 0 ? 'headphones-off' : 'headphones'} size={16} />
+          <input class="vol" type="range" min="0" max="1" step="0.01" bind:value={store.settings.shareVolume} onchange={() => store.saveSettings()}
+            aria-label={t('stage.volume')} title={t('stage.volume')} />
+        {/if}
+        {#if popped}
+          <button class="btn small" onclick={() => popup.close()}>{t('stage.bringBack')}</button>
+        {:else}
+          <button class="icon-btn" title={t('stage.popOut')} aria-label={t('stage.popOut')} onclick={popOut}><Icon name="popout" size={16} /></button>
+          <button class="icon-btn" title={t('common.fullScreen')} aria-label={t('common.fullScreen')} onclick={fullscreen}><Icon name="expand" size={16} /></button>
+        {/if}
+        {#if focus !== self.session}<button class="btn small" onclick={() => { if (focus != null) share.unwatch(focus); }}>{t('stage.stopWatching')}</button>
+        {:else if videoOnly}
+          {@render switcher()}
+          <span class="status" role="status" title={watchingTitle(share.kind)}>{t('stage.viewers', { n: share.viewers })}</span>
+          {@render changer()}
+          <button class="btn small" onclick={() => share.stop()}>{t('stage.stopSharing')}</button>
+        {/if}
+        {#if !videoOnly}<button class="icon-btn" title={t('stage.backToTiles')} aria-label={t('stage.backToTiles')} onclick={() => (focus = null)}><Icon name="x" size={16} /></button>{/if}
+      </div>
+      {#if !popped}
+        <div class="pic-box" class:over-tabs={tabsUnder > 0} bind:this={pic} style:height={videoOnly ? `${Math.max(picHeight, PIC_MIN)}px` : undefined} style:--to-chat="{toChat}px">
+          <div class="pic" role="presentation" oncontextmenu={streamMenu}
+            ontouchstart={touchStart} ontouchend={touchEnd} ontouchmove={touchEnd} ontouchcancel={touchEnd}>
+            <ZoomView stream={focused} mirror={focusMirror} bind:zoom bind:video={spotVideo} ondblclick={fullscreen} />
+            {#if focus !== self.session && focusWatch && focusWatch.state !== 'live'}
+              <p class="pending" class:bad={focusWatch.state === 'failed'}>{focusWatch.state === 'failed'
+                ? failedText(focusWatch.error)
+                : t('stage.connectingStream')}</p>
+            {/if}
+            {#if showStats}<ShareStats own={focus === self.session} session={focus} onclose={() => (showStats = false)} />{/if}
+          </div>
+          {#if videoOnly}<ResizeHandle bind:width={picHeight} edge="bottom" min={PIC_MIN} max={() => window.innerHeight} room={picRoom} initial={picInitial} storageKey="mumh5.streamHeight" label={t('stage.resizePicture')} />{/if}
+        </div>
+      {/if}
+    </div>
+  {/if}
 {/snippet}
 
 {#snippet tiles()}
@@ -514,6 +511,7 @@
   .stage.solo { flex: none; }
   .stage.solo:has(.spot:not(.popped)) { flex: 0 1 auto; }
   .stage.solo .spot { flex: 0 1 auto; }
+  .stage.solo .spot.popped { flex: none; }
   .stage.solo .spot:not(.popped) { min-height: 156px; }
   .stage.solo .pic-box { flex: 0 1 auto; min-height: 120px; }
   .spot:fullscreen .pic-box { flex: 1; height: auto !important; }

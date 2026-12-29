@@ -1,6 +1,6 @@
 // Streams in the stacked layout: they follow the media player's rules. The picture has a height of
 // its own, the handle at the chat sizes it, and the chat stays where it is when a stream comes or
-// goes. The separate window has the stream's controls, menu and statistics.
+// goes, also into its separate window.
 //   npm run build && MUMBLE_TEST_HOST=localhost:64739 npm run test:e2e:stream
 import './english.ts';
 import { _electron as electron, type Locator, type Page } from 'playwright-core';
@@ -117,51 +117,31 @@ try {
   await chatAt(top, 'without the second camera');
   await view.getByText(aliceName).waitFor();
 
-  // The separate window: controls, the menu and the statistics are there too
-  await page.locator('.pic > video').click({ button: 'right' });
-  await page.getByRole('menuitem', { name: 'Stats for nerds' }).or(page.getByRole('menuitemcheckbox', { name: 'Stats for nerds' })).click();
-  const statsIn = (p: Page) => p.getByRole('status', { name: 'Stream statistics' });
-  await statsIn(page).getByText(/^\d+x\d+/).waitFor();
+  // Popped out from full screen, the main window leaves it
+  const fromFull = bob.app.waitForEvent('window');
+  await view.getByRole('button', { name: 'Full screen' }).click();
+  await page.waitForFunction(() => document.fullscreenElement?.classList.contains('spot'));
+  await view.getByRole('button', { name: 'Open in a separate window' }).click();
+  await fromFull;
+  await page.waitForFunction(() => !document.fullscreenElement);
+  await view.getByRole('button', { name: 'Bring back' }).click();
+  await playing();
+  assert.equal(await page.evaluate(() => document.fullscreenElement), null, 'not in full screen when it comes back');
+  await chatAt(top, 'after full screen');
+  console.log('ok: opening the separate window leaves full screen');
+
+  // Into the separate window and back: the list takes the picture's room and gives it back
   const opened = bob.app.waitForEvent('window');
   await view.getByRole('button', { name: 'Open in a separate window' }).click();
   const win = await opened;
-  win.setDefaultTimeout(20000);
-  win.on('pageerror', e => console.log('[stream window]', e.message));
-  await playing(win);
-  await statsIn(win).getByText(/^\d+x\d+/).waitFor();
-  await statsIn(win).getByText(/^\d+ kbit\/s$/).first().waitFor();
-  assert.equal(await statsIn(page).count(), 0, 'the statistics moved along');
+  await win.waitForFunction(() => (document.querySelector('video') as HTMLVideoElement | null)?.videoWidth! > 0);
   await chatAt(top, 'with the stream in a window');
   assert.ok(Math.abs((await box(listHandle)).y - (await log()).y) < 8, 'the list sizes the chat now');
-  if (shots) { await win.screenshot({ path: `${shots}/window.png` }); await page.screenshot({ path: `${shots}/popped.png` }); }
-  await statsIn(win).getByRole('button', { name: 'Close statistics' }).click();
-  await statsIn(win).waitFor({ state: 'detached' });
-  await win.locator('.pic > video').click({ button: 'right', position: { x: 700, y: 300 } });
-  assert.equal(await page.getByRole('menu').count(), 0, 'the menu is in the window only');
-  await win.getByRole('menuitem', { name: 'Stats for nerds' }).or(win.getByRole('menuitemcheckbox', { name: 'Stats for nerds' })).click();
-  await statsIn(win).waitFor();
-  await win.getByRole('menu').waitFor({ state: 'detached' });
-  await win.getByRole('button', { name: 'Full screen' }).click();
-  await win.waitForFunction(() => document.fullscreenElement?.classList.contains('spot'));
-  await win.evaluate(() => document.exitFullscreen());
-  await win.waitForFunction(() => !document.fullscreenElement);
-  await win.locator('.pic > video').click({ button: 'right', position: { x: 700, y: 300 } });
-  const closed = win.waitForEvent('close');
-  await win.getByRole('menuitem', { name: 'Bring back' }).click().catch(e => { if (!win.isClosed()) throw e; });
-  await closed;
+  if (shots) await page.screenshot({ path: `${shots}/popped.png` });
+  await view.getByRole('button', { name: 'Bring back' }).click();
   await playing();
-  await statsIn(page).waitFor();
   await chatAt(top, 'with the stream back');
-  console.log('ok: the separate window has the controls, the menu and the statistics');
-
-  // Stopping from the window ends watching, and the window closes with the stream
-  const again = bob.app.waitForEvent('window');
-  await view.getByRole('button', { name: 'Open in a separate window' }).click();
-  const second = await again;
-  const ended = second.waitForEvent('close');
-  await playing(second);
-  await second.getByRole('button', { name: 'Stop watching' }).click().catch(e => { if (!second.isClosed()) throw e; });
-  await ended;
+  await view.getByRole('button', { name: 'Stop watching' }).click();
   await page.locator('.stage.solo').waitFor({ state: 'detached' });
   await chatAt(top, 'after the stream');
   near((await tree()).height, before.tree.height, 'the list has its room back');

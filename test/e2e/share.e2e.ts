@@ -345,7 +345,7 @@ try {
   assert.ok(Number(await popPanel.getByRole('slider', { name: 'Zoom' }).inputValue()) > 1, 'zoomed in the separate window');
   assert.notEqual(await streamWindow.evaluate(() => getComputedStyle(document.querySelector('video')!).transform), 'none');
   const panelBox = (await popPanel.boundingBox())!;
-  assert.ok(Math.abs(panelBox.x + panelBox.width + 8 - popBox.x - popBox.width) < 4 && Math.abs(panelBox.y + panelBox.height + 8 - popBox.y - popBox.height) < 4,
+  assert.ok(Math.abs(panelBox.x + panelBox.width + 8 - popBox.width) < 4 && Math.abs(panelBox.y + panelBox.height + 8 - popBox.height) < 4,
     `the panel sits in the bottom right corner of the window (${JSON.stringify(panelBox)} in ${popBox.width}x${popBox.height})`);
   for (let i = 0; i < 6 && await popPanel.count(); i++) await popPanel.getByRole('button', { name: 'Zoom out' }).click();
   await popPanel.waitFor({ state: 'detached' });
