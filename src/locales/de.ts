@@ -880,6 +880,7 @@ export const de: Partial<Record<Key, string>> = {
   'share.reason.viewerNoMumpeer': 'Die zuschauende Person konnte mumpeer nicht verwenden.',
   'share.reason.viewerRelay': 'Die zuschauende Person hat im Modus „Nur direkt“ ein Relay angeboten.',
   'share.reason.noAnswer': 'Die Antwort der zuschauenden Person konnte nicht angenommen werden.',
+  'share.reason.full': 'Der Stream hat keinen Platz für weitere Zuschauende.',
   'share.reason.sharerNoMumpeer': 'Die freigebende Person unterstützt mumpeer für diese Freigabe nicht.',
   'stage.resetZoom': 'Zoom zurücksetzen',
   'stage.popOut': 'In eigenem Fenster öffnen',

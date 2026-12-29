@@ -10,6 +10,7 @@ const reasons: Record<string, () => string> = {
   'The viewer could not use mumpeer.': () => t('share.reason.viewerNoMumpeer'),
   'The viewer offered a relay in direct-only mode.': () => t('share.reason.viewerRelay'),
   'Could not accept the viewer’s answer.': () => t('share.reason.noAnswer'),
+  'The stream has no room for more viewers.': () => t('share.reason.full'),
   'The sharer does not support mumpeer for this share.': () => t('share.reason.sharerNoMumpeer')
 };
 

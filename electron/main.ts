@@ -275,8 +275,6 @@ app.on('session-created', s => {
   s.setSpellCheckerEnabled(false);
   s.setSpellCheckerLanguages([]);
 });
-// The virtual microphone outlives the process otherwise
-app.on('will-quit', () => { shareAudio.stop(); });
 
 // Names first (fast and dependable), thumbnails in a second call: grabbing the pictures can be
 // slow and, under X11, can come back with nothing.
@@ -511,6 +509,8 @@ app.on('before-quit', event => {
       win.once('closed', resolve);
       win.close();
     })));
+    // The virtual microphone outlives the process otherwise; will-quit would not wait for it
+    await shareAudio.stop();
     await soundStore?.whenIdle();
     readyToQuit = true;
     app.quit();

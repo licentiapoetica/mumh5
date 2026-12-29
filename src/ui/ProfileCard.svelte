@@ -183,7 +183,7 @@
         <div class="actions">
           <button class="btn primary" onclick={message}>{t('profile.message')}</button>
           {#if sharing}
-            {#if share.watchOf(user.session)}<button class="btn" onclick={() => share.unwatch(user.session)}>{t('stage.stopWatching')}</button>
+            {#if share.watchOf(user.session, sessions.active)}<button class="btn" onclick={() => share.unwatch(user.session)}>{t('stage.stopWatching')}</button>
             {:else}<button class="btn" disabled={sharing === 'screen' && !share.screenSupported(sessions.active)} onclick={() => share.watch(sessions.active, user.session)}>{t('profile.watch')}</button>{/if}
           {/if}
           <button class="btn icon" title={t('common.more')} aria-label={t('common.more')} onclick={e => menu.show(e, userMenu(user))}><Icon name="more" size={16} /></button>

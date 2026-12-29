@@ -87,10 +87,13 @@ const cameraRoute = (): CameraRoute => {
   return route === 'relay-only' ? 'relay' : route === 'direct-only' ? 'direct' : 'standard';
 };
 const noCameraRelay = () => t('share.noCameraRelay');
+const FULL = 'The stream has no room for more viewers.';
 const DIRECT_TIMEOUT = 20000;
 const RELAY_TIMEOUT = 25000;
 
 class ScreenShare {
+  // The server voice runs on; only its cameras come on by themselves
+  private voiceHost: Session | null = null;
   // The server we are sharing on, and what we send
   host = $state.raw<Session | null>(null);
   stream = $state.raw<MediaStream | null>(null);
@@ -228,7 +231,7 @@ class ScreenShare {
       this.unwatch(watch.session);
     }
     // Cameras come back by themselves on the new route
-    for (const s of again) for (const id of Object.keys(s.sharing)) if (Number(id) !== s.client?.session) this.autoWatch(s, Number(id));
+    for (const s of again) for (const id of Object.keys(s.sharing)) if (Number(id) !== s.client?.session) this.autoWatch(s, Number(id), true);
   }
 
   // The camera button: on with the choices from Settings, Video, without a dialog
@@ -423,6 +426,8 @@ class ScreenShare {
       this.stream = new MediaStream([track, ...stream.getAudioTracks()]);
       this.facingAway = track.getSettings().facingMode === 'environment';
     } catch (e) {
+      // Stopped meanwhile; what is shared now is something else
+      if (this.stream !== stream) return;
       this.error = t('share.cameraStopped', { error: (e as Error).message });
       this.stop();
     } finally {
@@ -479,8 +484,10 @@ class ScreenShare {
   get watching(): Watching | null {
     return this.watches.find(w => w.kind === 'screen') ?? null;
   }
-  watchOf(session: number): Watching | undefined {
-    return this.watches.find(w => w.session === session);
+  // Two servers can give the same session number to different people, so name the server
+  // where it is not already known to be the one watched
+  watchOf(session: number, host?: Session): Watching | undefined {
+    return this.watches.find(w => w.session === session && (!host || w.host === host));
   }
 
   // Cameras come on by themselves, like in a video call, once the note about IP addresses was
@@ -498,24 +505,31 @@ class ScreenShare {
   hideCamera(s: Session, session: number, hide: boolean): void {
     const key = this.who(s, session);
     if (!key) return;
-    if (hide) { this.hidden[key] = true; this.unwatch(session); }
+    if (hide) { this.hidden[key] = true; if (this.watchOf(session, s)) this.unwatch(session); }
     else { delete this.hidden[key]; this.watch(s, session); }
   }
-  private autoWatch(s: Session, session: number): void {
+  // asked: the user turned cameras on here, rather than one starting by itself
+  private autoWatch(s: Session, session: number, asked = false): void {
+    if (!asked && (s !== this.voiceHost || this.watches.some(w => w.host !== s && w.state !== 'failed'))) return;
     // Under Mumpeer only there is no note about addresses, but there has to be a relay
     const ready = cameraRoute() === 'relay' ? !this.cameraRelayMissing() : store.settings.shareNoticeSeen;
     if (this.cams && ready && s.sharing[session] === 'camera' && !this.isHidden(s, session)) this.watch(s, session);
   }
 
+  // Watched already; one that failed may be tried again
+  private held(s: Session, session: number): boolean {
+    const watch = this.watchOf(session, s);
+    return !!watch && watch.state !== 'failed';
+  }
+
   async watch(s: Session, session: number): Promise<void> {
     const kind = s.sharing[session];
     const policy = screenRoute();
-    if ((kind === 'screen' && policy === 'off') || !this.supported(s) || !kind || this.watchOf(session) || (policy !== 'relay-only' && !(await this.confirmDirectShare()))) return;
-    if (screenRoute() !== policy) return;
-    // Streams from another server, and another screen, make way
-    for (const w of this.watches) if (w.host !== s || (kind === 'screen' && w.kind === 'screen')) this.unwatch(w.session);
+    if ((kind === 'screen' && policy === 'off') || !this.supported(s) || !kind || this.held(s, session) || (policy !== 'relay-only' && !(await this.confirmDirectShare()))) return;
+    if (screenRoute() !== policy || !s.sharing[session] || this.held(s, session)) return;
+    // Streams from another server, another screen and a failed try make way
+    for (const w of this.watches) if (w.host !== s || w.session === session || (kind === 'screen' && w.kind === 'screen')) this.unwatch(w.session);
     if (kind === 'camera' && this.watches.filter(w => w.kind === 'camera').length >= MAX_CAMERAS) return;
-    if (!s.sharing[session] || this.watchOf(session)) return;
     delete this.hidden[this.who(s, session)];
     this.watches = [...this.watches, { host: s, session, kind, stream: null, state: 'connecting' }];
     if (kind === 'screen') {
@@ -581,7 +595,7 @@ class ScreenShare {
   private setWatchState(session: number, state: Watching['state'], stream?: MediaStream, detail?: Pick<Watching, 'route' | 'error'>): void {
     if (!this.watchOf(session)) return;
     if (state !== 'connecting') { clearTimeout(this.watchTimers.get(session)); this.watchTimers.delete(session); }
-    this.watches = this.watches.map(w => w.session === session ? { ...w, state, stream: stream ?? w.stream, ...detail } : w);
+    this.watches = this.watches.map(w => w.session === session ? { ...w, state, stream: state === 'failed' ? null : stream ?? w.stream, ...detail } : w);
   }
 
   private requestFallback(attempt: WatchAttempt): void {
@@ -605,16 +619,13 @@ class ScreenShare {
       this.requestFallback(attempt);
       return;
     }
-    if (!reason && (!attempt || (!attempt.lease && !attempt.request.only && !attempt.requestedFallback))) {
-      this.setWatchState(session, 'failed');
-      return;
-    }
     const watching = this.watchOf(session);
     if (attempt) {
       this.watchAttempts.delete(session);
       attempt.lease?.close();
     }
     this.closeWatchConnection(session);
+    // Also after a timeout, or the sharer keeps a place for us
     if (watching?.host.client) void this.send(watching.host, [session], SHARE.leave);
     this.setWatchState(session, 'failed', undefined, { error: reason });
   }
@@ -629,7 +640,7 @@ class ScreenShare {
       for (const w of this.watches) if (w.kind === 'camera') this.unwatch(w.session);
       return;
     }
-    for (const session of Object.keys(s.sharing)) if (Number(session) !== s.client?.session) this.autoWatch(s, Number(session));
+    for (const session of Object.keys(s.sharing)) if (Number(session) !== s.client?.session) this.autoWatch(s, Number(session), true);
   }
 
   private gathered(pc: RTCPeerConnection): Promise<void> {
@@ -661,7 +672,11 @@ class ScreenShare {
     const policy = this.kind === 'screen' ? screenRoute() : 'standard';
     if (request && this.offers.get(viewer)?.request?.id === request.id) return;
     this.dropPeer(viewer);
-    if (this.offers.size >= MAX_VIEWERS) return;
+    if (this.offers.size >= MAX_VIEWERS) {
+      if (request) void this.flow(s, viewer, { t: 'error', id: request.id, reason: FULL });
+      else void this.send(s, [viewer], SHARE.full);
+      return;
+    }
     const matchingRelay = !!request?.relay && request.relay === s.mumpeer.capability(viewer);
     const only = policy === 'relay-only' || request?.only;
     const direct = policy === 'direct-only' || request?.direct || (this.kind === 'camera' && cameraRoute() === 'direct');
@@ -702,6 +717,11 @@ class ScreenShare {
       // Read after waiting: the source may have changed meanwhile
       const stream = this.stream;
       if (!stream || !this.offerCurrent(a) || a.route !== route) return;
+      // So may the route, and these servers belong to the old one
+      if (this.kind === 'camera' && cameraRoute() !== camRoute) {
+        a.route = cameraRoute() === 'direct' ? 'direct' : 'standard';
+        return this.offerTo(a);
+      }
       const pc = new RTCPeerConnection(config);
       this.peers.set(viewer, pc);
       if (this.kind === 'camera') this.camRoutes.set(pc, camRoute);
@@ -745,6 +765,9 @@ class ScreenShare {
       const camRoute = cameraRoute();
       const config = await (attempt?.lease?.config ?? this.rtcConfig(route, this.watchOf(sharer)?.kind === 'camera' && camRoute === 'relay'));
       if (!mine()) return;
+      if (this.watchOf(sharer)?.kind === 'camera' && cameraRoute() !== camRoute) {
+        return this.answerTo(s, sharer, sdp, cameraRoute() === 'direct' ? 'direct' : 'standard');
+      }
       // A camera cannot ask the other side for direct only, so only our own side keeps to it
       if (route === 'direct' && this.watchOf(sharer)?.kind !== 'camera' && / typ relay(?: |\r|$)/m.test(sdp)) throw new Error('The other client offered a relay in direct-only mode.');
       this.closeWatchConnection(sharer);
@@ -886,6 +909,7 @@ class ScreenShare {
       case SHARE.who: if (this.host === s) this.send(s, [sender], SHARE.on, this.kind); break;
       case SHARE.watch: void this.watchRequested(s, sender, msg.text); break;
       case SHARE.leave: if (this.host === s) this.dropPeer(sender); break;
+      case SHARE.full: if (this.watchOf(sender, s)?.state === 'connecting') this.watchFailed(sender, FULL); break;
       case SHARE.offer: if (msg.text) this.legacyOffer(s, sender, msg.text); break;
       case SHARE.answer: {
         const offer = this.offers.get(sender);
@@ -904,6 +928,16 @@ class ScreenShare {
         break;
       }
     }
+  }
+
+  // Voice went to another server (or nowhere): the cameras of the one it left end, those here come on
+  voiceMoved(s: Session | null): void {
+    if (this.voiceHost === s) return;
+    const before = this.voiceHost;
+    this.voiceHost = s;
+    if (!s) return;
+    for (const w of this.watches) if (w.host === before && w.kind === 'camera') this.unwatch(w.session);
+    for (const id of Object.keys(s.sharing)) if (Number(id) !== s.client?.session) this.autoWatch(s, Number(id));
   }
 
   // We connected or moved: ask who is sharing here, and tell the new channel about our stream

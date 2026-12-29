@@ -1965,6 +1965,7 @@ class Sessions {
     // Hand voice to another connected server, if any
     const next = this.list.find(x => x !== s && x.client && x.status === 'connected');
     this.voiceId = null;
+    share.voiceMoved(null);
     if (next) this.setVoice(next);
   }
 
@@ -1977,6 +1978,7 @@ class Sessions {
       this.toBackground(prev);
     }
     this.voiceId = id;
+    share.voiceMoved(s);
     this.fromBackground(s);
     if (s.client) voice.attach(s.client);
   }
