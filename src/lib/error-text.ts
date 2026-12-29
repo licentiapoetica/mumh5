@@ -60,7 +60,7 @@ const reasons: Record<string, () => string> = {
   'Backup contains no private key': () => t('reason.noKey'),
   'Certificate and key do not match': () => t('reason.keyMismatch'),
   // Identities
-  'Invalid certificate details': () => t('reason.certDetails'),
+  'Invalid key size': () => t('reason.keySize'),
   'Could not open the file. Wrong password, or not a PKCS#12 certificate.': () => t('reason.badP12'),
   'The file does not contain both a certificate and its private key.': () => t('reason.noKey'),
   'No certificate from the desktop Mumble client was found.': () => t('reason.noMumbleCert'),

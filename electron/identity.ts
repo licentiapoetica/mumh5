@@ -1,7 +1,7 @@
 import forge from 'node-forge';
 import { createHash, generateKeyPair } from 'node:crypto';
 import { promisify } from 'node:util';
-import type { CertOptions } from '../src/core/cert-options.ts';
+import { DEFAULT_KEY_SIZE } from '../src/core/key-size.ts';
 
 export interface Identity {
   certPem: string;
@@ -11,41 +11,33 @@ export interface Identity {
 
 // Self-signed client certificate, the same kind the desktop Mumble client generates.
 // Mumble servers identify registered users by the hash of this certificate.
-export function generateIdentity(name: string, options: CertOptions = {}): Identity {
-  return certify(name, options, forge.pki.rsa.generateKeyPair({ bits: options.keyBits ?? 2048 }));
+// This one blocks and has a small key: for tests. The app uses generateIdentityAsync.
+export function generateIdentity(name: string): Identity {
+  return certify(name, forge.pki.rsa.generateKeyPair({ bits: 2048 }));
 }
 
-// The same without holding up the main process, which also carries voice: a large key takes a while
-export async function generateIdentityAsync(name: string, options: CertOptions = {}): Promise<Identity> {
+// Does not hold up the main process, which also carries voice: a large key takes a while
+export async function generateIdentityAsync(name: string, keyBits = DEFAULT_KEY_SIZE): Promise<Identity> {
   const { privateKey: pem } = await promisify(generateKeyPair)('rsa', {
-    modulusLength: options.keyBits ?? 2048,
+    modulusLength: keyBits,
     publicKeyEncoding: { type: 'spki', format: 'pem' },
     privateKeyEncoding: { type: 'pkcs1', format: 'pem' }
   });
   const privateKey = forge.pki.privateKeyFromPem(pem);
-  return certify(name, options, { privateKey, publicKey: forge.pki.setRsaPublicKey(privateKey.n, privateKey.e) });
+  return certify(name, { privateKey, publicKey: forge.pki.setRsaPublicKey(privateKey.n, privateKey.e) });
 }
 
-function certify(name: string, options: CertOptions, keys: forge.pki.rsa.KeyPair): Identity {
+function certify(name: string, keys: forge.pki.rsa.KeyPair): Identity {
   const cert = forge.pki.createCertificate();
   cert.publicKey = keys.publicKey;
   cert.serialNumber = '01' + forge.util.bytesToHex(forge.random.getBytesSync(8));
   cert.validity.notBefore = new Date();
   cert.validity.notAfter = new Date();
-  cert.validity.notAfter.setFullYear(cert.validity.notBefore.getFullYear() + (options.years ?? 20));
+  cert.validity.notAfter.setFullYear(cert.validity.notBefore.getFullYear() + 20);
   // forge's default type cannot hold other letters than ASCII and leaves a damaged certificate
-  const { UTF8, PRINTABLESTRING, IA5STRING } = forge.asn1.Type;
-  const attrs = ([
-    ['commonName', name || 'mumh5 user', UTF8],
-    ['organizationName', options.organization, UTF8],
-    ['organizationalUnitName', options.unit, UTF8],
-    ['localityName', options.locality, UTF8],
-    ['stateOrProvinceName', options.state, UTF8],
-    ['countryName', options.country, PRINTABLESTRING],
-    ['emailAddress', options.email, IA5STRING]
-  ] as const).flatMap(([name, value, valueTagClass]) => (
-    // The typings ask for a tag class where forge takes the type
-    value ? [{ name, value, valueTagClass: valueTagClass as unknown as forge.asn1.Class }] : []));
+  // (the typings ask for a tag class where forge takes the type)
+  const valueTagClass = forge.asn1.Type.UTF8 as unknown as forge.asn1.Class;
+  const attrs = [{ name: 'commonName', value: name || 'mumh5 user', valueTagClass }];
   cert.setSubject(attrs);
   cert.setIssuer(attrs);
   cert.setExtensions([

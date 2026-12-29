@@ -1,7 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import type { DesktopFrame } from '../src/lib/theme-plugin.ts';
 import type { WindowFrameState } from '../src/lib/native.ts';
-import type { CertOptions } from '../src/core/cert-options.ts';
 
 type Listener = (connId: string, ...args: any[]) => void;
 const listeners = {
@@ -97,7 +96,7 @@ contextBridge.exposeInMainWorld('mumh5Native', {
   describeCerts: (ders: Uint8Array[]) => ipcRenderer.invoke('certs:describe', ders),
   identities: {
     list: () => ipcRenderer.invoke('identities:list'),
-    create: (name: string, options?: CertOptions) => ipcRenderer.invoke('identities:create', name, options),
+    create: (name: string, keyBits?: number) => ipcRenderer.invoke('identities:create', name, keyBits),
     importP12: (bytes: Uint8Array, password: string, name: string) => ipcRenderer.invoke('identities:import', bytes, password, name),
     findMumble: () => ipcRenderer.invoke('identities:findMumble'),
     importMumble: (name: string) => ipcRenderer.invoke('identities:importMumble', name),

@@ -6,31 +6,26 @@ import path from 'node:path';
 import { X509Certificate } from 'node:crypto';
 import { generateIdentity, identityFromP12, identityToP12 } from '../electron/identity.ts';
 import { IdentityStore } from '../electron/identity-store.ts';
-import { describeCert } from '../electron/certs.ts';
-import { cleanCertOptions } from '../src/core/cert-options.ts';
+import { checkKeySize } from '../src/core/key-size.ts';
 
 const tmp = () => mkdtempSync(path.join(tmpdir(), 'mumh5-id-'));
 
 test('PKCS#12 export and import round trip', () => {
-  const id = generateIdentity('roundtrip', { email: 'rt@example.com' });
+  const id = generateIdentity('roundtrip');
   const p12 = identityToP12(id, 'hunter22', 'roundtrip');
   const back = identityFromP12(p12, 'hunter22');
   assert.equal(back.fingerprint, id.fingerprint);
   assert.throws(() => identityFromP12(p12, 'wrong'), /Wrong password/);
 });
 
-test('a new certificate holds only the name unless more was asked for', async () => {
+test('a new certificate holds only the name, with the key size asked for', async () => {
   const store = new IdentityStore(tmp());
   const plain = await store.create('alice');
   assert.equal(plain.cert.subject, 'CN=alice');
-  assert.equal(plain.cert.keyBits, 2048);
-  const full = await store.create('Jörg Ж', cleanCertOptions({
-    organization: ' Kübel ', unit: 'Ops', locality: 'Köln', state: '', country: 'de', email: 'j@example.com', years: 50, keyBits: 3072
-  }));
-  assert.equal(full.cert.subject, 'CN=Jörg Ж\nO=Kübel\nOU=Ops\nL=Köln\nC=DE\nemailAddress=j@example.com');
-  assert.equal(full.cert.keyBits, 3072);
-  assert.equal(new Date(full.cert.validTo).getFullYear(), new Date().getFullYear() + 50);
-  const x509 = new X509Certificate(full.cert.pem);
+  assert.equal(plain.cert.keyBits, 4096);
+  const large = await store.create('bob', 3072);
+  assert.equal(large.cert.keyBits, 3072);
+  const x509 = new X509Certificate(large.cert.pem);
   assert.ok(x509.verify(x509.publicKey));
 });
 
@@ -44,11 +39,16 @@ test('names with any letters give a sound certificate and survive a backup', asy
   assert.equal(back.fingerprint, id.fingerprint);
 });
 
-test('certificate options: empty ones are dropped, impossible ones refused', () => {
-  assert.deepEqual(cleanCertOptions(undefined), {});
-  assert.deepEqual(cleanCertOptions({ organization: ' ', country: '', years: null, other: 'x' }), {});
-  for (const bad of [{ country: 'DEU' }, { country: '1A' }, { organization: 'x'.repeat(65) }, { years: 0 }, { years: 51 }, { years: 1.5 }, { keyBits: 1024 }, { email: 'jörg@example.com' }])
-    assert.throws(() => cleanCertOptions(bad), /Invalid certificate details/, JSON.stringify(bad));
+test('connecting twice at once without an identity makes one', async () => {
+  const store = new IdentityStore(tmp());
+  const [a, b] = await Promise.all([store.get(), store.get()]);
+  assert.equal(a.id, b.id);
+  assert.equal((await store.list()).identities.length, 1);
+});
+
+test('only known key sizes', () => {
+  assert.equal(checkKeySize(4096), 4096);
+  for (const bad of [1024, 16384, '2048', null]) assert.throws(() => checkKeySize(bad), /Invalid key size/);
 });
 
 test('store migrates the legacy identity and still asks for setup', async () => {

@@ -2,7 +2,6 @@
 // proxy instead (the Rust gateway, crates/web). Identities are kept in this browser and sent to the proxy
 // when connecting, because the proxy presents the certificate to the Mumble server.
 import type { CertDetails } from '../core/transport.ts';
-import { cleanCertOptions } from '../core/cert-options.ts';
 import { WebSocketTransport } from '../core/ws-transport.ts';
 import type { IdentitySummary, PingResult, PlatformApi } from './native.ts';
 import { store } from './settings.svelte.ts';
@@ -100,7 +99,7 @@ export const webApi: PlatformApi = {
   pingServer: (host, port) => call<PingResult | null>('ping', { host, port }).catch(() => null),
   identities: {
     list: async () => { const d = read(); return { identities: d.identities.map(i => summary(d, i)), setupDone: d.setupDone }; },
-    create: async (name, options) => add(await call<Fresh>('identity/create', { ...cleanCertOptions(options), name }), name),
+    create: async (name, keyBits) => add(await call<Fresh>('identity/create', { name, keyBits }), name),
     importP12: async (bytes, password, name) => add(await call<Fresh>('identity/import', { p12: toBase64(bytes), password }), name),
     // The desktop client's settings are out of a browser's reach
     findMumble: async () => null,

@@ -128,24 +128,18 @@ try {
   await page.getByRole('dialog', { name: 'Set up your identity' }).waitFor();
   await page.getByRole('button', { name: /Create a new identity/ }).click();
   await page.getByLabel('Name', { exact: true }).fill('alice');
-  assert.ok(await page.getByLabel('Use this name as my username').isChecked());
-  // Only the name is asked; the rest is folded away, but a mistake in there shows
-  assert.equal(await page.getByLabel('Email').isVisible(), false, 'no email field in the basic form');
+  // Only the name is asked; the key size is folded away
+  assert.equal(await page.getByLabel('Key size').isVisible(), false, 'Advanced is closed');
   await page.getByText('Advanced', { exact: true }).click();
-  await page.getByLabel('Organization').fill('Kübel');
-  await page.getByLabel('Country').fill('d');
-  await page.getByText('Advanced', { exact: true }).click();
-  await page.getByLabel('Country').waitFor({ state: 'hidden' });
-  await page.getByRole('button', { name: 'Create', exact: true }).click();
-  await page.getByLabel('Country').waitFor();
+  assert.equal(await page.getByLabel('Key size').inputValue(), '4096');
   if (process.env.WIZARD_SHOT) await page.screenshot({ path: process.env.WIZARD_SHOT });
-  await page.getByLabel('Country').fill('de');
   await page.getByRole('button', { name: 'Create', exact: true }).click();
-  await page.getByRole('button', { name: 'Skip for now' }).click();
+  await page.getByRole('dialog', { name: 'Identity ready' }).getByText(/back it up in Settings/).waitFor();
+  if (process.env.WIZARD_SHOT) await page.screenshot({ path: `${process.env.WIZARD_SHOT}.done.png` });
   await page.getByRole('button', { name: 'Done' }).click();
-  await page.getByRole('dialog', { name: 'Set up your identity' }).waitFor({ state: 'detached' });
+  await page.getByRole('dialog', { name: 'Identity ready' }).waitFor({ state: 'detached' });
   const [made] = (await page.evaluate(() => (window as any).mumh5Native.identities.list())).identities;
-  assert.equal(made.cert.subject, 'CN=alice\nO=Kübel\nC=DE');
+  assert.deepEqual([made.cert.subject, made.cert.keyBits], ['CN=alice', 4096]);
   console.log('ok: identity wizard creates an identity');
 
   // Stacked is the default layout; the steps below were written for Modern
@@ -248,6 +242,17 @@ try {
   await settingsPopup.getByRole('button', { name: 'Reset rounded corners', exact: true }).click();
   await settingsPopup.getByRole('button', { name: 'Reset', exact: true }).click();
   await rootCorner('0px');
+  // Adding an identity goes on in the main window, which comes forward for it
+  const mainShown = () => app.evaluate(({ BaseWindow }) => BaseWindow.getAllWindows().find(w => w.title === 'mumh5')!.isVisible());
+  await app.evaluate(({ BaseWindow }) => BaseWindow.getAllWindows().find(w => w.title === 'mumh5')!.hide());
+  assert.equal(await mainShown(), false);
+  await settingsPopup.getByRole('tab', { name: 'Identities' }).click();
+  await settingsPopup.getByRole('button', { name: 'Add identity' }).click();
+  await within((async () => { while (!await mainShown()) await new Promise(r => setTimeout(r, 50)); })(), 'main window shown for the identity wizard');
+  const wizard = page.getByRole('dialog', { name: 'Create new identity' });
+  await wizard.getByRole('button', { name: 'Cancel' }).click();
+  await wizard.waitFor({ state: 'detached' });
+  console.log('ok: adding an identity from the settings window brings the main window forward');
   // The Settings button does not open a second copy. The pointer is still on it from opening the
   // window, and with hints off its title is set aside until the pointer moves away.
   await page.mouse.move(1, 1);

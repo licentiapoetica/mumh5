@@ -180,7 +180,6 @@ try {
   await page.getByRole('button', { name: /Create a new identity/ }).click();
   await page.getByLabel('Name', { exact: true }).fill('n3on');
   await page.getByRole('button', { name: 'Create', exact: true }).click();
-  await page.getByRole('button', { name: 'Skip for now' }).click();
   await page.getByRole('button', { name: 'Done' }).click();
 
   // A real mouse press: Playwright's click() first scrolls the settings, which nobody sees
@@ -300,7 +299,6 @@ try {
     await p.getByRole('button', { name: /Create a new identity/ }).click();
     await p.getByLabel('Name', { exact: true }).fill(name);
     await p.getByRole('button', { name: 'Create', exact: true }).click();
-    await p.getByRole('button', { name: 'Skip for now' }).click();
     await p.getByRole('button', { name: 'Done' }).click();
     // The steps below use the server list directly
     await p.getByRole('button', { name: 'Show servers' }).click();

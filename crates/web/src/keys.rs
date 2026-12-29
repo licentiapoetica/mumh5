@@ -31,6 +31,8 @@ use tokio::{
 /// The first argument that makes this program do one job from its input and end
 pub const WORKER: &str = "--key-worker";
 const TIME: Duration = Duration::from_secs(5);
+/// A new key is limited by its size already, and finding a large one can take a slow server a while
+const CREATE_TIME: Duration = Duration::from_secs(20);
 /// How long a job may wait for its turn
 const WAIT: Duration = Duration::from_secs(10);
 const AT_ONCE: usize = 4;
@@ -85,7 +87,12 @@ impl Keys {
         let mut command = Command::new(program);
         command.arg(WORKER);
         let job = json!({"action":action,"input":input}).to_string();
-        let answer: Value = serde_json::from_slice(&finish(command, job.as_bytes(), TIME).await?)?;
+        let time = if action == "create" {
+            CREATE_TIME
+        } else {
+            TIME
+        };
+        let answer: Value = serde_json::from_slice(&finish(command, job.as_bytes(), time).await?)?;
         match answer["error"].as_str() {
             Some(e) => Err(anyhow!("{e}")),
             None => Ok(answer["ok"].clone()),
@@ -126,7 +133,7 @@ pub fn worker() -> Result<()> {
 fn work(action: &str, v: &Value) -> Result<Value> {
     let text = |k: &str| v[k].as_str().unwrap_or("");
     match action {
-        "create" => certificates::fresh(&make(v)?),
+        "create" => certificates::fresh(&make(text("name"), &v["keyBits"])?),
         "import" => {
             let p12 = STANDARD.decode(text("p12"))?;
             let identity = certificates::import(&p12, text("password"))?;
@@ -146,45 +153,17 @@ fn work(action: &str, v: &Value) -> Result<Value> {
     }
 }
 
-/// A new self-signed identity: the name, and whatever was filled in under Advanced
-/// (`src/core/cert-options.ts` has the same limits).
-fn make(v: &Value) -> Result<Identity> {
-    const INVALID: &str = "Invalid certificate details";
-    let text = |k: &str| v[k].as_str().unwrap_or("").trim();
-    let number = |k: &str, default: u32| match &v[k] {
-        Value::Null => Ok(default),
-        n => n
-            .as_u64()
-            .and_then(|n| u32::try_from(n).ok())
-            .context(INVALID),
+/// A new self-signed identity (`src/core/key-size.ts` has the same key sizes).
+fn make(name: &str, bits: &Value) -> Result<Identity> {
+    let bits = match bits {
+        Value::Null => 4096,
+        n => n.as_u64().unwrap_or(0),
     };
-    let years = number("years", 10)?;
-    let bits = number("keyBits", 2048)?;
-    ensure!(
-        (1..=50).contains(&years) && [2048, 3072, 4096].contains(&bits),
-        INVALID
-    );
+    ensure!([2048, 3072, 4096].contains(&bits), "Invalid key size");
     let mut subject = X509NameBuilder::new()?;
-    subject.append_entry_by_text("CN", text("name"))?;
-    for (field, key, max) in [
-        ("O", "organization", 64),
-        ("OU", "unit", 64),
-        ("L", "locality", 128),
-        ("ST", "state", 128),
-        ("C", "country", 2),
-        ("emailAddress", "email", 128),
-    ] {
-        let value = text(key);
-        if !value.is_empty() {
-            ensure!(value.chars().count() <= max, INVALID);
-            // OpenSSL checks the letters, and that a country has two
-            subject
-                .append_entry_by_text(field, value)
-                .map_err(|_| anyhow!(INVALID))?;
-        }
-    }
+    subject.append_entry_by_text("CN", name)?;
     let subject = subject.build();
-    let key = PKey::from_rsa(Rsa::generate(bits)?)?;
+    let key = PKey::from_rsa(Rsa::generate(bits as u32)?)?;
     let mut serial = BigNum::new()?;
     serial.rand(128, MsbOption::MAYBE_ZERO, false)?;
     let mut cert = X509::builder()?;
@@ -194,7 +173,7 @@ fn make(v: &Value) -> Result<Identity> {
     cert.set_issuer_name(&subject)?;
     cert.set_pubkey(&key)?;
     cert.set_not_before(&*Asn1Time::days_from_now(0)?)?;
-    cert.set_not_after(&*Asn1Time::days_from_now(years * 365 + years / 4)?)?;
+    cert.set_not_after(&*Asn1Time::days_from_now(20 * 365 + 5)?)?;
     cert.sign(&key, MessageDigest::sha256())?;
     Ok(Identity {
         cert_pem: String::from_utf8(cert.build().to_pem()?)?,
@@ -275,30 +254,15 @@ mod tests {
         assert!(error.to_string().contains("encrypted"), "{error}");
     }
     #[test]
-    fn advanced_details_are_optional_and_checked() {
-        let subject = |v: Value| {
-            let made = certificates::fresh(&make(&v).unwrap()).unwrap();
-            made["cert"]["subject"].as_str().unwrap().to_owned()
-        };
-        assert_eq!(subject(json!({"name":"a"})), "CN=a");
-        let all = json!({"name":"Jörg","organization":"Kübel","unit":"Ops","locality":"Köln",
-            "state":"NRW","country":"DE","email":"a@example.com","years":50,"keyBits":3072});
-        assert_eq!(
-            subject(all.clone()),
-            "CN=Jörg, O=Kübel, OU=Ops, L=Köln, ST=NRW, C=DE, emailAddress=a@example.com"
-        );
-        let made = certificates::fresh(&make(&all).unwrap()).unwrap();
-        assert_eq!(made["cert"]["keyBits"], 3072);
-        for bad in [
-            json!({"name":"a","country":"DEU"}),
-            json!({"name":"a","country":"D"}),
-            json!({"name":"a","organization":"x".repeat(65)}),
-            json!({"name":"a","years":0}),
-            json!({"name":"a","years":51}),
-            json!({"name":"a","keyBits":16384}),
-        ] {
-            let error = make(&bad).err().expect("refused").to_string();
-            assert_eq!(error, "Invalid certificate details", "{bad}");
+    fn only_known_key_sizes() {
+        for (asked, bits) in [(Value::Null, 4096), (json!(3072), 3072)] {
+            let made = certificates::fresh(&make("Jörg", &asked).unwrap()).unwrap();
+            assert_eq!(made["cert"]["subject"], "CN=Jörg");
+            assert_eq!(made["cert"]["keyBits"], bits);
+        }
+        for bad in [json!(1024), json!(16384), json!("2048"), json!(-1)] {
+            let error = make("a", &bad).err().expect("refused").to_string();
+            assert_eq!(error, "Invalid key size", "{bad}");
         }
     }
     #[tokio::test]
