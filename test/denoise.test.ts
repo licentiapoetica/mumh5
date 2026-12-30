@@ -107,7 +107,7 @@ test('a model whose output became NaN is made anew, and gives up if it happens a
   feed(p, 100);
   spoil();
   const out = withoutWindowApis(() => feed(p, 400));
-  assert.deepEqual(p.port.posted.at(-1), { restarted: true });
+  assert.deepEqual(p.port.posted.at(-1), { restarted: 'output not a number' });
   assert.ok(out.every(Number.isFinite), 'nothing that is not a number gets out');
   assert.ok(rms(out.slice(-4800)) > 0, 'the new model gives audio');
   // Again within 10 s of the audio clock: it gives up, and the engine falls back to the browser's filter
@@ -115,4 +115,19 @@ test('a model whose output became NaN is made anew, and gives up if it happens a
   const after = feed(p, 50);
   assert.deepEqual(p.port.posted.at(-1), { failed: 'output not a number' });
   assert.ok(after.every(Number.isFinite));
+});
+
+test('a model that gives exact silence for sound is made anew, but not for a silent microphone', () => {
+  const p = withoutWindowApis(() => new Denoise({ processorOptions: { module, model } }));
+  const state = p as unknown as { df: { process(f: Float32Array): Float32Array } };
+  feed(p, 100);
+  // A noise gate or a mute button: ten seconds of exact zeros
+  for (let q = 0; q < 3750; q++) p.process([[new Float32Array(128)]], [[new Float32Array(128)]]);
+  const heard = feed(p, 200);
+  assert.deepEqual(p.port.posted, [{ ready: true }], 'left alone');
+  assert.ok(rms(heard.slice(-4800)) > 0, 'and gives sound again at once');
+  state.df.process = f => new Float32Array(f.length);
+  const out = withoutWindowApis(() => feed(p, 800));
+  assert.deepEqual(p.port.posted.at(-1), { restarted: 'silence for sound' });
+  assert.ok(rms(out.slice(-4800)) > 0, 'the new model gives audio');
 });

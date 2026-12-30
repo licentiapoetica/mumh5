@@ -27,16 +27,18 @@ const AT_ONCE = 3;
 let running = 0, warm = false;
 const waiting: (() => void)[] = [];
 const next = () => { while (waiting.length && running < (warm ? AT_ONCE : 1)) { running++; waiting.shift()!(); } };
-async function step(name: string, run: (page: Page) => Promise<void>): Promise<void> {
+// before: runs in the page ahead of the app's code
+async function step(name: string, run: (page: Page) => Promise<void>, before?: () => void): Promise<void> {
   if (only && !name.includes(only)) return;
   await new Promise<void>(go => { waiting.push(go); next(); });
-  try { await runStep(name, run); } finally { running--; warm = true; next(); }
+  try { await runStep(name, run, before); } finally { running--; warm = true; next(); }
 }
-async function runStep(name: string, run: (page: Page) => Promise<void>): Promise<void> {
+async function runStep(name: string, run: (page: Page) => Promise<void>, before?: () => void): Promise<void> {
   // A fresh context each time: the engine keeps its settings in localStorage
   const context = await browser.newContext({ permissions: ['microphone'], locale: 'en-US' });
   const page = await context.newPage();
   if (process.env.LOG) page.on('console', m => console.log('  [page]', m.text()));
+  if (before) await context.addInitScript(before);
   try {
     await context.route('**/blank.html', r => r.fulfill({ contentType: 'text/html', body: '<!doctype html><div id="app"></div>' }));
     await page.goto(`http://127.0.0.1:${address.port}/blank.html`);
@@ -75,6 +77,53 @@ async function runStep(name: string, run: (page: Page) => Promise<void>): Promis
         w.sinks.push(id);
       };
       w.plug = (on: boolean) => { w.plugged = on; media.dispatchEvent(new Event('devicechange')); };
+      w.show = (shown: boolean) => {
+        Object.defineProperty(document, 'hidden', { configurable: true, get: () => !shown });
+        document.dispatchEvent(new Event('visibilitychange'));
+      };
+      // Firefox gives a hidden tab no microphone, which the engine knows Chromium does
+      w.asFirefox = () => { delete (Navigator.prototype as any).userAgentData; };
+      // Long waits pass faster: the engine takes the time from here
+      const real = performance.now.bind(performance);
+      let start = 0, from = 0, rate = 1;
+      performance.now = () => start + (real() - from) * rate;
+      w.speed = (n: number) => { start = performance.now(); from = real(); rate = n; };
+      // A microphone with a gate or a mute button: exact zeros unless it has sound. lose() leaves the
+      // open capture at zeros for good, while a new one works. Asked for in the moment the old one is
+      // closed, Firefox goes on with that one (seen on real ones), so it does here.
+      w.gated = () => {
+        const ctx = new Real(), tone = new OscillatorNode(ctx), gate = new GainNode(ctx, { gain: 0 });
+        let out: MediaStreamAudioDestinationNode, track: MediaStreamTrack, lost = false, closed = -Infinity;
+        tone.connect(gate); tone.start();
+        const mic = {
+          opened: 0, muted: false,
+          dead: false,      // delivers nothing any more, not even zeros
+          counted: true,    // the browser tells how much it delivered, as Chromium does
+          sound(on: boolean) { gate.gain.value = on ? 0.3 : 0; },
+          lose() { lost = true; gate.disconnect(out); },
+          end() { track.stop(); track.dispatchEvent(new Event('ended')); }
+        };
+        media.getUserMedia = async () => {
+          mic.opened++;
+          out = ctx.createMediaStreamDestination();
+          if (real() - closed > 30) lost = false;
+          if (!lost) gate.connect(out);
+          track = out.stream.getAudioTracks()[0];
+          const stop = track.stop.bind(track);
+          track.stop = () => { closed = real(); stop(); };
+          // Else each has an id of its own, as another device would
+          track.getSettings = () => ({ deviceId: 'default' });
+          Object.defineProperty(track, 'muted', { get: () => mic.muted });
+          let deliveredFrames = 0, at = real();
+          Object.defineProperty(track, 'stats', { get: () => {
+            if (!mic.dead) deliveredFrames += real() - at;
+            at = real();
+            return mic.counted ? { deliveredFrames } : undefined;
+          } });
+          return out.stream;
+        };
+        return mic;
+      };
     });
     await run(page);
     console.log(`ok: ${name}`);
@@ -95,26 +144,240 @@ await Promise.all([
   }),
   step('a noise gate that gives exact silence between sentences is not a fault', async page => {
     const seen = await page.evaluate(async () => {
-      const w = window as any, v = w.voice;
-      // Stands for a headset or driver with a gate: a tone while "talking", exact zeros otherwise
-      const ctx = new AudioContext(), tone = new OscillatorNode(ctx), gate = new GainNode(ctx, { gain: 0 });
-      tone.connect(gate); tone.start();
-      let opened = 0;
-      navigator.mediaDevices.getUserMedia = async () => {
-        opened++;
-        const out = ctx.createMediaStreamDestination(); gate.connect(out);
-        // Else each one has an id of its own, as another device would
-        out.stream.getAudioTracks()[0].getSettings = () => ({ deviceId: 'default' });
-        return out.stream;
-      };
-      v.attach(w.client()); await w.sleep(18_000);
-      const quiet = { error: v.error, note: !!v.micNote };
-      gate.gain.value = 0.3; await w.sleep(2000);
-      const talking = { error: v.error, note: !!v.micNote }, before = opened, engine = v.ctx;
-      gate.gain.value = 0; await w.sleep(8000);
-      return { quiet, talking, later: { error: v.error, reopened: opened - before, sameEngine: v.ctx === engine } };
+      const w = window as any, v = w.voice, c = w.client(), mic = w.gated(), look = () => ({ error: v.error, note: !!v.micNote, opened: mic.opened });
+      const media = navigator.mediaDevices, open = media.getUserMedia;
+      // A change of your own state may come in just while it is opened again
+      media.getUserMedia = o => { if (mic.opened) c.handlers.user(c.self); return open(o); };
+      v.attach(c); await w.sleep(500);
+      const engine = v.ctx;
+      let noted = false, blinks = 0;
+      for (const until = Date.now() + 11_000; Date.now() < until; await w.sleep(10)) {
+        if (noted && !v.micNote) blinks++;
+        noted = !!v.micNote;
+      }
+      const quiet = { ...look(), blinks };
+      mic.sound(true); await w.sleep(1000);
+      const talking = look();
+      mic.sound(false); await w.sleep(7000);
+      return { quiet, talking, later: look(), sameEngine: v.ctx === engine };
     });
-    assert.deepEqual(seen, { quiet: { error: '', note: true }, talking: { error: '', note: false }, later: { error: '', reopened: 0, sameEngine: true } });
+    // Opened again once, while it could still be a lost capture. Then its silence ended by itself.
+    assert.deepEqual(seen, { quiet: { error: '', note: true, opened: 2, blinks: 0 }, talking: { error: '', note: false, opened: 2 }, later: { error: '', note: true, opened: 2 }, sameEngine: true });
+  }),
+  step('a microphone muted on the headset is no fault, however long it gave sound before', async page => {
+    const seen = await page.evaluate(async () => {
+      const w = window as any, v = w.voice, mic = w.gated();
+      mic.sound(true); v.attach(w.client()); await w.sleep(700);
+      const engine = v.ctx;
+      w.speed(10); await w.sleep(4000);
+      w.speed(3); mic.sound(false); await w.sleep(8000);
+      const muted = { error: v.error, note: !!v.micNote };
+      mic.sound(true); await w.sleep(500);
+      return { muted, back: { error: v.error, note: !!v.micNote }, sameEngine: v.ctx === engine };
+    });
+    assert.deepEqual(seen, { muted: { error: '', note: true }, back: { error: '', note: false }, sameEngine: true });
+  }),
+  step('a capture that lost its device is opened again', async page => {
+    const seen = await page.evaluate(async () => {
+      const w = window as any, v = w.voice, mic = w.gated();
+      mic.sound(true); v.attach(w.client()); await w.sleep(1000);
+      mic.lose(); await w.sleep(1000);
+      const lost = { level: v.level, opened: mic.opened };
+      await w.sleep(5000);
+      return { lost, back: { sound: v.level > -40, opened: mic.opened, error: v.error, note: v.micNote } };
+    });
+    assert.deepEqual(seen, { lost: { level: -100, opened: 1 }, back: { sound: true, opened: 2, error: '', note: '' } });
+  }),
+  // A microphone known to fall silent by itself is opened again only for a reason
+  ...['devices changed', 'you unmute', 'you come back', 'the audio was interrupted', 'the computer slept', 'nothing is delivered'].map(reason => step(`a silent gate is opened again when ${reason}`, async page => {
+    const seen = await page.evaluate(async reason => {
+      const w = window as any, v = w.voice, mic = w.gated(), c = w.client();
+      v.attach(c); await w.sleep(700);
+      w.speed(3); await w.sleep(4000);
+      mic.sound(true); await w.sleep(300); mic.sound(false);
+      const known = mic.opened;
+      // Past the wait after the first try
+      await w.sleep(8000);
+      const alone = mic.opened - known;
+      if (reason === 'devices changed') navigator.mediaDevices.dispatchEvent(new Event('devicechange'));
+      else if (reason === 'you unmute') for (const selfMute of [true, false]) { c.self.selfMute = selfMute; c.handlers.user(c.self); await w.sleep(100); }
+      else if (reason === 'you come back') { w.show(false); w.show(true); }
+      else if (reason === 'the audio was interrupted') { await v.ctx.suspend(); await v.ctx.resume(); }
+      else if (reason === 'the computer slept') { const now = Date.now; Date.now = () => now() + 60_000; }
+      else mic.dead = true;
+      await w.sleep(reason === 'nothing is delivered' ? 1500 : 7500);
+      return { alone, then: mic.opened - known, error: v.error };
+    }, reason);
+    assert.deepEqual(seen, { alone: 0, then: 1, error: '' });
+  })),
+  step('a silent gate is opened again when the window of the desktop app is back', async page => {
+    const seen = await page.evaluate(async () => {
+      const w = window as any, v = w.voice, mic = w.gated();
+      v.attach(w.client()); await w.sleep(700);
+      w.speed(3); await w.sleep(4000);
+      mic.sound(true); await w.sleep(300); mic.sound(false);
+      const known = mic.opened;
+      await w.sleep(8000);
+      const alone = mic.opened - known;
+      w.shown(false); w.shown(true); await w.sleep(7500);
+      return { alone, then: mic.opened - known, error: v.error };
+    });
+    assert.deepEqual(seen, { alone: 0, then: 1, error: '' });
+  }, () => {
+    const w = window as any;
+    w.mumh5Native = { onWindowShown: (fn: (shown: boolean) => void) => { w.shown = fn; fn(true); return () => {}; } };
+  }),
+  step('a hidden Chromium tab has its microphone back at once', async page => {
+    const seen = await page.evaluate(async () => {
+      const w = window as any, v = w.voice, mic = w.gated(), timer = window.setTimeout;
+      v.attach(w.client()); await w.sleep(700);
+      w.show(false);
+      // Without a microphone such a tab gets its timers once a minute (measured: 100 ms took 40 s)
+      w.setTimeout = (fn: () => void, ms: number) => timer(fn, v.micOpen ? ms : 60_000);
+      w.speed(3); await new Promise(r => timer(r, 3000));
+      return { opened: mic.opened, open: v.micOpen };
+    });
+    assert.deepEqual(seen, { opened: 2, open: true });
+  }),
+  step('a microphone that delivers nothing is an error, also while it is opened again', async page => {
+    const seen = await page.evaluate(async () => {
+      const w = window as any, v = w.voice, mic = w.gated();
+      mic.sound(true); v.attach(w.client()); await w.sleep(700);
+      w.speed(4); mic.sound(false); mic.dead = true; await w.sleep(4000);
+      const dead = v.error;
+      // Chromium ends such a capture after 15 s (measured)
+      let gone = 0;
+      for (let i = 0; i < 2; i++) {
+        mic.end();
+        for (let n = 0; n < 50; n++) { await w.sleep(20); if (!v.error) gone++; }
+      }
+      mic.dead = false; mic.sound(true); await w.sleep(1500);
+      return { dead, gone, after: { error: v.error, sound: v.level > -40 } };
+    });
+    assert.deepEqual(seen, { dead: 'The microphone gives no audio. Others cannot hear you.', gone: 0, after: { error: '', sound: true } });
+  }),
+  step('a microphone the browser ends after every opening is an error', async page => {
+    const seen = await page.evaluate(async () => {
+      const w = window as any, v = w.voice, mic = w.gated(), media = navigator.mediaDevices, open = media.getUserMedia;
+      let ends = true;
+      mic.counted = false;
+      media.getUserMedia = async o => { const s = await open(o); if (ends) setTimeout(() => mic.end(), 300); return s; };
+      v.attach(w.client()); await w.sleep(300);
+      w.speed(4); await w.sleep(3000);
+      const failing = v.error;
+      let gone = 0;
+      for (let n = 0; n < 100; n++) { await w.sleep(20); if (!v.error) gone++; }
+      ends = false; await w.sleep(3000);
+      return { failing, gone, after: v.error, open: v.micOpen };
+    });
+    assert.match(seen.failing, /Others cannot hear you/);
+    assert.deepEqual({ ...seen, failing: '' }, { failing: '', gone: 0, after: '', open: true });
+  }),
+  step('an audio context that no longer hears any microphone is replaced', async page => {
+    const seen = await page.evaluate(async () => {
+      const w = window as any, v = w.voice, mic = w.gated();
+      mic.sound(true); v.attach(w.client()); await w.sleep(700);
+      const engine = v.ctx;
+      engine.createMediaStreamSource = () => new ConstantSourceNode(engine, { offset: 0 });
+      v.source.disconnect(); v.source = engine.createMediaStreamSource(); v.source.connect(v.inputGainNode); v.source.start();
+      await w.sleep(300);
+      const before = v.level;
+      w.speed(3); await w.sleep(4000);
+      return { before, renewed: v.ctx !== engine, sound: v.level > -40, error: v.error };
+    });
+    assert.deepEqual(seen, { before: -100, renewed: true, sound: true, error: '' });
+  }),
+  step('a tab that gets its timers rarely still brings the audio back', async page => {
+    const running = await page.evaluate(async () => {
+      const w = window as any, v = w.voice;
+      v.attach(w.client()); await w.sleep(1000);
+      clearInterval(v.levelTimer); await v.ctx.suspend();
+      for (let i = 0; i < 2; i++) { await w.sleep(1600); v.watchdog(); }
+      await w.sleep(200);
+      return v.ctx.state;
+    });
+    assert.equal(running, 'running');
+  }),
+  step('a microphone the system muted is said so and left alone', async page => {
+    const seen = await page.evaluate(async () => {
+      const w = window as any, v = w.voice, mic = w.gated();
+      mic.sound(true); v.attach(w.client()); await w.sleep(700);
+      w.speed(3); mic.sound(false); mic.muted = true; await w.sleep(4000);
+      const muted = { note: v.micNote, error: v.error };
+      mic.sound(true); mic.muted = false; await w.sleep(300);
+      return { muted, note: v.micNote, opened: mic.opened };
+    });
+    assert.deepEqual(seen, { muted: { note: 'The system has muted the microphone. Check its sound settings.', error: '' }, note: '', opened: 1 });
+  }),
+  // In a hidden Firefox tab a microphone once closed is gone until the tab is back (seen on real ones)
+  step('a working microphone is kept in the background when the noise model becomes ready', async page => {
+    const seen = await page.evaluate(async () => {
+      const w = window as any, v = w.voice, c = w.client(), media = navigator.mediaDevices, open = media.getUserMedia;
+      const sends = async () => { const n = c.sent; await w.sleep(600); return c.sent - n > 10; };
+      w.asFirefox(); v.update({ noiseSuppression: true, noiseEngine: 'browser' }); v.attach(c); await w.sleep(1000);
+      w.show(false); media.getUserMedia = () => new Promise(() => {});
+      v.update({ noiseEngine: 'deepfilter' });
+      for (let i = 0; i < 100 && v.denoise === 'loading'; i++) await w.sleep(100);
+      await w.sleep(300);
+      // The two filters never run together
+      const hidden = { sends: await sends(), model: v.denoise, running: !v.denoisePaused, browserFilter: v.micNoise };
+      media.getUserMedia = open; w.show(true); await w.sleep(1000);
+      return { hidden, shown: { sends: await sends(), model: v.denoise, running: !v.denoisePaused, browserFilter: v.micNoise } };
+    });
+    assert.deepEqual(seen, { hidden: { sends: true, model: 'on', running: false, browserFilter: true }, shown: { sends: true, model: 'on', running: true, browserFilter: false } });
+  }),
+  step('a page or an output that hangs does not make the microphone look dead', async page => {
+    const seen = await page.evaluate(async () => {
+      const w = window as any, v = w.voice;
+      v.attach(w.client()); await w.sleep(1000);
+      // Everything waits, and the timer comes before the frames
+      const at = Date.now(); while (Date.now() - at < 2500); v.watchdog();
+      await w.sleep(300);
+      const held = w.asked.length;
+      // The output stalls: no frames, and the audio's own clock stands still
+      const ctx = v.ctx, time = ctx.currentTime;
+      v.capture.port.onmessage = null;
+      const stall = () => Object.defineProperty(ctx, 'currentTime', { configurable: true, get: () => time });
+      stall(); await w.sleep(2600);
+      const stalled = w.asked.length;
+      // Only the frames are missing: this is the microphone
+      delete ctx.currentTime; await w.sleep(300);
+      const dead = w.asked.length;
+      // Nothing moves for long: worth a try too
+      stall(); w.speed(10); await w.sleep(1300);
+      return { held, stalled, dead, long: w.asked.length };
+    });
+    assert.deepEqual(seen, { held: 1, stalled: 1, dead: 2, long: 3 });
+  }),
+  step('the Android app opens a silent microphone again only after a touch', async page => {
+    const seen = await page.evaluate(async () => {
+      const w = window as any, mic = w.gated();
+      w.Capacitor = { isNativePlatform: () => true, nativePromise: async () => ({}) };
+      const touch = () => window.dispatchEvent(new Event('pointerdown'));
+      // Joined by a touch, then the screen was locked
+      touch(); w.voice.attach(w.client()); await w.sleep(700);
+      w.speed(3); await w.sleep(3500);
+      const locked = mic.opened;
+      touch(); await w.sleep(1000);
+      return { locked, touched: mic.opened };
+    });
+    assert.deepEqual(seen, { locked: 1, touched: 2 });
+  }),
+  step('the Android app waits for a touch when the microphone is not answered', async page => {
+    const seen = await page.evaluate(async () => {
+      const w = window as any, v = w.voice;
+      w.Capacitor = { isNativePlatform: () => true, nativePromise: async () => ({}) };
+      // As with the screen off
+      let asked = 0;
+      navigator.mediaDevices.getUserMedia = () => { asked++; return new Promise(() => {}); };
+      v.attach(w.client()); await w.sleep(700);
+      const engine = v.ctx;
+      w.speed(20); await w.sleep(4000);
+      const locked = { asked, sameEngine: v.ctx === engine };
+      window.dispatchEvent(new Event('pointerdown')); await w.sleep(300);
+      return { locked, touched: asked };
+    });
+    assert.deepEqual(seen, { locked: { asked: 1, sameEngine: true }, touched: 2 });
   }),
   step('two starts at once make one engine', async page => {
     await page.evaluate(async () => { const { voice, sleep } = window as any; voice.start(); voice.start(); await sleep(1500); });
@@ -294,19 +557,18 @@ await Promise.all([
   }),
   step('a microphone silent from the start is noted only while you can talk', async page => {
     const seen = await page.evaluate(async () => {
-      const { voice, client, sleep, contexts } = window as any;
-      const c = client();
+      const { voice, client, sleep, gated } = window as any;
+      // Exact zeros, as from a headset muted on the device
+      const c = client(), mic = gated();
       const set = (patch: object) => { Object.assign(c.self, patch); c.handlers.user(c.self); };
-      const look = () => ({ error: voice.error, note: voice.micNote, asked: (window as any).asked.length, contexts: contexts.length });
-      // Every microphone gives exact zeros, as a headset muted on the device does
-      const media = navigator.mediaDevices, gum = media.getUserMedia.bind(media);
-      media.getUserMedia = async (o: any) => { const s = await gum(o); for (const track of s.getAudioTracks()) track.enabled = false; return s; };
+      const look = () => ({ error: voice.error, note: voice.micNote, opened: mic.opened, sameEngine: voice.ctx === engine });
       c.self.selfMute = true;
       voice.attach(c); await sleep(1500);
+      const engine = voice.ctx;
       const start = look();
       await sleep(7000);
       const muted = look();
-      set({ selfMute: false }); await sleep(20000);
+      set({ selfMute: false }); await sleep(7000);
       const talking = look();
       set({ selfMute: true });
       const mutedAgain = look();
@@ -316,7 +578,7 @@ await Promise.all([
     assert.equal(seen.start.error, '');
     assert.match(seen.talking.note, /only silence/, 'unmuted: noted');
     assert.equal(seen.talking.error, '', 'no error, it may have a noise gate');
-    assert.ok(seen.talking.asked > seen.muted.asked, 'after trying to open it again');
+    assert.deepEqual([seen.muted.opened, seen.talking.opened], [1, 2], 'after opening it again');
     assert.equal(seen.mutedAgain.note, '', 'muting takes the note away');
     assert.equal(seen.open, true);
   }),
@@ -342,18 +604,14 @@ await Promise.all([
   })),
   step('a silent microphone is kept while the page is hidden and opened again after', async page => {
     const seen = await page.evaluate(async () => {
-      const w = window as any, { voice, sleep } = w;
-      const show = (hidden: boolean) => {
-        Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden });
-        document.dispatchEvent(new Event('visibilitychange'));
-      };
+      const w = window as any, { voice, sleep, show } = w;
       const look = () => ({ error: voice.error, asked: w.asked.length, contexts: w.contexts.length, open: voice.micOpen });
-      voice.attach(w.client()); await sleep(1500);
-      show(true);
+      w.asFirefox(); voice.attach(w.client()); await sleep(1500);
+      show(false);
       for (const track of w.stream.getAudioTracks()) track.enabled = false;
       await sleep(12000);
       const hidden = look();
-      show(false); await sleep(2000);
+      show(true); await sleep(2000);
       const early = w.asked.length;
       await sleep(5000);
       return { hidden, early, after: w.asked.length, open: voice.micOpen };

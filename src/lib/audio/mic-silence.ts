@@ -1,92 +1,82 @@
-// A microphone that is open but gives exact digital silence, or samples that are not a number.
-// Seconds of exact zeros can mean the audio is lost somewhere: the track (a browser may keep it live
-// and feed silence), the audio graph, or the noise model. Opening the microphone again renews only the
-// first, so if that does not help the whole audio engine is restarted, which renews what a reload does.
-// Many microphones give exact zeros whenever nobody speaks, though: a noise gate or filter in the
-// headset, its driver, the system or the browser. So silence is called a fault only on a microphone
-// known to have a noise floor. Any other gets each step once, since a restart interrupts the people
-// you hear, and then only a note.
+// An open microphone that gives exact digital silence. Mostly nothing is wrong: a noise gate or filter
+// in the headset, its driver or the system, a mute button, or a quiet room in 16 bits. The samples do
+// not tell these from a capture that lost its device, so silence is never called a fault here.
+// What tells them apart is how it ends. Normal silence ends by itself when somebody talks. A lost
+// capture (earbuds taken out and put back, for one) gives sound again only when the microphone is
+// opened anew. So that is tried a few times, each later than the last, until the silence of this
+// microphone has ended by itself. From then on it takes a reason: suspect(), or a sign of a fault.
 
-export const SILENT_MS = 5000;
-// Sound without a single silent frame for this long shows a noise floor; speech through a gate has pauses
-export const STEADY_MS = 30_000;
-// About -80 dB. Less can round to zeros in a quieter moment.
-const FLOOR = 1e-4;
-// Sound this soon after opening the microphone again means that it helped
-const HELPED_MS = 1000;
-
-// stuck: a fault nothing here can fix. quiet: silent, which may be normal for this microphone.
-export type SilenceReport = 'reopen' | 'rebuild' | 'stuck' | 'quiet' | 'back';
+const SILENT_MS = 5000;
+// After 5, 20, 80 and 320 s of silence, then no more
+const TRIES = 4, LONGER = 4;
+// The waits start over only this long after the last try. Opening a Bluetooth microphone can itself
+// change the devices, or give a moment of sound.
+const CALM_MS = 60_000;
 
 export class MicSilence {
-  private since: number | null = null;     // first frame of silence, null while there is sound
-  private steadySince: number | null = null;
-  private steady = false;    // has a noise floor
-  private tries = 0;         // steps taken, until one helped or the noise floor shows
-  private acted = false;     // a step or report during this silence
-  private told = false;      // stuck or quiet was reported
-  private fresh = false;     // no frame yet since the microphone opened
-  private openedAt = -Infinity;
-  private mic: string | null = null;
+  private since: number | null = null;   // first silent frame since the last sound or opening
+  private told = false;
+  private tries = 0;
+  private triedAt = -Infinity;
+  private endsByItself = false;
+  private suspected = false;
+  private mic = '';
 
-  // One capture frame; says what to do, if anything. NaN fails the test for sound, so it counts as silence.
-  frame(rms: number, now: number): SilenceReport | null {
-    if (this.fresh) { this.fresh = false; this.openedAt = now; }
-    if (rms > 0) return this.sound(rms, now);
-    this.steadySince = null;
-    this.since ??= now;
-    if (this.told || now - this.since < SILENT_MS) return null;
-    this.acted = true;
-    if (this.tries < 2) {
+  // Silent for long enough to say so; stays while the microphone is opened again
+  get silent(): boolean { return this.told; }
+
+  // One capture frame. NaN, the level of samples that are not a number, is not more than 0 either.
+  frame(rms: number, now: number): void {
+    if (rms > 0) {
+      if (this.since !== null && now - this.since >= SILENT_MS) this.endsByItself = true;
       this.since = null;
-      return this.tries++ ? 'rebuild' : 'reopen';
+      this.told = this.suspected = false;
+      this.calm(now);
+      return;
     }
-    this.told = true;
-    // No gate gives samples that are not a number
-    return this.steady || Number.isNaN(rms) ? 'stuck' : 'quiet';
+    this.since ??= now;
+    if (now - this.since >= SILENT_MS) this.told = true;
   }
 
-  private sound(rms: number, now: number): SilenceReport | null {
-    const acted = this.acted;
-    if (acted && now - this.openedAt <= HELPED_MS) this.tries = 0;
-    // It ended by itself, as with a gate: the noise floor has to show again
-    else if (acted) this.steady = false;
+  // Whether opening the microphone again is worth a try now. sign: the browser shows that it has a fault.
+  due(now: number, sign: boolean): boolean {
+    return this.since !== null && this.tries < TRIES && now - this.since >= SILENT_MS * LONGER ** this.tries &&
+      (sign || this.suspected || !this.endsByItself);
+  }
+
+  // The next wait counts from here, or from the opening that follows
+  tried(now: number): void {
+    this.tries++;
+    this.since = this.triedAt = now;
+  }
+
+  opened(mic: string, now: number): void {
     this.since = null;
-    this.acted = this.told = false;
-    if (rms < FLOOR) this.steadySince = null;
-    else {
-      this.steadySince ??= now;
-      if (now - this.steadySince >= STEADY_MS) { this.steady = true; this.tries = 0; }
-    }
-    return acted ? 'back' : null;
-  }
-
-  // A microphone opened: its silence counts from its own first frame. mic names the device and its
-  // processing; what is known about another one says nothing about this one.
-  opened(mic: string): void {
-    this.since = this.steadySince = null;
-    this.fresh = true;
-    if (this.mic !== null && this.mic !== mic) {
-      this.steady = this.told = false;
-      this.tries = 0;
-    }
+    this.suspected = false;
+    if (mic === this.mic) return;
     this.mic = mic;
+    this.endsByItself = false;
+    this.calm(now);
   }
 
-  // Silence did not matter for a while (muted, page hidden): the count starts over, what is known stays
+  // A reason to look once more, whatever this microphone does by itself: devices changed, the audio was
+  // interrupted, the computer slept, you unmuted or came back. Counted from here, so that the system can
+  // settle first.
+  suspect(now: number): void {
+    this.suspected = true;
+    this.since = null;
+    this.calm(now);
+  }
+
+  // Muted: silence does not matter. Muting and unmuting is also what people try when nobody hears
+  // them, so the waits start over at once.
   restart(): void {
-    this.since = this.steadySince = null;
-    this.acted = this.told = false;
+    this.since = null;
+    this.told = false;
+    this.tries = 0;
   }
-}
 
-// What a block of samples holds, for the connection log
-export function describeSamples(samples: Float32Array): string {
-  let sum = 0;
-  for (const v of samples) {
-    if (!Number.isFinite(v)) return 'not a number';
-    sum += v * v;
+  private calm(now: number): void {
+    if (now - this.triedAt > CALM_MS) this.tries = 0;
   }
-  if (!sum) return 'zeros';
-  return `audio at ${Math.round(10 * Math.log10(sum / samples.length))} dB`;
 }
