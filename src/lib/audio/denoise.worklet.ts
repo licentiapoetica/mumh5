@@ -31,6 +31,13 @@ interface Df {
   free(): void;
 }
 
+// The model hears everything this much louder (12 dB), and its output is lowered again. It does not
+// work the same at every level: libDF cuts its band levels off at -100 dB and divides the spectrum by
+// the square root of its mean only. So it took a voice below about -40 dBFS for noise, and a quiet
+// microphone without automatic gain lost words. More would not help: a voice that reaches the model
+// at 0 dBFS or above comes out worse (measured).
+const LOUDER = 4;
+
 function createDf(module: WebAssembly.Module, model: ArrayBuffer): Df {
   let w: DfExports;
   // wasm-bindgen's table of JavaScript values; the first 132 entries are reserved
@@ -115,8 +122,11 @@ function createDf(module: WebAssembly.Module, model: ArrayBuffer): Df {
   return {
     process(frame) {
       const ptr = w.__wbindgen_malloc(frame.length * 4, 4) >>> 0;
-      new Float32Array(w.memory.buffer).set(frame, ptr / 4);
-      return take(w.df_process_frame(handle, ptr, frame.length)) as Float32Array;
+      const loud = new Float32Array(w.memory.buffer, ptr, frame.length);
+      for (let i = 0; i < frame.length; i++) loud[i] = frame[i] * LOUDER;
+      const out = take(w.df_process_frame(handle, ptr, frame.length)) as Float32Array;
+      for (let i = 0; i < out.length; i++) out[i] /= LOUDER;
+      return out;
     },
     free: () => w.__wbg_dfstate_free(handle)
   };

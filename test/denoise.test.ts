@@ -76,6 +76,44 @@ test('a module it cannot start reports the failure and passes audio through', ()
   assert.deepEqual(o, i);
 });
 
+// Two seconds of a room's noise, then two of a voice over it, 10 dB louder: a buzz with three
+// formants, in syllables. Returns by how many dB the voice comes out quieter than it went in.
+function lost(dbfs: number): number {
+  const p = withoutWindowApis(() => new Denoise({ processorOptions: { module, model } }));
+  const start = 2 * 48000, voice: number[] = [], out: number[] = [];
+  let phase = 0, seed = 4242, low = 0;
+  for (let i = 0; i < start; i++) {
+    const t = i / 48000, syllable = t % 0.31, pitch = 130 * (1 + 0.03 * Math.sin(2 * Math.PI * 5 * t));
+    phase += pitch / 48000;
+    let v = 0;
+    for (let h = 1; h < 25 && syllable < 0.25; h++) {
+      const near = (formant: number) => 1 / (1 + ((h * pitch - formant) / 120) ** 2);
+      v += (near(500) + 0.4 * near(1500) + 0.2 * near(2500)) * Math.sin(2 * Math.PI * h * phase);
+    }
+    voice.push(v * Math.sqrt(Math.max(0, Math.sin(Math.PI * syllable / 0.25))));
+  }
+  const level = 10 ** (dbfs / 20), gain = level / rms(voice);
+  for (let i = 0; i < 2 * start; i += 128) {
+    const block = Float32Array.from({ length: 128 }, (_, k) => {
+      seed = (Math.imul(seed, 1103515245) + 12345) & 0x7fffffff;
+      const white = seed / 0x3fffffff - 1;
+      low = 0.97 * low + 0.03 * white;
+      return (voice[i + k - start] ?? 0) * gain + (low + white * 0.006) * 4.4 * level;
+    });
+    const o = new Float32Array(128);
+    p.process([[block]], [[o]]);
+    out.push(...o);
+  }
+  return 20 * Math.log10(level / rms(out.slice(start)));
+}
+
+test('the voice of a quiet microphone is not taken for noise', () => {
+  for (const dbfs of [-25, -40, -45]) {
+    const db = lost(dbfs);
+    assert.ok(db < 3, `a voice of ${dbfs} dBFS comes out ${db.toFixed(1)} dB quieter`);
+  }
+});
+
 // Steady noise in blocks of 128, with a sample that is not a number where `bad` says
 function feed(p: Processor, blocks: number, bad: (q: number) => boolean = () => false): number[] {
   const out: number[] = [];

@@ -34,6 +34,7 @@ All notable changes to mumh5. Versions follow the `version` in `package.json`.
 ### Fixed
 
 - Desktop: only the app's own page can use the app's native functions and open its windows. Player add-ons can no longer open windows, so links inside an add-on's page that open a new one do nothing.
+- Strong noise suppression (DeepFilterNet) no longer takes a quiet microphone's voice for noise. With automatic gain off, or before it had settled, words went missing.
 - Desktop: identities are saved so that a crash cannot leave a half-written file, and a damaged file is kept beside the new one instead of being written over. When they cannot be read, the start screen says so and offers to try again.
 - Browser version: identities sent to the gateway are limited in size and in the time they may take, so one visitor cannot hold up the others.
 - The desktop app no longer downloads spellchecker dictionaries from Google (redirector.gvt1.com); the spellchecker is off.
