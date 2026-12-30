@@ -2120,6 +2120,7 @@ export const en = {
   'voice.micNotOpen': 'The microphone is not open. Others cannot hear you.',
   'voice.micStuck': 'The browser does not answer requests for the microphone. Reload the page.',
   'voice.micSilent': 'The microphone gives only silence. It may be muted on the device or in the system sound settings.',
+  'voice.micQuiet': 'The microphone gives only silence right now. That is normal if it has a noise gate. Otherwise it may be muted on the device or in the system sound settings.',
   'voice.outputUnavailable': 'Output device unavailable: {error}',
   'background.loadFailed': 'Could not load the saved background image.',
   'background.wrongType': 'Choose a PNG, JPEG, WebP, GIF or AVIF image.',

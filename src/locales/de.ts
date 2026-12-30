@@ -2122,6 +2122,7 @@ export const de: Partial<Record<Key, string>> = {
   'voice.micNotOpen': 'Das Mikrofon ist nicht offen. Andere können dich nicht hören.',
   'voice.micStuck': 'Der Browser beantwortet keine Anfragen für das Mikrofon. Lade die Seite neu.',
   'voice.micSilent': 'Das Mikrofon liefert nur Stille. Vielleicht ist es am Gerät oder in den Toneinstellungen des Systems stummgeschaltet.',
+  'voice.micQuiet': 'Das Mikrofon liefert gerade nur Stille. Mit einem Noise Gate ist das normal. Sonst ist es vielleicht am Gerät oder in den Toneinstellungen des Systems stummgeschaltet.',
   'voice.outputUnavailable': 'Ausgabegerät nicht verfügbar: {error}',
   'background.loadFailed': 'Das gespeicherte Hintergrundbild konnte nicht geladen werden.',
   'background.wrongType': 'Wähle ein PNG-, JPEG-, WebP-, GIF- oder AVIF-Bild.',

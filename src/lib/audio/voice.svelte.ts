@@ -112,6 +112,7 @@ class VoiceEngine {
   private engineError = $state('');
   private inputError = $state('');
   private outputError = $state('');
+  micNote = $state('');        // only silence, which is normal for some microphones: no error
   private micMissing = $state(false);   // connected and not muted, but the microphone does not open
   get error(): string { return this.engineError || this.inputError || (this.micMissing ? t('voice.micNotOpen') : '') || this.outputError; }
   // The chosen device is not there: the system's default stands in until it is back
@@ -183,7 +184,7 @@ class VoiceEngine {
       this.syncAwake();
       this.autoOpens = 0;
       // Not counted while hidden, so it starts over
-      this.silence.opened();
+      this.resetSilence();
       // After the log's own "page visible" line
       if (this.running && this.client) setTimeout(() => connLog.add(this.health()));
     });
@@ -527,7 +528,7 @@ class VoiceEngine {
     if (this.ctx !== ctx || this.inputGainNode !== gain || this.stream || !this.micWanted()) return stream.getTracks().forEach(t => t.stop());
     this.stream = stream;
     this.lastFrameAt = this.lastSoundAt = performance.now();
-    this.silence.opened();
+    this.silence.opened([stream.getAudioTracks()[0]?.getSettings().deviceId, s.echoCancellation, s.autoGainControl, s.noiseSuppression, s.noiseEngine].join());
     // The browser or the sound server can end the microphone (a device change, the audio service
     // restarting, suspend). Nothing else would notice: playback is a separate path.
     for (const track of stream.getAudioTracks()) {
@@ -819,8 +820,9 @@ class VoiceEngine {
     this.client = client;
     this.endWaiting();
     this.autoOpens = this.rebuilds = 0;
-    // Kept through an engine restart (the silence steps go on), new for each connection
+    // Kept through an engine restart (the silence steps go on) and a reconnect
     this.resetSilence();
+    this.quietLogged = false;
     this.wasSilent = this.silent();
     this.stats = { sent: 0, received: 0, decoded: 0, lost: 0 };
     this.unsubscribe = [
@@ -872,7 +874,10 @@ class VoiceEngine {
     this.transmitting = false;
     this.syncDenoisePause();
     // Release the microphone while not connected (unless testing it)
-    if (!this.testing && !this.waiting) this.stop();
+    if (!this.testing && !this.waiting) {
+      this.resetSilence();
+      this.stop();
+    }
   }
 
   // Opus bitrate that keeps bitrate plus packet overhead inside the server's per-user limit
@@ -909,8 +914,12 @@ class VoiceEngine {
     const encoder = new AudioEncoder({
       output: chunk => this.onEncoded(chunk),
       // A browser may take back the codec of a tab in the background that sat idle (quiet in voice
-      // activity mode); onFrame builds a new one when speech starts. Only real faults are shown.
-      error: e => { if (e.name !== 'QuotaExceededError') this.engineError = `Encoder: ${e.message}`; }
+      // activity mode); onFrame builds a new one when speech starts. Only a fault while talking is shown.
+      error: e => {
+        if (e.name === 'QuotaExceededError') return;
+        connLog.add(`encoder failed: ${e.message}`);
+        if (this.open) this.engineError = `Encoder: ${e.message}`;
+      }
     });
     encoder.configure(this.encoderConfig());
     this.encoder = encoder;
@@ -926,7 +935,7 @@ class VoiceEngine {
   private lastRms = 0;           // of the last capture frame; NaN when it held samples that are not a number
   private inputRequest = 0;      // counts microphone requests; an answer to an older one is dropped
   private lastSoundAt = 0;       // the last capture frame that was not exact silence
-  private silence = new MicSilence();
+  private readonly silence = new MicSilence();
 
   // Opens the microphone anew, at most every 5 seconds so a device that cannot work does not loop
   private reopenInput(): void {
@@ -998,18 +1007,23 @@ class VoiceEngine {
     return this.testing || (!this.waiting && !this.silent());
   }
 
+  private silenceRun = 0;
+  private quietLogged = false;
+
   // Silence counts from the start again, and what was said about it is gone
   private resetSilence(): void {
-    this.silence = new MicSilence();
+    this.silenceRun++;
+    this.silence.restart();
+    this.micNote = '';
     if (this.inputError === t('voice.micSilent')) this.inputError = '';
   }
 
   private async onSilence(report: ReturnType<MicSilence['frame']>): Promise<void> {
     if (report === 'reopen' || report === 'rebuild') {
-      const client = this.client, ctx = this.ctx, silence = this.silence;
+      const client = this.client, ctx = this.ctx, run = this.silenceRun, asked = performance.now();
       const found = await this.probe();
-      // Gone, replaced, muted or hidden while probing
-      if (this.client !== client || this.ctx !== ctx || this.silence !== silence || document.hidden) return;
+      // Gone, replaced, muted or hidden while probing, or somebody spoke
+      if (this.client !== client || this.ctx !== ctx || this.silenceRun !== run || document.hidden || this.lastSoundAt > asked) return;
       if (report === 'reopen') {
         connLog.add(`microphone gives only silence (${found}), opening it again`);
         this.reopenNow();
@@ -1021,8 +1035,14 @@ class VoiceEngine {
     } else if (report === 'stuck') {
       connLog.add(`microphone still gives only silence after restarting the audio engine (${this.noiseState()})`);
       this.inputError = t('voice.micSilent');
+    } else if (report === 'quiet') {
+      // Once, since a noise gate does this at every pause
+      if (!this.quietLogged) connLog.add(`microphone gives only silence, which may be normal for it (${this.noiseState()})`);
+      this.quietLogged = true;
+      this.micNote = t('voice.micQuiet');
     } else if (report === 'back') {
-      connLog.add('microphone gives audio again');
+      if (!this.micNote) connLog.add('microphone gives audio again');
+      this.micNote = '';
       if (this.inputError === t('voice.micSilent')) this.inputError = '';
     }
   }

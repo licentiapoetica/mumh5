@@ -93,6 +93,29 @@ await Promise.all([
     await page.evaluate(async () => { const { voice, client, sleep } = window as any; voice.attach(client()); voice.detach(); await sleep(1500); });
     assert.deepEqual(await page.evaluate(state), { running: false, micOpen: false, contexts: 0, error: '' });
   }),
+  step('a noise gate that gives exact silence between sentences is not a fault', async page => {
+    const seen = await page.evaluate(async () => {
+      const w = window as any, v = w.voice;
+      // Stands for a headset or driver with a gate: a tone while "talking", exact zeros otherwise
+      const ctx = new AudioContext(), tone = new OscillatorNode(ctx), gate = new GainNode(ctx, { gain: 0 });
+      tone.connect(gate); tone.start();
+      let opened = 0;
+      navigator.mediaDevices.getUserMedia = async () => {
+        opened++;
+        const out = ctx.createMediaStreamDestination(); gate.connect(out);
+        // Else each one has an id of its own, as another device would
+        out.stream.getAudioTracks()[0].getSettings = () => ({ deviceId: 'default' });
+        return out.stream;
+      };
+      v.attach(w.client()); await w.sleep(18_000);
+      const quiet = { error: v.error, note: !!v.micNote };
+      gate.gain.value = 0.3; await w.sleep(2000);
+      const talking = { error: v.error, note: !!v.micNote }, before = opened, engine = v.ctx;
+      gate.gain.value = 0; await w.sleep(8000);
+      return { quiet, talking, later: { error: v.error, reopened: opened - before, sameEngine: v.ctx === engine } };
+    });
+    assert.deepEqual(seen, { quiet: { error: '', note: true }, talking: { error: '', note: false }, later: { error: '', reopened: 0, sameEngine: true } });
+  }),
   step('two starts at once make one engine', async page => {
     await page.evaluate(async () => { const { voice, sleep } = window as any; voice.start(); voice.start(); await sleep(1500); });
     assert.deepEqual(await page.evaluate(state), { running: true, micOpen: true, contexts: 1, error: '' });
@@ -269,12 +292,12 @@ await Promise.all([
     });
     assert.deepEqual(sinks, { players: 1, calls: ['usb'] });
   }),
-  step('a silent microphone is a fault only while you can talk', async page => {
+  step('a microphone silent from the start is noted only while you can talk', async page => {
     const seen = await page.evaluate(async () => {
       const { voice, client, sleep, contexts } = window as any;
       const c = client();
       const set = (patch: object) => { Object.assign(c.self, patch); c.handlers.user(c.self); };
-      const look = () => ({ error: voice.error, asked: (window as any).asked.length, contexts: contexts.length });
+      const look = () => ({ error: voice.error, note: voice.micNote, asked: (window as any).asked.length, contexts: contexts.length });
       // Every microphone gives exact zeros, as a headset muted on the device does
       const media = navigator.mediaDevices, gum = media.getUserMedia.bind(media);
       media.getUserMedia = async (o: any) => { const s = await gum(o); for (const track of s.getAudioTracks()) track.enabled = false; return s; };
@@ -291,9 +314,10 @@ await Promise.all([
     });
     assert.deepEqual(seen.muted, seen.start, 'muted: no error, the microphone and the engine are left alone');
     assert.equal(seen.start.error, '');
-    assert.match(seen.talking.error, /only silence/, 'unmuted: reported');
+    assert.match(seen.talking.note, /only silence/, 'unmuted: noted');
+    assert.equal(seen.talking.error, '', 'no error, it may have a noise gate');
     assert.ok(seen.talking.asked > seen.muted.asked, 'after trying to open it again');
-    assert.equal(seen.mutedAgain.error, '', 'muting takes the error away');
+    assert.equal(seen.mutedAgain.note, '', 'muting takes the note away');
     assert.equal(seen.open, true);
   }),
   ...[true, false].map(muted => step(`a silent microphone is left alone while reconnecting${muted ? ' muted' : ''}`, async page => {
@@ -349,6 +373,19 @@ await Promise.all([
       return { during, after: c.sent - n - during > 5 };
     });
     assert.deepEqual(sent, { during: 0, after: true });
+  }),
+  step('an encoder the browser closes while nobody talks is not shown as an error', async page => {
+    const seen = await page.evaluate(async () => {
+      const w = window as any, v = w.voice, c = w.client(), Real = AudioEncoder;
+      let fail: (e: DOMException) => void = () => {};
+      w.AudioEncoder = class extends Real { constructor(i: AudioEncoderInit) { super(i); fail = i.error as typeof fail; } };
+      v.update({ mode: 'ptt' }); v.attach(c); await w.sleep(1000);
+      v.encoder.close(); fail(new DOMException('gone', 'EncodingError'));
+      const error = v.error;
+      v.pttDown = true; await w.sleep(1500);
+      return { error, talks: c.sent > 10, after: v.error };
+    });
+    assert.deepEqual(seen, { error: '', talks: true, after: '' });
   }),
   ...['browser', 'wasm'].map(codec => step(`lost and swapped packets are put right (${codec} codec)`, async page => {
     const seen = await page.evaluate(async codec => {
