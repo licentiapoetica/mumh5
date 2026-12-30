@@ -390,6 +390,21 @@ try {
   await bob.page.waitForFunction(() => document.fullscreenElement?.classList.contains('spot'), null, { timeout: 5000 });
   await bob.page.keyboard.press('f');
   await bob.page.waitForFunction(() => !document.fullscreenElement);
+  // A layout without Latin letters
+  const cyrillicF = () => bob.page.evaluate(() => { document.body.dispatchEvent(new KeyboardEvent('keydown', { key: '\u0430', code: 'KeyF', bubbles: true, cancelable: true })); });
+  await cyrillicF();
+  await bob.page.waitForFunction(() => document.fullscreenElement?.classList.contains('spot'), null, { timeout: 5000 });
+  await cyrillicF();
+  await bob.page.waitForFunction(() => !document.fullscreenElement);
+  // Behind the start screen the picture is out of sight, and F leaves it there
+  await bob.page.evaluate(() => {
+    document.querySelector('.spot')!.parentElement!.inert = true;
+    (window as any).asked = 0;
+    const real = Element.prototype.requestFullscreen;
+    Element.prototype.requestFullscreen = function (o) { (window as any).asked++; return real.call(this, o); };
+  });
+  await bob.page.keyboard.press('f');
+  assert.equal(await bob.page.evaluate(() => { document.querySelector<HTMLElement>('.spot')!.parentElement!.inert = false; return (window as any).asked; }), 0, 'F ignores a picture that is out of reach');
   console.log('ok: full screen, by button and by F');
 
   // Back to tiles hides the picture; the sharer's tile brings it back

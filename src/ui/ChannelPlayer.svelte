@@ -169,7 +169,7 @@
 {:else if player}
   <section class="channel-player" class:windowed aria-label={t('cm.title')} data-media-status={player.status} style:min-height={windowed ? undefined : `${minHeight}px`} bind:this={section}>
     {#if showsPicture}
-      <div class="media-stage" class:over-tabs={tabsUnder > 0} role="group" aria-label={t('cm.picture')} bind:this={frame} use:fullscreenKey={{ toggle: fullscreen }} style:height={windowed ? undefined : `${Math.max(height, pictureMin)}px`} style:min-height={windowed ? undefined : `${pictureMin}px`} style:--to-chat="{barHeight + 1 + tabsUnder}px">
+      <div class="media-stage" class:over-tabs={tabsUnder > 0} role="group" aria-label={t('cm.picture')} bind:this={frame} use:fullscreenKey={{ toggle: fullscreen, cover: () => addon ? ui.addonBox : null }} style:height={windowed ? undefined : `${Math.max(height, pictureMin)}px`} style:min-height={windowed ? undefined : `${pictureMin}px`} style:--to-chat="{barHeight + 1 + tabsUnder}px">
         {#if addon}<div class="pic" use:slot>{#if windowed && !playerWindow.awake}<button class="btn primary wake">{t('cm.playHere')}</button>{/if}</div>
         {:else}<div class="pic"><ZoomView stream={media.picture} bind:video ondblclick={fullscreen} /></div>{/if}
         {#if !windowed}<ResizeHandle bind:width={height} edge="bottom" min={pictureMin} max={() => window.innerHeight} {room} initial={300} storageKey="mumh5.mediaHeight" label={t('cm.resize')} />{/if}
