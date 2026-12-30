@@ -143,3 +143,27 @@ test('time without frames does not count, nor does what was before a mute', () =
   assert.deepEqual(play(w, 60, 64, silence), []);
   assert.deepEqual(play(w, 64, 70, silence), [65]);
 });
+
+// While others talk, the browser's echo canceller gives a little noise although the microphone gives none
+test('what an echo canceller adds does not end the silence of a lost microphone', () => {
+  const w = new MicSilence(), reopened: number[] = [];
+  w.opened('mic', 0);
+  for (let ms = 0; ms < 120_000; ms += 10) {
+    const talks = ms % 9000 > 7000;
+    w.frame(talks ? 1e-4 : 0, ms, talks);
+    if (ms > 5000) assert.equal(w.silent, true, `still silent after ${ms} ms`);
+    if (!w.due(ms, false)) continue;
+    w.tried(ms);
+    w.opened('mic', ms);
+    reopened.push(Math.round(ms / 1000));
+  }
+  assert.equal(reopened.length, 3, `tried again and again (${reopened})`);
+  w.frame(0.05, 120_000, false);
+  assert.equal(w.silent, false, 'a voice ends it');
+});
+
+test('faint sound still tells a quiet room from silence', () => {
+  const w = new MicSilence();
+  for (let ms = 0; ms < 60_000; ms += 10) w.frame(ms % 1000 ? 1e-4 : 0, ms, true);
+  assert.equal(w.silent, false);
+});

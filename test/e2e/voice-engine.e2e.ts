@@ -98,14 +98,16 @@ async function runStep(name: string, run: (page: Page) => Promise<void>, before?
       // open capture at zeros for good, while a new one works. Asked for in the moment the old one is
       // closed, Firefox goes on with that one (seen on real ones), so it does here.
       w.gated = () => {
-        const ctx = new Real(), tone = new OscillatorNode(ctx), gate = new GainNode(ctx, { gain: 0 });
+        const ctx = new Real(), tone = new OscillatorNode(ctx), gate = new GainNode(ctx, { gain: 0 }), residue = new GainNode(ctx, { gain: 0 });
         let out: MediaStreamAudioDestinationNode, track: MediaStreamTrack, lost = false, closed = -Infinity;
-        tone.connect(gate); tone.start();
+        tone.connect(gate); tone.connect(residue); tone.start();
         const mic = {
           opened: 0, muted: false,
           dead: false,      // delivers nothing any more, not even zeros
           counted: true,    // the browser tells how much it delivered, as Chromium does
           sound(on: boolean, level = 0.3) { gate.gain.value = on ? level : 0; },
+          // Others talk: the browser's echo canceller adds this much, whatever the microphone gives (measured)
+          echo(on: boolean) { residue.gain.value = on ? 2.4e-4 : 0; },
           lose() { lost = true; gate.disconnect(out); },
           end() { track.stop(); track.dispatchEvent(new Event('ended')); },
           mute(on: boolean) { mic.muted = on; track.dispatchEvent(new Event(on ? 'mute' : 'unmute')); }
@@ -115,6 +117,7 @@ async function runStep(name: string, run: (page: Page) => Promise<void>, before?
           out = ctx.createMediaStreamDestination();
           if (real() - closed > 30) lost = false;
           if (!lost) gate.connect(out);
+          residue.connect(out);
           track = out.stream.getAudioTracks()[0];
           const stop = track.stop.bind(track);
           track.stop = () => { closed = real(); stop(); };
@@ -170,6 +173,26 @@ await Promise.all([
     });
     // Opened again once, while it could still be a lost capture. Then its silence ended by itself.
     assert.deepEqual(seen, { quiet: { error: '', note: true, opened: 2, blinks: 0 }, talking: { error: '', note: false, opened: 2 }, later: { error: '', note: true, opened: 2 }, sameEngine: true });
+  }),
+  step('others talking does not end the silence of a microphone', async page => {
+    const seen = await page.evaluate(async () => {
+      const w = window as any, v = w.voice, mic = w.gated(), look = () => ({ note: !!v.micNote, error: v.error, sameEngine: v.ctx === engine });
+      v.attach(w.client()); await w.sleep(500);
+      const engine = v.ctx;
+      await w.sleep(7000);
+      const quiet = look();
+      let gone = 0;
+      mic.echo(true);
+      for (let i = 0; i < 60; i++) { await w.sleep(50); if (!v.micNote) gone++; }
+      const others = { ...look(), gone, level: v.level > -100 };
+      // Tries go on, and what others say is not taken for sound that got lost in the engine
+      w.speed(8); await w.sleep(3000);
+      const later = { ...look(), again: mic.opened > 2 };
+      w.speed(1); mic.sound(true); await w.sleep(1000);
+      return { quiet, others, later, talking: look() };
+    });
+    const quiet = { note: true, error: '', sameEngine: true };
+    assert.deepEqual(seen, { quiet, others: { ...quiet, gone: 0, level: true }, later: { ...quiet, again: true }, talking: { ...quiet, note: false } });
   }),
   step('a microphone muted on the headset is no fault, however long it gave sound before', async page => {
     const seen = await page.evaluate(async () => {

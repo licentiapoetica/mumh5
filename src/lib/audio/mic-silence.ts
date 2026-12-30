@@ -26,8 +26,10 @@ export class MicSilence {
   get silent(): boolean { return this.told; }
 
   // One capture frame. NaN, the level of samples that are not a number, is not more than 0 either.
-  frame(rms: number, now: number): void {
+  // faint: so quiet that the browser may have made the sound itself, which does not end a silence.
+  frame(rms: number, now: number, faint = false): void {
     if (rms > 0) {
+      if (faint && this.told) return;
       if (this.since !== null && now - this.since >= SILENT_MS) this.endsByItself = true;
       this.since = null;
       this.told = this.suspected = false;
