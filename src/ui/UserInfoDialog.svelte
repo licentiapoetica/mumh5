@@ -110,14 +110,19 @@
 
     {#if stats.from_client || stats.from_server}
       <h3>{t('userInfo.packets')}</h3>
-      <table>
-        <thead><tr><th></th><th>{t('userInfo.good')}</th><th>{t('userInfo.late')}</th><th>{t('stats.lost')}</th><th>{t('userInfo.resync')}</th><th>{t('userInfo.loss')}</th></tr></thead>
-        <tbody>
-          <tr><th>{t('userInfo.fromClient')}</th><td>{stats.from_client?.good ?? 0}</td><td>{stats.from_client?.late ?? 0}</td><td>{stats.from_client?.lost ?? 0}</td><td>{stats.from_client?.resync ?? 0}</td><td>{loss(stats.from_client)}</td></tr>
-          <tr><th>{t('userInfo.toClient')}</th><td>{stats.from_server?.good ?? 0}</td><td>{stats.from_server?.late ?? 0}</td><td>{stats.from_server?.lost ?? 0}</td><td>{stats.from_server?.resync ?? 0}</td><td>{loss(stats.from_server)}</td></tr>
-        </tbody>
-      </table>
-      <p class="dim small">{t('userInfo.udpNote')}</p>
+      {#if stats.from_client?.good || stats.from_server?.good}
+        <table>
+          <thead><tr><th></th><th>{t('userInfo.good')}</th><th>{t('userInfo.late')}</th><th>{t('stats.lost')}</th><th>{t('userInfo.resync')}</th><th>{t('userInfo.loss')}</th></tr></thead>
+          <tbody>
+            <tr><th>{t('userInfo.fromClient')}</th><td>{stats.from_client?.good ?? 0}</td><td>{stats.from_client?.late ?? 0}</td><td>{stats.from_client?.lost ?? 0}</td><td>{stats.from_client?.resync ?? 0}</td><td>{loss(stats.from_client)}</td></tr>
+            <tr><th>{t('userInfo.toClient')}</th><td>{stats.from_server?.good ?? 0}</td><td>{stats.from_server?.late ?? 0}</td><td>{stats.from_server?.lost ?? 0}</td><td>{stats.from_server?.resync ?? 0}</td><td>{loss(stats.from_server)}</td></tr>
+          </tbody>
+        </table>
+        <p class="dim small">{t('userInfo.udpNote')}</p>
+      {:else}
+        <!-- Always so in the browser: its voice goes through the web gateway over TCP -->
+        <p class="dim small">{t('userInfo.tcpNote')}</p>
+      {/if}
     {/if}
 
     {#if stats.certificates?.length}
