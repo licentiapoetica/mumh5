@@ -6,17 +6,56 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+  # Once a week the checks run whatever changed: they also depend on things outside this
+  # repository (the current Murmur image, the runner's Chrome). Builds and publishes nothing.
+  schedule:
+    - cron: '23 4 * * 1'
 
 permissions:
   contents: read
 
 concurrency:
-  group: build-${{ github.workflow }}-${{ github.ref }}
+  # The weekly run has its own group, so it never cancels a build of main
+  group: build-${{ github.workflow }}-${{ github.ref }}${{ github.event_name == 'schedule' && '-weekly' || '' }}
   cancel-in-progress: true
 
 jobs:
+  changes:
+    name: Changed parts
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.parts.outputs.code }}
+      gateway: ${{ steps.parts.outputs.gateway }}
+      android: ${{ steps.parts.outputs.android }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+      # A pull request is checked out merged into main, so its first parent is main. A push is
+      # compared with the last published snapshot, not the previous push: that one's run may have
+      # failed or been cancelled, and its changes still need building.
+      - name: Find changed parts
+        id: parts
+        shell: bash
+        run: |
+          case "$GITHUB_EVENT_NAME" in
+            pull_request) base=HEAD^1 ;;
+            push)
+              base=
+              if git fetch --no-tags --depth=1 origin refs/tags/snapshot; then base=FETCH_HEAD; fi
+              ;;
+            *) base= ;;
+          esac
+          files=
+          if [[ -n "$base" ]]; then files="$(git diff --no-renames --name-only "$base" HEAD)"; fi
+          printf 'Changed files:\n%s\n' "${files:-(not compared, or none: everything runs)}"
+          bash scripts/ci-changes.sh <<< "$files" | tee -a "$GITHUB_OUTPUT"
+
   check:
     name: Type check and tests
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -55,6 +94,8 @@ jobs:
   # its video feature, hence libvpx; the gateway itself does not need it.
   gateway:
     name: Web gateway (Rust)
+    needs: changes
+    if: needs.changes.outputs.gateway == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -88,7 +129,8 @@ jobs:
   # address of the site the app should open, otherwise it opens a page saying none was given.
   android:
     name: Android app (debug build)
-    needs: check
+    needs: [changes, check]
+    if: needs.changes.outputs.android == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
@@ -121,7 +163,7 @@ jobs:
   desktop:
     name: Desktop (${{ matrix.platform }}, ${{ matrix.arch }})
     needs: check
-    if: github.event_name != 'pull_request'
+    if: github.event_name != 'pull_request' && github.event_name != 'schedule'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     strategy:
@@ -182,7 +224,11 @@ jobs:
   docker:
     name: Docker image
     needs: [check, gateway]
-    if: github.event_name != 'pull_request'
+    # The gateway job is skipped when nothing of it changed; without a status function here, that
+    # would skip this job too
+    if: >-
+      !cancelled() && github.event_name != 'pull_request' && github.event_name != 'schedule' &&
+      needs.check.result == 'success' && contains(fromJSON('["success", "skipped"]'), needs.gateway.result)
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -213,6 +259,19 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+      # Only the compiled gateway is worth caching: caching every stage (mode=max) stored several
+      # hundred MB per commit and filled the repository's cache limit
+      - name: Build gateway
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: Dockerfile
+          target: gateway
+          platforms: linux/amd64
+          outputs: type=cacheonly
+          cache-from: type=gha,scope=gateway
+          cache-to: type=gha,scope=gateway,mode=min
+      # Takes the gateway from the step before, in the same builder
       - name: Build and publish image
         uses: docker/build-push-action@v7
         with:
@@ -224,13 +283,14 @@ jobs:
           labels: |
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.revision=${{ github.sha }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
 
   snapshot:
     name: Publish latest snapshot
     needs: [desktop, docker]
-    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    # A skipped gateway job further up would skip this one as well
+    if: >-
+      !cancelled() && needs.desktop.result == 'success' && needs.docker.result == 'success' &&
+      github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
