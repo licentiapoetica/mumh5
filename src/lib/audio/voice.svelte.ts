@@ -1104,7 +1104,9 @@ class VoiceEngine {
     // What was said stays while it is opened again
     if (this.openingSince) return;
     const track = this.track;
-    if (!track || !this.silenceMatters() || (this.lastRms > 0 && !this.silence.silent)) {
+    // While the system mutes it, any sound is the echo canceller's (see faint())
+    const muted = !!track?.muted && (this.paused || !!track.stats);
+    if (!track || !this.silenceMatters() || (this.lastRms > 0 && !this.silence.silent && !muted)) {
       this.micNote = '';
       this.deliveredAt = now;
       if (this.reopened && this.lastRms > 0) {
@@ -1115,7 +1117,7 @@ class VoiceEngine {
     }
     const delivered = track.stats?.deliveredFrames;
     if (delivered !== this.delivered) { this.delivered = delivered; this.deliveredAt = now; }
-    if (track.muted && (this.paused || track.stats)) {
+    if (muted) {
       this.silence.restart();
       this.micNote = t('voice.micMuted');
       return;

@@ -194,6 +194,20 @@ await Promise.all([
     const quiet = { note: true, error: '', sameEngine: true };
     assert.deepEqual(seen, { quiet, others: { ...quiet, gone: 0, level: true }, later: { ...quiet, again: true }, talking: { ...quiet, note: false } });
   }),
+  step('others talking does not hide that the system muted the microphone', async page => {
+    const seen = await page.evaluate(async () => {
+      const w = window as any, v = w.voice, mic = w.gated(), said = () => /muted/.test(v.micNote);
+      mic.sound(true); v.attach(w.client()); await w.sleep(700);
+      mic.sound(false); mic.mute(true); await w.sleep(2500);
+      const before = said();
+      let gone = 0;
+      mic.echo(true);
+      for (let i = 0; i < 80; i++) { await w.sleep(50); if (!said()) gone++; }
+      mic.echo(false); mic.mute(false); mic.sound(true); await w.sleep(2500);
+      return { before, gone, after: v.micNote, error: v.error, opened: mic.opened };
+    });
+    assert.deepEqual(seen, { before: true, gone: 0, after: '', error: '', opened: 1 });
+  }),
   step('a microphone muted on the headset is no fault, however long it gave sound before', async page => {
     const seen = await page.evaluate(async () => {
       const w = window as any, v = w.voice, mic = w.gated();
