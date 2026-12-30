@@ -2120,7 +2120,7 @@ export const en = {
   'voice.micNotOpen': 'The microphone is not open. Others cannot hear you.',
   'voice.micNoAudio': 'The microphone gives no audio. Others cannot hear you.',
   'voice.micStuck': 'The browser does not answer requests for the microphone. Reload the page.',
-  'voice.micMuted': 'The system has muted the microphone. Check its sound settings.',
+  'voice.micMuted': 'The microphone is muted outside mumh5, by the system or the browser.',
   'voice.micQuiet': 'The microphone gives only silence right now. That is normal if it has a noise gate. Otherwise it may be muted on the device or in the system sound settings.',
   'voice.outputUnavailable': 'Output device unavailable: {error}',
   'background.loadFailed': 'Could not load the saved background image.',

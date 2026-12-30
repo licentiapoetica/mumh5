@@ -3,11 +3,11 @@
 // not tell these from a capture that lost its device, so silence is never called a fault here.
 // What tells them apart is how it ends. Normal silence ends by itself when somebody talks. A lost
 // capture (earbuds taken out and put back, for one) gives sound again only when the microphone is
-// opened anew. So that is tried a few times, each later than the last, until the silence of this
-// microphone has ended by itself. From then on it takes a reason: suspect(), or a sign of a fault.
+// opened anew. So that is tried, each time later than the last, until the silence of this microphone
+// has ended by itself. From then on it takes a reason: suspect(), or a sign of a fault.
 
 const SILENT_MS = 5000;
-// After 5, 20, 80 and 320 s of silence, then no more
+// After 5, 20, 80 and 320 s of silence, then every 320 s
 const TRIES = 4, LONGER = 4;
 // The waits start over only this long after the last try. Opening a Bluetooth microphone can itself
 // change the devices, or give a moment of sound.
@@ -40,8 +40,9 @@ export class MicSilence {
 
   // Whether opening the microphone again is worth a try now. sign: the browser shows that it has a fault.
   due(now: number, sign: boolean): boolean {
-    return this.since !== null && this.tries < TRIES && now - this.since >= SILENT_MS * LONGER ** this.tries &&
-      (sign || this.suspected || !this.endsByItself);
+    return this.since !== null && now - this.since >= SILENT_MS * LONGER ** Math.min(this.tries, TRIES - 1) &&
+      // Opening it can itself give the next reason (see CALM_MS), so for one the tries end
+      (sign || !this.endsByItself || (this.suspected && this.tries < TRIES));
   }
 
   // The next wait counts from here, or from the opening that follows

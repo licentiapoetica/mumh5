@@ -27,10 +27,10 @@ test('a quiet room is not silence: any sound at all is enough', () => {
   assert.equal(w.silent, false);
 });
 
-test('a silent microphone is opened again a few times, each later than the last', () => {
+test('a silent microphone is opened again and again, each time later than the last, up to 320 s', () => {
   const w = new MicSilence();
   w.opened('mic', 0);
-  assert.deepEqual(play(w, 0, 3600, silence), [5, 25, 105, 425]);
+  assert.deepEqual(play(w, 0, 1100, silence), [5, 25, 105, 425, 745, 1065]);
   assert.equal(w.silent, true);
 });
 
@@ -59,8 +59,9 @@ test('a lost capture that only opening brings back is found every time', () => {
 test('a moment of sound after opening is not the microphone coming back', () => {
   const w = new MicSilence();
   w.opened('mic', 0);
-  // Earbuds out of the ears give sound for two seconds, then zeros
-  assert.deepEqual(play(w, 0, 3600, (at, opened) => at - opened < 2 ? 0.001 : 0), [5, 27, 109, 431]);
+  // Earbuds out of the ears give sound for two seconds, then zeros. Put back after ten minutes, they have
+  // sound once opened anew.
+  assert.deepEqual(play(w, 0, 3600, (at, opened) => at - opened < 2 || opened > 600 ? 0.001 : 0), [5, 27, 109, 431, 753]);
 });
 
 test('a device change is a reason to look once more, unless sound follows', () => {
@@ -94,13 +95,19 @@ test('a capture opened after the change is not suspect', () => {
 test('opening the microphone may itself change the devices, which must not go round in circles', () => {
   const w = new MicSilence();
   w.opened('mic', 0);
-  const reopened: number[] = [];
-  for (let at = 0; at < 3600;) {
-    const [next] = play(w, at, at + 1, silence);
-    if (next !== undefined) { reopened.push(next); w.suspect(next * 1000 + 500); }
-    at++;
-  }
-  assert.deepEqual(reopened, [5, 26, 107, 428]);
+  const run = (from: number, to: number) => {
+    const reopened: number[] = [];
+    for (let at = from; at < to; at++) {
+      const [next] = play(w, at, at + 1, silence);
+      if (next !== undefined) { reopened.push(next); w.suspect(next * 1000 + 500); }
+    }
+    return reopened;
+  };
+  assert.deepEqual(run(0, 1100), [5, 26, 107, 428, 749, 1070]);
+  // One that is known to come back by itself is not opened again for ever because of that
+  play(w, 1100, 1110, () => 0.05);
+  w.suspect(1_200_000);
+  assert.deepEqual(run(1200, 4000), [1205, 1226, 1307, 1628]);
 });
 
 test('a sign of a fault after a long silence gives one try, not all of them at once', () => {

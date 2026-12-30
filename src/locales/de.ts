@@ -2122,7 +2122,7 @@ export const de: Partial<Record<Key, string>> = {
   'voice.micNotOpen': 'Das Mikrofon ist nicht offen. Andere können dich nicht hören.',
   'voice.micNoAudio': 'Das Mikrofon liefert keinen Ton. Andere können dich nicht hören.',
   'voice.micStuck': 'Der Browser beantwortet keine Anfragen für das Mikrofon. Lade die Seite neu.',
-  'voice.micMuted': 'Das System hat das Mikrofon stummgeschaltet. Sieh in den Toneinstellungen nach.',
+  'voice.micMuted': 'Das Mikrofon ist außerhalb von mumh5 stummgeschaltet, vom System oder vom Browser.',
   'voice.micQuiet': 'Das Mikrofon liefert gerade nur Stille. Mit einem Noise Gate ist das normal. Sonst ist es vielleicht am Gerät oder in den Toneinstellungen des Systems stummgeschaltet.',
   'voice.outputUnavailable': 'Ausgabegerät nicht verfügbar: {error}',
   'background.loadFailed': 'Das gespeicherte Hintergrundbild konnte nicht geladen werden.',

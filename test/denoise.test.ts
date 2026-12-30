@@ -66,6 +66,22 @@ test('removes steady noise, without gaps, and closes', () => {
   assert.equal(p.process([[new Float32Array(128)]], [[new Float32Array(128)]]), false);
 });
 
+// libDF has a second way to exact silence: input below -70 dBFS, counted over some frames. With the gate
+// off, every frame resets that count (tract.rs), so it never happens. The voice engine relies on it: exact
+// silence from the model would make every quiet room look like a microphone that gives nothing.
+test('the noise of a quiet room never becomes exact silence', () => {
+  for (const level of [1e-4, 3e-5]) {
+    const p = new Denoise({ processorOptions: { module, model } });
+    let zeroRun = 0, longest = 0;
+    for (let q = 0; q < 1200; q++) {
+      const i = Float32Array.from({ length: 128 }, () => (Math.random() * 2 - 1) * level * Math.sqrt(3)), o = new Float32Array(128);
+      p.process([[i]], [[o]]);
+      if (q > 100) for (const v of o) longest = Math.max(longest, zeroRun = v === 0 ? zeroRun + 1 : 0);
+    }
+    assert.ok(longest < 480, `${20 * Math.log10(level)} dBFS: ${longest} samples of exact silence`);
+  }
+});
+
 test('a module it cannot start reports the failure and passes audio through', () => {
   // A valid wasm module importing a function nothing provides
   const bad = new WebAssembly.Module(Uint8Array.from([0, 97, 115, 109, 1, 0, 0, 0, 1, 4, 1, 96, 0, 0, 2, 7, 1, 1, 97, 1, 98, 0, 0]));
