@@ -1,6 +1,7 @@
 <script lang="ts">
   import Icon from './Icon.svelte';
   import { clockTime } from '../core/clock-time.ts';
+  import { fullscreenKey } from '../lib/fullscreen-key.ts';
   import { t } from '../lib/i18n.svelte.ts';
   import { menu, type MenuItem } from '../lib/menu.svelte.ts';
   import { messageItems } from '../lib/text-menu.ts';
@@ -9,6 +10,8 @@
   let { kind, url, name, autoplay = false, onerror }: {
     kind: 'audio' | 'video'; url: string; name: string; autoplay?: boolean; onerror?: () => void;
   } = $props();
+  // F, for videos only; a player keeps its kind
+  const videoKey = (node: HTMLElement) => kind === 'video' ? fullscreenKey(node, { toggle: fullscreen, small: true }) : undefined;
   let media = $state<HTMLMediaElement>();
   let player = $state<HTMLDivElement>();
   let paused = $state(true), currentTime = $state(0), duration = $state(0);
@@ -46,7 +49,7 @@
   }
 </script>
 
-<div class="media-player" class:video={kind === 'video'} role="group" aria-label={name} bind:this={player} oncontextmenu={contextMenu}>
+<div class="media-player" class:video={kind === 'video'} role="group" aria-label={name} bind:this={player} use:videoKey oncontextmenu={contextMenu}>
   {#if kind === 'video'}
     <div class="stage">
       <video src={url} aria-label={name} bind:this={media} bind:paused bind:currentTime bind:duration bind:muted
@@ -74,7 +77,7 @@
       </button>
       <input class="volume slim" style:--part={volume} type="range" min="0" max="1" step="0.01" value={volume} aria-label={t('media.volumeFor', { name })}
         oninput={e => setVolume(Number(e.currentTarget.value))} onchange={() => store.saveSettings()} />
-      {#if kind === 'video'}<button class="control" onclick={fullscreen} aria-label={t('media.fullscreenNamed', { name })} title={t('media.fullscreen')}><Icon name="expand" size={16} /></button>{/if}
+      {#if kind === 'video'}<button class="control" onclick={fullscreen} aria-label={t('media.fullscreenNamed', { name })} title={t('common.fullScreenKey')}><Icon name="expand" size={16} /></button>{/if}
     </div>
     {#if error}<p role="status">{error}</p>{/if}
   </div>

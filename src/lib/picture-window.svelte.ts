@@ -1,6 +1,7 @@
 import { mount, type ComponentProps } from 'svelte';
 import ZoomView from '../ui/ZoomView.svelte';
 import { AppWindow } from './app-window.ts';
+import { fullscreenKey } from './fullscreen-key.ts';
 
 interface Options {
   /** The window's name, as `electron/main.ts` knows it. */
@@ -28,10 +29,13 @@ export class PictureWindow {
     this.window = new AppWindow({
       name: options.name, width: 960, height: 600, failed: options.failed,
       closed: () => { this.doc = null; this.set(false); },
-      build: ({ doc, content }) => {
+      build: ({ doc, content, signal }) => {
         this.doc = doc;
         content.style.cssText += 'position:relative;display:flex;overflow:hidden;background:#000;user-select:none';
-        this.props.ondblclick = () => { if (doc.fullscreenElement) void doc.exitFullscreen(); else content.requestFullscreen().catch(() => {}); };
+        const toggle = () => { if (doc.fullscreenElement) void doc.exitFullscreen(); else content.requestFullscreen().catch(() => {}); };
+        this.props.ondblclick = toggle;
+        const key = fullscreenKey(content, { toggle });
+        signal.addEventListener('abort', key.destroy);
         return mount(ZoomView, { target: content, props: this.props });
       }
     });

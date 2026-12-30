@@ -17,6 +17,7 @@ All notable changes to mumh5. Versions follow the `version` in `package.json`.
 - Profile pictures, as Mumble textures, so they go through the server like everything else and the desktop Mumble client has them too. Your picture is cut square, made small enough for the server's image limit, kept on this computer and sent to every server you connect to, since servers keep pictures only for registered users.
 - A start screen while not connected: your saved servers with how many people are on them and their ping, a notice when you were kicked or the connection was lost, and your mute and deafen buttons. The counts come from a ping at start and once a minute; in the browser version the proxy pings the servers it allows.
 - The interface font is Inter, shipped with the app (nothing is fetched from outside).
+- F puts a stream or video in full screen and takes it out again, in the separate windows too. In full screen the pointer and the zoom controls of a stream hide while the mouse rests.
 
 ### Changed
 

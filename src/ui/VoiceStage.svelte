@@ -15,6 +15,7 @@
   import ZoomView from './ZoomView.svelte';
   import { PictureWindow } from '../lib/picture-window.svelte.ts';
   import { t } from '../lib/i18n.svelte.ts';
+  import { fullscreenKey } from '../lib/fullscreen-key.ts';
   import { spare } from '../lib/spare.ts';
   import { tabsBelow } from '../lib/tabs-below.ts';
 
@@ -313,7 +314,7 @@
           <button class="btn small" onclick={() => popup.close()}>{t('stage.bringBack')}</button>
         {:else}
           <button class="icon-btn" title={t('stage.popOut')} aria-label={t('stage.popOut')} onclick={popOut}><Icon name="popout" size={16} /></button>
-          <button class="icon-btn" title={t('common.fullScreen')} aria-label={t('common.fullScreen')} onclick={fullscreen}><Icon name="expand" size={16} /></button>
+          <button class="icon-btn" title={t('common.fullScreenKey')} aria-label={t('common.fullScreen')} onclick={fullscreen}><Icon name="expand" size={16} /></button>
         {/if}
         {#if focus !== self.session}<button class="btn small" onclick={() => { if (focus != null) share.unwatch(focus); }}>{t('stage.stopWatching')}</button>
         {:else if videoOnly}
@@ -325,7 +326,7 @@
         {#if !videoOnly}<button class="icon-btn" title={t('stage.backToTiles')} aria-label={t('stage.backToTiles')} onclick={() => (focus = null)}><Icon name="x" size={16} /></button>{/if}
       </div>
       {#if !popped}
-        <div class="pic-box" class:over-tabs={tabsUnder > 0} bind:this={pic} style:height={videoOnly ? `${Math.max(picHeight, PIC_MIN)}px` : undefined} style:--to-chat="{toChat}px">
+        <div class="pic-box" class:over-tabs={tabsUnder > 0} bind:this={pic} use:fullscreenKey={{ toggle: fullscreen }} style:height={videoOnly ? `${Math.max(picHeight, PIC_MIN)}px` : undefined} style:--to-chat="{toChat}px">
           <div class="pic" role="presentation" oncontextmenu={streamMenu}
             ontouchstart={touchStart} ontouchend={touchEnd} ontouchmove={touchEnd} ontouchcancel={touchEnd}>
             <ZoomView stream={focused} mirror={focusMirror} bind:zoom bind:video={spotVideo} ondblclick={fullscreen} />

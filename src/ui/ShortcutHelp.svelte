@@ -14,6 +14,7 @@
       <div class="item"><span>{shortcutLabel(id)}</span>
         <kbd>{map[id] ? format(map[id]) : t('shortcuts.unbound')}</kbd></div>
     {/each}
+    <div class="item"><span>{t('shortcuts.fullScreen')}</span><kbd>F</kbd></div>
   </div>
 </Modal>
 
