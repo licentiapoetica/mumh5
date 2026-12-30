@@ -31,12 +31,17 @@ interface Df {
   free(): void;
 }
 
-// The model hears everything this much louder (12 dB), and its output is lowered again. It does not
-// work the same at every level: libDF cuts its band levels off at -100 dB and divides the spectrum by
-// the square root of its mean only. So it took a voice below about -40 dBFS for noise, and a quiet
-// microphone without automatic gain lost words. More would not help: a voice that reaches the model
-// at 0 dBFS or above comes out worse (measured).
+// The model hears a quiet voice up to this much louder (12 dB), and its output is lowered again. It
+// does not work the same at every level: libDF cuts its band levels off at -100 dB and divides the
+// spectrum by the square root of its mean only. So it took a voice below about -40 dBFS for noise, and
+// a quiet microphone without automatic gain lost words.
 const LOUDER = 4;
+// A loud voice comes out worse when raised (measured), so its loudest frames are raised to this level
+// at most (-10 dBFS). What counts as loud fades by only 1 dB a second: a gain that comes back between
+// words costs more speech than one that stays (measured).
+const LOUD = 0.32, FADE = 10 ** (-1 / 20 / 100);
+// The model's output is this many frames behind its input (half a window and two frames it looks ahead)
+const BEHIND = 3;
 
 function createDf(module: WebAssembly.Module, model: ArrayBuffer): Df {
   let w: DfExports;
@@ -119,13 +124,23 @@ function createDf(module: WebAssembly.Module, model: ArrayBuffer): Df {
   new Uint8Array(w.memory.buffer).set(bytes, modelPtr);
   // No attenuation limit: with libDF's SNR gate off, a limit only leaves noise in (measured)
   const handle = w.df_create(modelPtr, bytes.length, 100) >>> 0;
+  let loudest = 0;
+  // The gain at the edges of the last frames, the newest last. It moves in a line in between, and the
+  // output is lowered by exactly what its own input was raised by, so a change is not heard.
+  const gains = new Array<number>(BEHIND + 2).fill(LOUDER);
+  const gainAt = (frame: number, i: number) => gains[frame] + (gains[frame + 1] - gains[frame]) * i / FRAME;
   return {
     process(frame) {
+      let sum = 0;
+      for (const v of frame) sum += v * v;
+      loudest = Math.max(Math.sqrt(sum / frame.length), loudest * FADE);
+      gains.shift();
+      gains.push(Math.min(LOUDER, Math.max(1, LOUD / loudest)));
       const ptr = w.__wbindgen_malloc(frame.length * 4, 4) >>> 0;
       const loud = new Float32Array(w.memory.buffer, ptr, frame.length);
-      for (let i = 0; i < frame.length; i++) loud[i] = frame[i] * LOUDER;
+      for (let i = 0; i < frame.length; i++) loud[i] = frame[i] * gainAt(BEHIND, i);
       const out = take(w.df_process_frame(handle, ptr, frame.length)) as Float32Array;
-      for (let i = 0; i < out.length; i++) out[i] /= LOUDER;
+      for (let i = 0; i < out.length; i++) out[i] /= gainAt(0, i);
       return out;
     },
     free: () => w.__wbg_dfstate_free(handle)
