@@ -1085,10 +1085,11 @@ class VoiceEngine {
     return this.micOpen && this.settings.inputGain > 0 && (this.testing || (!this.waiting && !this.silent()));
   }
 
-  // While something plays, the browser's echo canceller gives a little noise (-75 dBFS, measured) also
-  // for a microphone that gives none. Below this level sound may be only that.
+  // While something plays, the browser's echo canceller gives a little noise also for a microphone that
+  // gives none: -75 dBFS, and -62 after automatic gain that had learned a quiet voice (measured). Below
+  // this level, before the input gain, sound may be only that: -45 dBFS with automatic gain, else -60.
   private faint(): number {
-    return this.settings.echoCancellation ? 1e-3 * this.settings.inputGain : 0;
+    return !this.settings.echoCancellation ? 0 : this.settings.autoGainControl ? 5.6e-3 : 1e-3;
   }
 
   // Silence counts from the start again
@@ -1163,7 +1164,7 @@ class VoiceEngine {
       await new Promise(r => setTimeout(r, 100));
       // Above -110 dB: the few single steps a 16-bit microphone gives in a silent room are not sound.
       // Nor is what the echo canceller adds, see faint()
-      return samples.reduce((sum, v) => sum + v * v, 0) > (this.settings.echoCancellation ? 1e-6 : 1e-11) * samples.length;
+      return samples.reduce((sum, v) => sum + v * v, 0) > Math.max(1e-11, this.faint() ** 2) * samples.length;
     } catch {
       return false;
     } finally {
@@ -1208,7 +1209,7 @@ class VoiceEngine {
     const now = performance.now();
     const s = this.settings;
     this.lastRms = rms;
-    if (this.silenceMatters()) this.silence.frame(rms, now, rms < this.faint());
+    if (this.silenceMatters()) this.silence.frame(rms, now, rms < this.faint() * s.inputGain);
     if (rms > 0 && !this.silence.silent) this.lastSoundAt = now;
 
     if (this.testing) this.playback?.port.postMessage({ session: -1, pcm: frame.slice() });

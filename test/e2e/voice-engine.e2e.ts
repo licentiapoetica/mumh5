@@ -106,8 +106,9 @@ async function runStep(name: string, run: (page: Page) => Promise<void>, before?
           dead: false,      // delivers nothing any more, not even zeros
           counted: true,    // the browser tells how much it delivered, as Chromium does
           sound(on: boolean, level = 0.3) { gate.gain.value = on ? level : 0; },
-          // Others talk: the browser's echo canceller adds this much, whatever the microphone gives (measured)
-          echo(on: boolean) { residue.gain.value = on ? 2.4e-4 : 0; },
+          // Others talk: the browser's echo canceller adds -75 dBFS (measured), whatever the
+          // microphone gives, and automatic gain can lift that
+          echo(on: boolean, dbfs = -75) { residue.gain.value = on ? Math.SQRT2 * 10 ** (dbfs / 20) : 0; },
           lose() { lost = true; gate.disconnect(out); },
           end() { track.stop(); track.dispatchEvent(new Event('ended')); },
           mute(on: boolean) { mic.muted = on; track.dispatchEvent(new Event(on ? 'mute' : 'unmute')); }
@@ -182,7 +183,7 @@ await Promise.all([
       await w.sleep(7000);
       const quiet = look();
       let gone = 0;
-      mic.echo(true);
+      mic.echo(true, -52);
       for (let i = 0; i < 60; i++) { await w.sleep(50); if (!v.micNote) gone++; }
       const others = { ...look(), gone, level: v.level > -100 };
       // Tries go on, and what others say is not taken for sound that got lost in the engine
