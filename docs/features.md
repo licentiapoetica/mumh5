@@ -27,6 +27,7 @@
 - Change your name (mumh5 reconnects for you) and register on a server
 - Connection information: ping, packet loss, client version and, for admins, the certificate chain
 - Moderation from the right-click menu: move, server mute and deafen, priority speaker, kick, ban, register (asks first, since it fixes the account name)
+- Ban list (right-click a channel, Ban list): see, add, edit and remove the server's bans, by address and mask, certificate hash or both, for good or for a time
 - Create, edit, delete and link channels. Drag a channel into another, or in front of or behind it; drag people between channels
 - Saved channel passwords and access keys per server (right-click the server, Passwords and keys): hidden until shown, removable one by one
 - Permission editor: rules per channel with inheritance, groups and members

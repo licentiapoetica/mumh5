@@ -12,6 +12,7 @@
   import CertViewer from './ui/CertViewer.svelte';
   import Prompt from './ui/Prompt.svelte';
   import TokensDialog from './ui/TokensDialog.svelte';
+  import BansDialog from './ui/BansDialog.svelte';
   import ChannelMessageDialog from './ui/ChannelMessageDialog.svelte';
   import SendFilesDialog from './ui/SendFilesDialog.svelte';
   import PokeDialog from './ui/PokeDialog.svelte';
@@ -441,6 +442,9 @@
 {/if}
 {#if ui.rolesDialog && session.status === 'connected'}
   {#key ui.rolesDialog}<RolesDialog {...ui.rolesDialog} onclose={() => (ui.rolesDialog = null)} />{/key}
+{/if}
+{#if ui.bans && session.status === 'connected'}
+  {#key sessions.activeId}<BansDialog onclose={() => (ui.bans = false)} />{/key}
 {/if}
 {#if share.dialog}<ShareDialog onclose={() => (share.dialog = null)} />{/if}
 {#if ui.pokes.length}<PokeDialog />{/if}

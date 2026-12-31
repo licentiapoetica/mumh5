@@ -1,5 +1,6 @@
 import { Emitter } from './emitter.ts';
 import { parseLastSeen, type RegisteredUser } from './registered.ts';
+import { banFromWire, banToWire, type Ban } from './bans.ts';
 import { FrameReader, frame, type Codec, type MessageName } from './proto.ts';
 import type { Transport } from './transport.ts';
 import { LinkMeter } from './link-quality.ts';
@@ -226,6 +227,7 @@ type ClientEvents = {
   acl: (acl: ChannelAcl) => void;
   userNames: (names: Map<number, string>) => void;
   userList: (users: RegisteredUser[]) => void;
+  banList: (bans: Ban[]) => void;
   permissions: (channelId: number | null, bits: number) => void;
   ping: (rttMs: number) => void;
   close: (reason: string) => void;
@@ -628,6 +630,16 @@ export class MumbleClient extends Emitter<ClientEvents> {
     return true;
   }
 
+  // The server's bans, for people with Ban on root
+  queryBans(): void {
+    this.send('BanList', { query: true });
+  }
+
+  // Replaces the server's whole list. Only changeBans (bans.ts) may call it: anything missing here is lifted.
+  saveBans(bans: Ban[]): void {
+    this.send('BanList', { bans: bans.map(banToWire), query: false });
+  }
+
   // Connection details of a user; the server decides how much we may see
   requestUserStats(session: number, statsOnly = false): void {
     this.send('UserStats', { session, stats_only: statsOnly });
@@ -919,6 +931,9 @@ export class MumbleClient extends Emitter<ClientEvents> {
         this.emit('userList', users);
         break;
       }
+      case 'BanList':
+        this.emit('banList', (msg.bans ?? []).map(banFromWire));
+        break;
       case 'PermissionQuery':
         if (msg.flush) this.permissions.clear();
         if (msg.channel_id != null && msg.permissions != null) this.permissions.set(msg.channel_id, msg.permissions);
