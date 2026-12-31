@@ -805,6 +805,65 @@ test('renaming a registration: at once, by id, and a taken name is not kept', { 
   }
 });
 
+test('Register without Write: the list arrives, and registering, renaming and removing work', { skip: !target || !superPw, timeout: 60000 }, async () => {
+  const tag = Date.now() % 100000;
+  const su = await connect('SuperUser', superPw);
+  const [helper, guest] = await Promise.all([connect(`regh${tag}`), connect(`regg${tag}`)]);
+  const poll = (ok: () => boolean) => until<void>(res => {
+    const t = setInterval(() => { if (ok()) { clearInterval(t); res(); } }, 25);
+  }, 8000);
+  const aclOf = () => until<ChannelAcl>(res => {
+    const off = su.on('acl', x => { if (x.channelId === 0) { off(); res(x); } });
+    su.queryAcl(0);
+  }, 15000);
+  const listFor = (c: MumbleClient) => until<RegisteredUser[]>(res => {
+    const off = c.on('userList', list => { off(); res(list); });
+    c.queryUserList();
+  });
+  const denialOf = (ask: () => void) => {
+    const denied = until<number>(res => { const off = helper.on('permissionDenied', d => { off(); res(d.permission); }); });
+    ask();
+    return denied;
+  };
+  const baseAcl = await aclOf();
+  let id: number | null = null;
+  try {
+    // With neither permission the list is refused
+    assert.equal(await denialOf(() => helper.queryUserList()), PERM.Register);
+
+    su.saveAcl({ ...baseAcl, acls: [...baseAcl.acls,
+      { applyHere: true, applySubs: true, inherited: false, userId: null, group: `$${helper.self!.hash}`, grant: PERM.Register, deny: 0 }] });
+    await aclOf();
+    helper.requestPermissions(0);
+    await poll(() => helper.can(0, PERM.Register) === true);
+    assert.equal(helper.can(0, PERM.Write), false);
+
+    const denials: number[] = [];
+    const off = helper.on('permissionDenied', d => denials.push(d.permission));
+    helper.register(guest.self!.session);
+    await poll(() => guest.self?.userId != null);
+    id = guest.self!.userId!;
+    const entry = (await listFor(helper)).find(u => u.id === id);
+    assert.equal(entry?.name, `regg${tag}`);
+    assert.ok(entry.lastSeen != null, 'with the time');
+    helper.renameRegistration(id, `regr${tag}`);
+    assert.equal((await listFor(helper)).find(u => u.id === id)?.name, `regr${tag}`);
+    helper.removeRegistration(id);
+    assert.ok(!(await listFor(helper)).some(u => u.id === id));
+    id = null;
+    off();
+    assert.deepEqual(denials, []);
+
+    // The root rules stay closed, which is why the dialog does not ask for them
+    assert.equal(await denialOf(() => helper.queryAcl(0)), PERM.Write);
+  } finally {
+    if (id != null) su.removeRegistration(id);
+    su.saveAcl(baseAcl);
+    await aclOf();
+    for (const c of [helper, guest, su]) c.disconnect();
+  }
+});
+
 test('last seen and last channel: UTC, kept after leaving, a deleted channel becomes 0', { skip: !target || !superPw, timeout: 60000 }, async () => {
   const tag = Date.now() % 100000;
   const su = await connect('SuperUser', superPw);

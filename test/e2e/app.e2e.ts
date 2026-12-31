@@ -2660,6 +2660,98 @@ try {
     carol.disconnect();
     console.log('ok: registration removed from roles and members');
 
+    // With Register but not Write the dialog is the members list alone; it follows the rights while open
+    {
+      const base = await aclSaved(0, () => true, 'root rules');
+      const rights = async (grant: number, label: string) => {
+        const acls = base.acls.filter(r => r.group !== `$${aliceHash}`);
+        if (grant) acls.push({ applyHere: true, applySubs: true, inherited: false, userId: null, group: `$${aliceHash}`, grant, deny: 0 });
+        admin.saveAcl({ ...base, acls });
+        await aclSaved(0, a => (a.acls.find(r => r.group === `$${aliceHash}`)?.grant ?? 0) === grant, label);
+      };
+      const denials = page.getByText(/^You do not have permission for/);
+      const fred = await headless('fred');
+      const dlg = page.getByRole('dialog', { name: 'Roles and members' });
+      const only = dlg.getByText('Roles and access keys need Write on the root channel.');
+      const topTabs = dlg.locator('.top').getByRole('tab');
+      const people = dlg.getByRole('list', { name: 'Members' });
+      const menuItem = async () => {
+        await page.locator('.channel .name', { hasText: 'Team Room' }).click({ button: 'right' });
+        return page.getByRole('menuitem', { name: 'Roles and members...' });
+      };
+      const close = async () => {
+        await dlg.getByRole('button', { name: 'Close', exact: true }).last().click();
+        await dlg.waitFor({ state: 'detached' });
+      };
+
+      // Losing Write with an unsaved role
+      await openRoles();
+      await dlg.getByLabel('New role name').fill('Draft');
+      await dlg.getByRole('button', { name: 'Add', exact: true }).click();
+      await rights(PERM.Register, 'Register only');
+      await only.waitFor();
+      await dlg.getByText('Your unsaved changes were discarded.').waitFor();
+      assert.equal(await topTabs.count(), 0);
+      await close();
+      // Rules asked for while alice still had Write may wait in the paced queue, a second each, and be refused now
+      let deniedBefore = -1;
+      for (let n = await denials.count(); n !== deniedBefore; n = await denials.count()) {
+        deniedBefore = n;
+        await page.waitForTimeout(3000);
+      }
+
+      await (await menuItem()).click();
+      await only.waitFor();
+      assert.equal(await topTabs.count(), 0, 'no roles or keys');
+      assert.equal(await dlg.getByRole('button', { name: 'Save', exact: true }).count(), 0, 'nothing to save');
+      await dlg.getByRole('list', { name: 'Online guests' }).locator('li', { hasText: 'fred' }).getByRole('button', { name: 'Register' }).click();
+      await page.getByRole('dialog', { name: 'Register fred?' }).getByRole('button', { name: 'Register', exact: true }).click();
+      await people.getByRole('button', { name: /^fred\b/ }).waitFor();
+      await close();
+
+      // From the user menu, on that person
+      await page.locator('.sidebar .user', { hasText: 'fred' }).click({ button: 'right' });
+      await page.getByRole('menuitem', { name: 'Roles and members...' }).click();
+      await dlg.getByRole('heading', { name: 'fred' }).waitFor();
+      await dlg.getByText(/^Online now, in /).waitFor();
+      assert.equal(await dlg.getByRole('checkbox').count(), 0, 'no role to switch');
+      if (shots) await page.screenshot({ path: path.join(shots, 'members-register-only.png') });
+      await dlg.getByRole('button', { name: 'Rename...' }).click();
+      const ask = page.getByRole('dialog', { name: 'Rename fred', exact: true });
+      await ask.getByLabel('Account name').fill('frederic');
+      await ask.getByRole('button', { name: 'Rename', exact: true }).click();
+      await people.getByRole('button', { name: /^frederic\b/ }).waitFor();
+      await dlg.getByRole('button', { name: 'Remove registration...' }).click();
+      await dlg.getByRole('button', { name: 'Remove', exact: true }).click();
+      await people.getByRole('button', { name: /^frederic\b/ }).waitFor({ state: 'detached' });
+      await within((async () => { while (fred.self?.userId != null) await page.waitForTimeout(50); })(), 'fred unregistered');
+
+      // Losing Register too, then getting Write back
+      await rights(0, 'no rights');
+      await dlg.getByText('You do not have the permission to register others on this server').waitFor();
+      assert.equal(await people.count(), 0);
+      await close();
+      assert.equal(await (await menuItem()).isDisabled(), true, 'closed without either permission');
+      await page.keyboard.press('Escape');
+      await rights(PERM.Register, 'Register again');
+      await within((async () => {
+        while (await (await menuItem()).isDisabled()) { await page.keyboard.press('Escape'); await page.waitForTimeout(100); }
+      })(), 'the item is back');
+      await page.getByRole('menuitem', { name: 'Roles and members...' }).click();
+      await only.waitFor();
+      admin.saveAcl(base);
+      await aclSaved(0, a => !!((a.acls.find(r => r.group === `$${aliceHash}`)?.grant ?? 0) & PERM.Write), 'Write again');
+      await topTabs.first().waitFor();
+      assert.equal(await dlg.getByRole('tab', { name: 'Members' }).getAttribute('aria-selected'), 'true', 'still on the members');
+      await topTabs.first().click();
+      await dlg.getByLabel('New role name').waitFor();
+      assert.equal(await dlg.getByRole('list', { name: 'Roles' }).getByText('Draft').count(), 0);
+      await dlg.getByRole('button', { name: 'Cancel', exact: true }).click();
+      assert.equal(await denials.count(), deniedBefore, 'nothing was refused');
+      fred.disconnect();
+      console.log('ok: members list with Register only');
+    }
+
     // Drag the channel into Games, and bob into Lobby
     await page.locator('.channel .name', { hasText: 'Team Room' }).dragTo(page.locator('.channel .name', { hasText: 'Games' }));
     const gamesId = chByName('Games')!.id;
