@@ -34,6 +34,18 @@ test('a silent microphone is opened again and again, each time later than the la
   assert.equal(w.silent, true);
 });
 
+test('the silence is told of also when the try comes before the next frame', () => {
+  const w = new MicSilence();
+  w.opened('mic', 0);
+  // The last frame a moment before the 5 s are over, the check a moment after
+  for (let ms = 0; ms < 5000; ms += 10) w.frame(0, ms);
+  assert.equal(w.due(5003, false), true);
+  w.tried(5003);
+  w.opened('mic', 5800);
+  w.frame(0, 5810);
+  assert.equal(w.silent, true);
+});
+
 test('a microphone whose silence ends by itself is left alone from then on', () => {
   const w = new MicSilence();
   w.opened('mic', 0);

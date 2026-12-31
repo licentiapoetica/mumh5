@@ -50,6 +50,8 @@ export class MicSilence {
   // The next wait counts from here, or from the opening that follows
   tried(now: number): void {
     this.tries++;
+    // The silence was long enough, though the frame that would tell may come only after this
+    this.told = true;
     this.since = this.triedAt = now;
   }
 
