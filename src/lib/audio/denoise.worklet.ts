@@ -16,6 +16,10 @@ const MAX_SLOW_WINDOWS = 3;
 const DELAY_FRAMES = 4;
 // A recurrent model whose state became NaN gives NaN forever; it is made anew, at most this often
 const RESTART_GAP_S = 10;
+// Nor does it recover from a state that gives exact silence for sound (above -60 dB, in the square),
+// which a sound one never does (measured). After this many frames in a row it is made anew too.
+const HEARD = 1e-6;
+const MAX_LOST_FRAMES = 100;
 
 interface DfExports {
   memory: WebAssembly.Memory;
@@ -140,6 +144,7 @@ class DenoiseProcessor extends AudioWorkletProcessor {
   private stale = 0;
   private options: { module: WebAssembly.Module; model: ArrayBuffer };
   private lastRestart = -Infinity;
+  private lost = 0;
 
   constructor(options: AudioWorkletNodeOptions) {
     super();
@@ -180,9 +185,14 @@ class DenoiseProcessor extends AudioWorkletProcessor {
     const begin = Date.now();
     let out = df.process(this.frame);
     this.busyMs += Date.now() - begin;
+    const lost = out.every(v => v === 0) && this.frame.reduce((sum, v) => sum + v * v, 0) > HEARD * FRAME;
+    this.lost = lost ? this.lost + 1 : 0;
     if (!out.every(Number.isFinite)) {
       out = new Float32Array(out.length);
-      this.restart();
+      this.restart('output not a number');
+    } else if (this.lost > MAX_LOST_FRAMES) {
+      this.lost = 0;
+      this.restart('silence for sound');
     }
     if (this.stale > 0) {
       this.stale--;
@@ -203,16 +213,16 @@ class DenoiseProcessor extends AudioWorkletProcessor {
     }
   }
 
-  private restart(): void {
+  private restart(why: string): void {
     this.release();
     if (currentTime - this.lastRestart < RESTART_GAP_S) {
-      this.port.postMessage({ failed: 'output not a number' });
+      this.port.postMessage({ failed: why });
       return;
     }
     this.lastRestart = currentTime;
     try {
       this.df = createDf(this.options.module, this.options.model);
-      this.port.postMessage({ restarted: true });
+      this.port.postMessage({ restarted: why });
     } catch (e) {
       this.port.postMessage({ failed: (e as Error).message });
     }

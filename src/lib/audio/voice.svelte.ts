@@ -5,7 +5,7 @@ import captureUrl from './capture.worklet.ts?worker&url';
 import playbackUrl from './playback.worklet.ts?worker&url';
 import denoiseUrl from './denoise.worklet.ts?worker&url';
 import { loadDeepFilter } from './denoise-load.ts';
-import { MicSilence, describeSamples } from './mic-silence.ts';
+import { MicSilence } from './mic-silence.ts';
 import { encodeVoice, decodeVoice } from '../../core/voice-packet.ts';
 import { VoiceOrder, opusFrames, type Ordered } from '../../core/voice-order.ts';
 import type { MumbleClient } from '../../core/client.ts';
@@ -112,8 +112,13 @@ class VoiceEngine {
   private engineError = $state('');
   private inputError = $state('');
   private outputError = $state('');
-  private micMissing = $state(false);   // connected and not muted, but the microphone does not open
-  get error(): string { return this.engineError || this.inputError || (this.micMissing ? t('voice.micNotOpen') : '') || this.outputError; }
+  micNote = $state('');        // the open microphone gives only silence, which is no error
+  // Connected and not muted, but the microphone does not open, or opens and gives nothing
+  private micFault = $state<'' | 'closed' | 'dead'>('');
+  get error(): string {
+    const mic = this.micFault === 'dead' ? t('voice.micNoAudio') : this.micFault && t('voice.micNotOpen');
+    return this.engineError || this.inputError || mic || this.outputError;
+  }
   // The chosen device is not there: the system's default stands in until it is back
   inputMissing = $state(false);
   outputMissing = $state(false);
@@ -177,18 +182,25 @@ class VoiceEngine {
       if (this.ctx && this.ctx.state !== 'running' && this.ctx.state !== 'closed') this.ctx.resume().catch(() => {});
       if (this.outputEl?.paused) this.outputEl.play().catch(e => this.mediaNote(`blocked (${(e as Error).name}), waiting for a tap`));
     };
+    // The microphone may have been taken meanwhile, by a call for one
+    const back = () => {
+      this.autoOpens = 0;
+      this.silence.suspect(performance.now());
+    };
+    // The desktop app's page never counts as hidden
+    desktop?.onWindowShown(shown => { if (shown) back(); });
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) return;
       wake();
       this.syncAwake();
-      this.autoOpens = 0;
-      // Not counted while hidden, so it starts over
-      this.silence.opened();
+      back();
+      this.catchUp();
       // After the log's own "page visible" line
       if (this.running && this.client) setTimeout(() => connLog.add(this.health()));
     });
-    window.addEventListener('pointerdown', wake, { passive: true });
-    window.addEventListener('keydown', wake, { passive: true });
+    const touch = () => { this.lastTouch = performance.now(); wake(); this.catchUp(); };
+    window.addEventListener('pointerdown', touch, { passive: true });
+    window.addEventListener('keydown', touch, { passive: true });
     navigator.mediaDevices?.addEventListener('devicechange', () => { void this.onDevices(); });
   }
 
@@ -219,7 +231,7 @@ class VoiceEngine {
       // A new choice gets a new try after a failure
       if (this.denoise === 'failed' || this.denoise === 'overloaded') this.denoise = 'off';
       this.syncDenoise();
-      this.applyMicNoise();
+      this.applyMicNoise(true);
     }
     if (['inputDevice', 'echoCancellation', 'autoGainControl'].some(k => k in patch)) this.syncInput(true);
     else if ('releaseMicMuted' in patch) this.syncInput();
@@ -251,6 +263,7 @@ class VoiceEngine {
   }
 
   private async onDevices(): Promise<void> {
+    this.silence.suspect(performance.now());
     await this.refreshDevices().catch(() => {});
     await this.checkMicDevice();
   }
@@ -272,11 +285,42 @@ class VoiceEngine {
     }
   }
 
+  private lastTouch = -Infinity;
+  private returned = false;      // the chosen microphone is back, but asking for it has to wait
+
+  // Whether the browser gives the microphone right now. Firefox leaves the request of a hidden tab
+  // waiting until the tab is back; Chromium answers it, though only known for computers (measured, both).
+  // The Android app waits for the screen, which the page cannot see: only a touch says that it is on.
+  private canAsk(): boolean {
+    if (this.paused) return false;
+    if (inAndroidShell()) return performance.now() - this.lastTouch < 2000;
+    return !document.hidden || !!desktop || (!handheld && 'userAgentData' in navigator);
+  }
+
+  // Muted by the browser: Safari has a button to pause the microphone. The next request would end that
+  // (WebKit's source), so none is made until you unmute here or change a setting of the microphone.
+  // Chromium, which counts the frames, means the system's mute, which stays however often one asks.
+  private get paused(): boolean {
+    const track = this.track;
+    return !!track?.muted && !track.stats && !this.mayUnpause;
+  }
+
+  // What waited for that
+  private catchUp(): void {
+    this.applyMicNoise();
+    if (this.returned) this.useReturnedMic();
+  }
+
   // Goes back to the chosen microphone when the default stands in for it and it is there again
   private useReturnedMic(): boolean {
+    this.returned = false;
     const chosen = this.settings.inputDevice;
     const id = this.stream?.getAudioTracks()[0]?.getSettings().deviceId;
     if (chosen === 'default' || !id || id === chosen || !this.inputDevices.some(d => d.id === chosen)) return false;
+    if (!this.canAsk()) {
+      this.returned = true;
+      return false;
+    }
     connLog.add('chosen microphone is back, opening it');
     this.reopenNow();
     return true;
@@ -356,10 +400,15 @@ class VoiceEngine {
       this.capture.port.onmessage = e => this.onFrame(e.data.frame, e.data.rms);
       this.inputGainNode.connect(this.capture);
 
+      let ran = ctx.state === 'running';
       ctx.addEventListener('statechange', () => {
         if (this.ctx !== ctx) return;
         connLog.add(`audio ${ctx.state}`);
         if ((ctx.state as string) === 'interrupted') ctx.resume().catch(() => {});
+        if (ctx.state !== 'running') return;
+        // Back after a call or a lost output; the microphone may not be
+        if (ran) this.silence.suspect(performance.now());
+        ran = true;
       });
       // Not awaited: an output that does not answer must not keep the microphone closed
       void this.applyOutputDevice();
@@ -369,6 +418,7 @@ class VoiceEngine {
       this.configureEncoder();
       // Safari can leave this pending outside a gesture; the wake handlers above finish it later
       ctx.resume().catch(() => {});
+      this.lastTick = Date.now();
       this.levelTimer = setInterval(() => { this.level = this.levelRaw; this.watchdog(); }, 50);
       this.running = true;
       androidVoiceStart(t('android.inVoice'));
@@ -406,8 +456,9 @@ class VoiceEngine {
     this.stream?.getTracks().forEach(t => t.stop());
     this.stream = null;
     this.micOpen = false;
+    this.micNote = '';
     this.noMicSince = 0;
-    this.micMissing = false;
+    this.micFault = '';
     // A request still out belongs to this graph; the next start asks anew
     this.inputRequest++;
     this.openingSince = 0;
@@ -456,13 +507,14 @@ class VoiceEngine {
     return this.waiting ? this.waiting.mic : !this.silent();
   }
 
-  // Opens or gives back the microphone as the mute state asks. restart: open it anew (settings changed).
-  private async syncInput(restart = false): Promise<void> {
+  // Opens or gives back the microphone as the mute state asks. restart: open it anew (settings changed);
+  // gap: so many ms after closing it.
+  private async syncInput(restart = false, gap = 0): Promise<void> {
     if (!this.ctx) return;
     const wanted = this.micWanted();
     // A request still out is not doubled (the self state arriving after connect would do that);
     // the watchdog asks again if it is never answered
-    if (wanted && (restart || (!this.stream && !this.openingSince))) return this.restartInput();
+    if (wanted && (restart || (!this.stream && !this.openingSince))) return this.restartInput(gap);
     if (!wanted && this.stream) {
       this.endTransmission();
       this.source?.disconnect();
@@ -474,7 +526,7 @@ class VoiceEngine {
     }
   }
 
-  private async restartInput(): Promise<void> {
+  private async restartInput(gap = 0): Promise<void> {
     if (!this.ctx || !this.inputGainNode) return;
     // The graph this request is for; a stop and a new start can replace it while the browser answers
     const ctx = this.ctx, gain = this.inputGainNode;
@@ -482,15 +534,21 @@ class VoiceEngine {
     this.endTransmission();
     this.source?.disconnect();
     this.source = null;
-    this.stream?.getTracks().forEach(t => t.stop());
-    this.stream = null;
-    this.micOpen = false;
-    const s = this.settings;
-    const browserNoise = this.browserNoise();
-    let stream: MediaStream;
     // Only the newest request counts, also for the time it took
     const request = ++this.inputRequest;
     const since = this.openingSince = performance.now();
+    if (this.stream) {
+      this.stream.getTracks().forEach(t => t.stop());
+      this.stream = null;
+      this.micOpen = false;
+      // Not in a hidden tab: Chromium, which needs no gap, runs its timers once a second then, or once a
+      // minute while it holds no microphone (measured: 100 ms took up to 40 s)
+      if (gap && !document.hidden) await new Promise(r => setTimeout(r, gap));
+      if (request !== this.inputRequest) return;
+    }
+    const s = this.settings;
+    const browserNoise = this.browserNoise();
+    let stream: MediaStream;
     const chosen = s.inputDevice && s.inputDevice !== 'default' ? s.inputDevice : null;
     const open = (id: string | null) => navigator.mediaDevices.getUserMedia({
       audio: {
@@ -526,23 +584,33 @@ class VoiceEngine {
     // Muted again, opened a second time, or the audio graph replaced while the browser was getting the microphone
     if (this.ctx !== ctx || this.inputGainNode !== gain || this.stream || !this.micWanted()) return stream.getTracks().forEach(t => t.stop());
     this.stream = stream;
-    this.lastFrameAt = this.lastSoundAt = performance.now();
-    this.silence.opened();
+    this.mayUnpause = false;
+    this.openedAt = this.lastFrameAt = this.lastSoundAt = this.deliveredAt = performance.now();
+    this.frameTime = ctx.currentTime;
+    // Chromium's "default" stands for any device, its group for this one
+    const { deviceId, groupId } = stream.getAudioTracks()[0]?.getSettings() ?? {};
+    this.silence.opened(`${deviceId} ${groupId}`, this.openedAt);
     // The browser or the sound server can end the microphone (a device change, the audio service
     // restarting, suspend). Nothing else would notice: playback is a separate path.
     for (const track of stream.getAudioTracks()) {
       track.addEventListener('ended', () => {
         if (this.stream !== stream) return;
+        this.ended = true;
         connLog.add('microphone ended by the browser, opening it again');
         this.reopenInput();
       });
-      track.addEventListener('mute', () => { if (this.stream === stream) connLog.add('microphone muted by the system'); });
-      track.addEventListener('unmute', () => { if (this.stream === stream) connLog.add('microphone unmuted by the system'); });
+      track.addEventListener('mute', () => {
+        if (this.stream !== stream) return;
+        connLog.add('microphone muted by the system or the browser');
+        // Nobody pauses a page they do not see: another one took the microphone
+        this.mayUnpause = document.hidden;
+      });
+      track.addEventListener('unmute', () => { if (this.stream === stream) connLog.add('microphone unmuted by the system or the browser'); });
     }
     this.micNoise = browserNoise;
+    this.syncDenoisePause();
     this.micOpen = true;
-    // A silent microphone stays reported until sound comes (onSilence)
-    if (this.inputError !== t('voice.micSilent')) this.inputError = '';
+    this.inputError = '';
     this.source = ctx.createMediaStreamSource(this.stream);
     this.source.connect(gain);
     this.refreshDevices();
@@ -595,39 +663,6 @@ class VoiceEngine {
     return `noise model ${this.denoise}${this.denoiser && this.denoisePaused ? ' (paused)' : ''}`;
   }
 
-  // Where the audio is lost, for the log: what reaches the capture (zeros or not a number), the
-  // microphone before gain and noise model in this audio context, and in a new one
-  private async probe(): Promise<string> {
-    const parts = [`capture gets ${Number.isNaN(this.lastRms) ? 'not a number' : 'zeros'}`];
-    const ctx = this.ctx, source = this.source, stream = this.stream;
-    if (!ctx || !source || !stream) return parts.join(', ');
-    const read = (a: AnalyserNode) => {
-      const samples = new Float32Array(a.fftSize);
-      a.getFloatTimeDomainData(samples);
-      return describeSamples(samples);
-    };
-    const here = new AnalyserNode(ctx, { fftSize: 2048 });
-    source.connect(here);
-    let fresh: AudioContext | null = null;
-    let there: AnalyserNode | null = null;
-    try {
-      fresh = new AudioContext();
-      there = new AnalyserNode(fresh, { fftSize: 2048 });
-      fresh.createMediaStreamSource(stream).connect(there);
-      void fresh.resume().catch(() => {});
-    } catch (e) {
-      parts.push(`no new audio context (${(e as Error).name})`);
-    }
-    await new Promise(r => setTimeout(r, 300));
-    parts.push(`microphone in this audio context ${read(here)}`);
-    try { source.disconnect(here); } catch { /* replaced meanwhile */ }
-    // A context the browser holds suspended reads zeros, which would say nothing
-    if (fresh && there) parts.push(`in a new one ${fresh.state === 'running' ? read(there) : fresh.state}`);
-    void fresh?.close().catch(() => {});
-    parts.push(this.noiseState());
-    return parts.join(', ');
-  }
-
   // ─── Noise suppression ──────────────────────────────────────────────────────
 
   // Two filters in a row damage speech, so the browser's runs only without the model
@@ -635,8 +670,12 @@ class VoiceEngine {
     return this.settings.noiseSuppression && !this.denoiser;
   }
 
-  private applyMicNoise(): void {
-    if (this.stream && this.micNoise !== this.browserNoise()) this.syncInput(true);
+  // asked: the user changed the setting. When the model did (ready, failed, too slow), a working
+  // microphone is not risked for it.
+  private applyMicNoise(asked = false): void {
+    if (!this.stream || this.micNoise === this.browserNoise()) return;
+    if (asked || this.canAsk()) this.syncInput(true);
+    else connLog.add('the noise filter changes over once the microphone can be opened again');
   }
 
   private routeMic(): void {
@@ -675,9 +714,9 @@ class VoiceEngine {
     }
   }
 
-  private onDenoiser(node: AudioWorkletNode, run: number, msg: { ready?: boolean; failed?: string; overloaded?: boolean; restarted?: boolean }): void {
+  private onDenoiser(node: AudioWorkletNode, run: number, msg: { ready?: boolean; failed?: string; overloaded?: boolean; restarted?: string }): void {
     if (run !== this.denoiseRun || !this.inputGainNode) return this.closeDenoiser(node);
-    if (msg.restarted) return connLog.add('noise model gave samples that are not a number, restarted it');
+    if (msg.restarted) return connLog.add(`noise model restarted: ${msg.restarted}`);
     if (msg.ready) {
       if (this.capture) node.connect(this.capture);
       this.denoiser = node;
@@ -699,12 +738,13 @@ class VoiceEngine {
 
   // The filter's output matters only while it can be sent, heard (testing) or trigger the reminder
   // for speaking while muted. Otherwise it passes the microphone unfiltered, which saves most of the
-  // processing time of an idle connection. Resuming is immediate.
+  // processing time of an idle connection. So it does while the open microphone still has the
+  // browser's filter. Resuming is immediate.
   private syncDenoisePause(): void {
     const self = this.client?.self;
     const silent = this.silent();
     const reminder = this.settings.mode === 'vad' && !!self && (self.selfMute || self.mute) && !self.selfDeaf;
-    const paused = !this.testing && silent && !reminder;
+    const paused = this.micNoise || (!this.testing && silent && !reminder);
     if (!this.denoiser || paused === this.denoisePaused) return;
     this.denoisePaused = paused;
     this.denoiser.port.postMessage({ paused });
@@ -819,7 +859,6 @@ class VoiceEngine {
     this.client = client;
     this.endWaiting();
     this.autoOpens = this.rebuilds = 0;
-    // Kept through an engine restart (the silence steps go on), new for each connection
     this.resetSilence();
     this.wasSilent = this.silent();
     this.stats = { sent: 0, received: 0, decoded: 0, lost: 0 };
@@ -829,9 +868,13 @@ class VoiceEngine {
       client.on('user', u => {
         if (this.client !== client || u.session !== client.session) return;
         const silent = this.silent();
-        if (this.wasSilent && !silent) this.autoOpens = this.rebuilds = 0;
+        if (this.wasSilent && !silent) {
+          this.autoOpens = this.rebuilds = 0;
+          this.silence.suspect(performance.now());
+          this.mayUnpause = !!this.track?.muted;
+        }
         this.wasSilent = silent;
-        if (!this.silenceMatters()) this.resetSilence();
+        if (silent) this.resetSilence();
         this.syncInput();
         this.syncDenoisePause();
       })
@@ -909,8 +952,12 @@ class VoiceEngine {
     const encoder = new AudioEncoder({
       output: chunk => this.onEncoded(chunk),
       // A browser may take back the codec of a tab in the background that sat idle (quiet in voice
-      // activity mode); onFrame builds a new one when speech starts. Only real faults are shown.
-      error: e => { if (e.name !== 'QuotaExceededError') this.engineError = `Encoder: ${e.message}`; }
+      // activity mode); onFrame builds a new one when speech starts. Only a fault while talking is shown.
+      error: e => {
+        if (e.name === 'QuotaExceededError') return;
+        connLog.add(`encoder failed: ${e.message}`);
+        if (this.open) this.engineError = `Encoder: ${e.message}`;
+      }
     });
     encoder.configure(this.encoderConfig());
     this.encoder = encoder;
@@ -918,7 +965,9 @@ class VoiceEngine {
 
   private autoOpens = 0;         // tries by the watchdog since the last connection or success
   private openingSince = 0;     // a request for the microphone is out since then, 0 when none
+  private openedAt = 0;          // the microphone, last
   private lastFrameAt = 0;       // when the capture worklet last delivered audio
+  private frameTime = 0;         // the same by the clock of the audio, in seconds
   private lastSentAt = 0;        // when a voice packet last left
   private talkingSince = 0;
   private lastHeal = -Infinity;
@@ -926,43 +975,68 @@ class VoiceEngine {
   private lastRms = 0;           // of the last capture frame; NaN when it held samples that are not a number
   private inputRequest = 0;      // counts microphone requests; an answer to an older one is dropped
   private lastSoundAt = 0;       // the last capture frame that was not exact silence
-  private silence = new MicSilence();
+  private delivered: number | undefined;   // frames of the open microphone so far, where the browser tells
+  private deliveredAt = 0;       // when that number last changed
+  private reopened = false;      // a silent microphone was opened again, for the log
+  private ended = false;         // the browser ended the last microphone
+  private mayUnpause = false;    // you unmuted here since, or the pause was not yours
+  private readonly silence = new MicSilence();
 
-  // Opens the microphone anew, at most every 5 seconds so a device that cannot work does not loop
+  // Opens the microphone anew, at most every 5 seconds so a device that cannot work does not loop.
+  // Asked for in the moment it is closed, Firefox goes on with the old capture (measured: 30 ms
+  // apart it makes a new one), and by its source Safari on a Mac does too.
   private reopenInput(): void {
     const now = performance.now();
-    if (now - this.lastHeal < 5000) return;
+    if (now - this.lastHeal < 5000 || this.paused) return;
     this.lastHeal = now;
-    this.syncInput(true);
+    this.syncInput(true, 100);
+  }
+
+  // The open microphone. Chromium tells how many frames it delivered so far; zeros count too.
+  private get track(): (MediaStreamTrack & { stats?: { deliveredFrames?: number } }) | undefined {
+    return this.stream?.getAudioTracks()[0];
   }
 
   private noMicSince = 0;
 
-  // Also with the page hidden, where the browser may never answer: you hear others, they do not hear you
+  // Also with the page hidden, where the browser may never answer: you hear others, they do not hear you.
+  // One that opens and delivers nothing (Chromium ends it after 15 s, again and again), or that the
+  // browser ends right after opening, is no microphone either. After one that ended, the next has to
+  // last before the error goes.
   private noteMissingMic(now: number): void {
-    if (this.stream || !this.client?.self || this.silent()) {
+    const track = this.track, live = track?.readyState === 'live' && track.stats?.deliveredFrames !== 0;
+    const works = live && (!this.ended || now - this.openedAt > 3000);
+    if (works) this.ended = false;
+    if (works || !this.client?.self || this.silent()) {
       this.noMicSince = 0;
-      this.micMissing = false;
+      this.micFault = '';
       return;
     }
     this.noMicSince ||= now;
-    if (this.micMissing || now - this.noMicSince < NO_MIC_MS) return;
-    this.micMissing = true;
-    connLog.add(`connected without a microphone for ${NO_MIC_MS / 1000} s, others cannot hear you`);
+    if (live || this.micFault || now - this.noMicSince < NO_MIC_MS) return;
+    this.micFault = track ? 'dead' : 'closed';
+    connLog.add(`connected ${track ? 'with a microphone that gives nothing' : 'without a microphone'} for ${NO_MIC_MS / 1000} s, others cannot hear you`);
   }
+
+  private lastTick = 0;
 
   // Two things that fail without any event: the microphone going quiet for good (no audio frames
   // although it is open), and speech that reaches the encoder but never leaves
   private watchdog(): void {
     const now = performance.now();
+    // By the time of day, since the other clock may stand still in standby
+    const late = Date.now() - this.lastTick;
+    this.lastTick = Date.now();
+    // The computer slept, which can cost the microphone
+    if (late > 10_000) this.silence.suspect(now);
     this.tendDevices(now);
     this.noteMissingMic(now);
     // Wanted but not open: the request failed or was held while the page was hidden (a reconnect
-    // that happened in the background), or never came. Only tried with the page visible, where the
-    // browser answers; a request still out after 10 s is tried again.
+    // that happened in the background), or never came. Only tried where the browser answers; a
+    // request still out after 10 s is tried again.
     // At most three tries, so a microphone that is denied or missing does not ask over and over;
     // unmuting or coming back to the page gives three more
-    if (this.running && !this.stream && !document.hidden && this.micWanted() && now - this.lastHeal > 5000) {
+    if (this.running && !this.stream && this.canAsk() && this.micWanted() && now - this.lastHeal > 5000) {
       const unanswered = !!this.openingSince && now - this.openingSince > 10000;
       if (this.autoOpens < 3 && (!this.openingSince || unanswered)) {
         this.autoOpens++;
@@ -980,9 +1054,23 @@ class VoiceEngine {
         this.inputError = t('voice.micStuck');
       }
     }
-    if (this.micOpen && this.ctx?.state === 'running' && now - this.lastFrameAt > 2000) {
-      connLog.add('microphone gave no audio for 2 s, opening it again');
+    // Ended so soon after the last try that its event was not acted on
+    if (this.track?.readyState === 'ended') this.reopenInput();
+    // Held up with the whole page (a busy computer): the frames that came meanwhile are not read yet,
+    // which looks like a microphone that gave none. A hidden page gets its timers once a second.
+    if (late > 1500) {
       this.lastFrameAt = now;
+      this.frameTime = this.ctx?.currentTime ?? 0;
+      return;
+    }
+    this.tendSilence(now);
+    // By the clock of the audio, which stands still while the output stalls: that is not the
+    // microphone's fault, unless it goes on
+    const none = now - this.lastFrameAt > 10_000 && this.canAsk();
+    if (this.micOpen && this.ctx?.state === 'running' && (none || this.ctx.currentTime - this.frameTime > 2)) {
+      connLog.add(`microphone gave no audio for ${none ? 10 : 2} s, opening it again`);
+      this.lastFrameAt = now;
+      this.frameTime = this.ctx.currentTime;
       this.reopenInput();
     }
     if (this.transmitting && now - this.talkingSince > 2000 && now - this.lastSentAt > 2000) {
@@ -991,47 +1079,104 @@ class VoiceEngine {
     }
   }
 
-  // Muted or deafened, a silent microphone is no fault: many headsets give exact zeros while muted on
-  // the device, and restarting the engine for it would interrupt the people you hear. Nor
-  // while waiting for a reconnect: nobody hears you then, and attach() starts the count anew.
+  // Muted or deafened, a silent microphone does not matter, nor while waiting for a reconnect: nobody
+  // hears you then. A gain of zero makes the silence itself.
   private silenceMatters(): boolean {
-    return this.testing || (!this.waiting && !this.silent());
+    return this.micOpen && this.settings.inputGain > 0 && (this.testing || (!this.waiting && !this.silent()));
   }
 
-  // Silence counts from the start again, and what was said about it is gone
+  // While something plays, the browser's echo canceller gives a little noise also for a microphone that
+  // gives none: -75 dBFS, and -62 after automatic gain that had learned a quiet voice (measured). Below
+  // this level, before the input gain, sound may be only that: -45 dBFS with automatic gain, else -60.
+  private faint(): number {
+    return !this.settings.echoCancellation ? 0 : this.settings.autoGainControl ? 5.6e-3 : 1e-3;
+  }
+
+  // Silence counts from the start again
   private resetSilence(): void {
-    this.silence = new MicSilence();
-    if (this.inputError === t('voice.micSilent')) this.inputError = '';
+    this.silence.restart();
+    this.micNote = '';
   }
 
-  private async onSilence(report: ReturnType<MicSilence['frame']>): Promise<void> {
-    if (report === 'reopen' || report === 'rebuild') {
-      const client = this.client, ctx = this.ctx, silence = this.silence;
-      const found = await this.probe();
-      // Gone, replaced, muted or hidden while probing
-      if (this.client !== client || this.ctx !== ctx || this.silence !== silence || document.hidden) return;
-      if (report === 'reopen') {
-        connLog.add(`microphone gives only silence (${found}), opening it again`);
-        this.reopenNow();
-      } else {
-        // What a reload renews: the audio context, the noise model and the microphone
-        connLog.add(`microphone still gives only silence (${found}), restarting the audio engine`);
-        void this.rebuild();
+  // Exact silence is no fault by itself (mic-silence.ts): it is noted in Voice settings, and the
+  // microphone opened again where that may help. Chromium shows more than the samples do: whether the
+  // system muted the microphone, and whether anything comes at all.
+  private tendSilence(now: number): void {
+    // What was said stays while it is opened again
+    if (this.openingSince) return;
+    const track = this.track;
+    // While the system mutes it, any sound is the echo canceller's (see faint())
+    const muted = !!track?.muted && (this.paused || !!track.stats);
+    if (!track || !this.silenceMatters() || (this.lastRms > 0 && !this.silence.silent && !muted)) {
+      this.micNote = '';
+      this.deliveredAt = now;
+      if (this.reopened && this.lastRms > 0) {
+        this.reopened = false;
+        connLog.add('microphone gives audio again');
       }
-    } else if (report === 'stuck') {
-      connLog.add(`microphone still gives only silence after restarting the audio engine (${this.noiseState()})`);
-      this.inputError = t('voice.micSilent');
-    } else if (report === 'back') {
-      connLog.add('microphone gives audio again');
-      if (this.inputError === t('voice.micSilent')) this.inputError = '';
+      return;
+    }
+    const delivered = track.stats?.deliveredFrames;
+    if (delivered !== this.delivered) { this.delivered = delivered; this.deliveredAt = now; }
+    if (muted) {
+      this.silence.restart();
+      this.micNote = t('voice.micMuted');
+      return;
+    }
+    this.micNote = this.silence.silent ? t('voice.micQuiet') : '';
+    const sign = Number.isNaN(this.lastRms) ? 'samples that are not a number'
+      : track.muted ? 'paused by the browser'
+      : delivered !== undefined && now - this.deliveredAt > 2000 ? 'nothing is delivered' : '';
+    if (!this.silence.due(now, !!sign) || !this.canAsk()) return;
+    this.silence.tried(now);
+    void this.renewMic(sign);
+  }
+
+  // A silent microphone is opened again, unless it has sound that only gets lost in the audio engine:
+  // then the engine is made anew
+  private async renewMic(sign: string): Promise<void> {
+    const stream = this.stream, since = performance.now();
+    const heard = await this.heardElsewhere();
+    // Replaced, muted or hidden meanwhile, or somebody spoke
+    if (this.stream !== stream || !this.silenceMatters() || !this.canAsk() || this.lastSoundAt > since) return;
+    this.reopened = true;
+    if (heard) {
+      connLog.add('microphone has sound that gets lost in the audio engine, restarting it');
+      return this.rebuild();
+    }
+    connLog.add(`microphone gives only silence${sign && ` (${sign})`}, opening it again`);
+    this.reopenNow();
+  }
+
+  // Whether the open microphone has sound in a new audio context
+  private async heardElsewhere(): Promise<boolean> {
+    let ctx: AudioContext | null = null;
+    try {
+      // Plays nothing, so Chromium need not open an output device for it (others ignore this)
+      ctx = new AudioContext({ sampleRate: SAMPLE_RATE, sinkId: { type: 'none' } } as AudioContextOptions);
+      // Keeps the last 680 ms, so all of what is waited for
+      const analyser = new AnalyserNode(ctx, { fftSize: 32768 }), samples = new Float32Array(32768);
+      ctx.createMediaStreamSource(this.stream!).connect(analyser);
+      void ctx.resume().catch(() => {});
+      await new Promise(r => setTimeout(r, 600));
+      analyser.getFloatTimeDomainData(samples);
+      // Speech that began just now reaches ours a moment later
+      await new Promise(r => setTimeout(r, 100));
+      // Above -110 dB: the few single steps a 16-bit microphone gives in a silent room are not sound.
+      // Nor is what the echo canceller adds, see faint()
+      return samples.reduce((sum, v) => sum + v * v, 0) > Math.max(1e-11, this.faint() ** 2) * samples.length;
+    } catch {
+      return false;
+    } finally {
+      void ctx?.close().catch(() => {});
     }
   }
 
-  // Everything a reload would make anew, for the same connection
+  // Everything a reload would make anew, unless voice is stopped for good meanwhile
   private async rebuild(): Promise<void> {
-    const client = this.client;
-    await this.stop();
-    if ((client || this.waiting) && this.client === client) await this.start();
+    const stopped = this.stop(), run = this.run;
+    await stopped;
+    if (run === this.run) await this.start();
   }
 
   private lastRebuild = 0;
@@ -1058,18 +1203,14 @@ class VoiceEngine {
 
   private onFrame(frame: Float32Array<ArrayBuffer>, rms: number): void {
     this.lastFrameAt = performance.now();
+    this.frameTime = this.ctx?.currentTime ?? 0;
     const db = rms > 0 ? 20 * Math.log10(rms) : -100;
     this.levelRaw = Math.max(-100, db);
     const now = performance.now();
     const s = this.settings;
     this.lastRms = rms;
-    if (rms > 0) this.lastSoundAt = now;
-    // A gain of zero makes the silence itself. With the page hidden an open microphone is never given
-    // up for this: the browser may not open it again, and one muted on the device would have come back.
-    if (this.micOpen && s.inputGain > 0 && !document.hidden && this.silenceMatters()) {
-      const report = this.silence.frame(rms, now);
-      if (report) void this.onSilence(report);
-    }
+    if (this.silenceMatters()) this.silence.frame(rms, now, rms < this.faint() * s.inputGain);
+    if (rms > 0 && !this.silence.silent) this.lastSoundAt = now;
 
     if (this.testing) this.playback?.port.postMessage({ session: -1, pcm: frame.slice() });
 

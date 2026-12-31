@@ -49,7 +49,7 @@
 </script>
 
 <div class="voice" use:keysHere>
-  {#if voice.error}<p class="error">{voice.error}</p>{/if}
+  {#if voice.error}<p class="error">{voice.error}</p>{:else if voice.micNote}<p class="mic-note">{voice.micNote}</p>{/if}
 
   <h3>{t('voice.devices')}</h3>
   <div class="grid">
@@ -211,4 +211,5 @@
   .help { margin: 6px 0 0; font-size: 13px; color: var(--text-dim); }
   .warn { color: var(--warn); }
   .error { color: var(--danger); margin: 8px 0 0; }
+  .mic-note { color: var(--text-dim); margin: 8px 0 0; }
 </style>
