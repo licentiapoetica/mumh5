@@ -2568,6 +2568,25 @@ try {
     assert.ok(!rolesGone.acls.some(r => r.group === `#${roleKey}`));
     await page.locator('.sidebar .user', { hasText: 'carol' }).getByLabel('Moderator').waitFor({ state: 'detached' });
     console.log('ok: roles with a permission, icon, member and access key');
+    // Last seen and last channel of someone who left; being online takes the place of the time
+    const erin = await headless('erin');
+    admin.register(erin.session!);
+    await within((async () => { while (erin.self?.userId == null) await page.waitForTimeout(50); })(), 'erin registered');
+    const erinId = erin.self!.userId!;
+    const seenDlg = await openRoles();
+    await seenDlg.locator('.top').getByRole('tab', { name: 'Members' }).click();
+    const erinRow = seenDlg.getByRole('list', { name: 'Members' }).getByRole('button', { name: /^erin/ });
+    await erinRow.click();
+    // Not Team Room, which is closed to erin by now
+    erin.joinChannel(chByName('Games')!.id);
+    await seenDlg.getByText('Online now, in Games', { exact: true }).waitFor();
+    erin.disconnect();
+    await seenDlg.locator('.seen', { hasText: /^Last seen .*\d{4}.*\d:\d\d.* in Games$/ }).waitFor();
+    await erinRow.getByText(/\d+\/\d+\/\d+/).waitFor();
+    if (shots) await page.screenshot({ path: path.join(shots, 'members-last-seen.png') });
+    await seenDlg.getByRole('button', { name: 'Cancel', exact: true }).click();
+    admin.removeRegistration(erinId);
+    console.log('ok: last seen and last channel in roles and members');
     // Removing a registration takes a second click and applies without Save
     const leaving = await openRoles();
     // The Roles tab has a section tab of the same name

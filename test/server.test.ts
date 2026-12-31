@@ -10,6 +10,7 @@ import { parseAdmins, withAdmins } from '../src/core/admins.ts';
 import { withDisplayName } from '../src/core/display-name.ts';
 import { ROOT_ONLY, effectivePermissions, explain, setCell, type AccessLevel, type Person } from '../src/core/access.ts';
 import { addKey, createRole, docFromRoles, forgetUser, parseRoles, prepareRoles, roleMembers, rolesFromAcl, roleTarget, setMember, withRoles } from '../src/core/roles.ts';
+import { lastChannelName, lastChannelOf, type RegisteredUser } from '../src/core/registered.ts';
 import type { Transport } from '../src/core/transport.ts';
 import { openTls } from '../electron/tls-transport.ts';
 import { generateIdentity } from '../electron/identity.ts';
@@ -724,6 +725,65 @@ test('removing a registration: the server forgets the id and gives it to the nex
     su.saveAcl(baseAcl);
     await aclOf();
     for (const c of [gone, next, su]) c.disconnect();
+  }
+});
+
+test('last seen and last channel: UTC, kept after leaving, a deleted channel becomes 0', { skip: !target || !superPw, timeout: 60000 }, async () => {
+  const tag = Date.now() % 100000;
+  const su = await connect('SuperUser', superPw);
+  const person = await connect(`seen${tag}`);
+  const poll = (ok: () => boolean) => until<void>(res => {
+    const t = setInterval(() => { if (ok()) { clearInterval(t); res(); } }, 25);
+  }, 8000);
+  let raw: string | undefined;
+  su.on('message', (name, msg) => { if (name === 'UserList') raw = msg.users.find((u: any) => u.name === `seen${tag}`)?.last_seen; });
+  const entry = async () => {
+    const list = await until<RegisteredUser[]>(res => {
+      const off = su.on('userList', l => { off(); res(l); });
+      su.queryUserList();
+    });
+    return list.find(u => u.name === `seen${tag}`);
+  };
+  const entryWhen = async (ok: (u: RegisteredUser) => boolean) => {
+    for (let i = 0; i < 30; i++) {
+      const u = await entry();
+      if (u && ok(u)) return u;
+      await new Promise(r => setTimeout(r, 200));
+    }
+    throw new Error('the list never said so');
+  };
+  const byName = (name: string) => [...su.channels.values()].find(c => c.name === name);
+  let id: number | undefined;
+  try {
+    su.register(person.self!.session);
+    await poll(() => person.self?.userId != null);
+    id = person.self!.userId!;
+    su.createChannel(0, `seen-${tag}`);
+    await poll(() => !!byName(`seen-${tag}`) && person.channels.has(byName(`seen-${tag}`)!.id));
+    const channel = byName(`seen-${tag}`)!;
+    person.joinChannel(channel.id);
+    const there = await entryWhen(u => u.lastChannel === channel.id);
+    // The same clock as ours, whatever the server's time zone is
+    assert.match(raw!, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/);
+    assert.ok(Math.abs(Date.now() - there.lastSeen!) < 30000, `${raw} is about now`);
+    assert.equal(lastChannelName(lastChannelOf(there, su.channels), su.channels), `seen-${tag}`);
+
+    person.disconnect();
+    await poll(() => ![...su.users.values()].some(u => u.userId === id));
+    const left = await entryWhen(u => u.lastSeen! >= there.lastSeen!);
+    assert.equal(left.lastChannel, channel.id);
+
+    su.removeChannel(channel.id);
+    await poll(() => !su.channels.has(channel.id));
+    const after = await entryWhen(u => u.lastChannel !== channel.id);
+    assert.equal(after.lastChannel, 0);
+    assert.equal(lastChannelOf(after, su.channels), null, 'not shown as the root channel');
+  } finally {
+    if (id != null) su.removeRegistration(id);
+    const channel = byName(`seen-${tag}`);
+    if (channel) su.removeChannel(channel.id);
+    await su.flushed();
+    for (const c of [person, su]) c.disconnect();
   }
 });
 

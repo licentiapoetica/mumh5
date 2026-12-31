@@ -39,3 +39,8 @@ export function pickLanguage(preferred: readonly string[]): LanguageId {
   }
   return 'en';
 }
+
+/** The locale for dates: the chosen language, in the region the browser has for it. */
+export function pickLocale(preferred: readonly string[], language: LanguageId): string {
+  return preferred.find(tag => tag.toLowerCase().split('-')[0] === language) ?? language;
+}

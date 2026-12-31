@@ -1,4 +1,4 @@
-import { pickLanguage, translate, translatePlural, type Catalog, type LanguageId, type Params } from '../core/i18n.ts';
+import { pickLanguage, pickLocale, translate, translatePlural, type Catalog, type LanguageId, type Params } from '../core/i18n.ts';
 import { store } from './settings.svelte.ts';
 import { en, type Key } from '../locales/en.ts';
 import { de } from '../locales/de.ts';
@@ -13,7 +13,15 @@ type PlainKey = Exclude<Key, `${string}#${string}`>;
 export function currentLanguage(): LanguageId {
   const chosen = store.settings.language;
   if (chosen !== 'auto') return chosen;
-  return pickLanguage(typeof navigator === 'undefined' ? [] : (navigator.languages?.length ? navigator.languages : [navigator.language]));
+  return pickLanguage(preferred());
+}
+
+const preferred = (): readonly string[] =>
+  typeof navigator === 'undefined' ? [] : (navigator.languages?.length ? navigator.languages : [navigator.language]);
+
+/** For toLocaleString: dates in the language in use, the way this person's region writes them. */
+export function dateLocale(): string {
+  return pickLocale(preferred(), currentLanguage());
 }
 
 /** Translate by key. Reads the setting, so views update when the language changes. */

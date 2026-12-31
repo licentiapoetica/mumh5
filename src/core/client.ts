@@ -1,4 +1,5 @@
 import { Emitter } from './emitter.ts';
+import { parseLastSeen, type RegisteredUser } from './registered.ts';
 import { FrameReader, frame, type Codec, type MessageName } from './proto.ts';
 import type { Transport } from './transport.ts';
 import { LinkMeter } from './link-quality.ts';
@@ -222,7 +223,7 @@ type ClientEvents = {
   udp: (ok: boolean, rtt: number) => void;
   acl: (acl: ChannelAcl) => void;
   userNames: (names: Map<number, string>) => void;
-  userList: (users: { id: number; name: string }[]) => void;
+  userList: (users: RegisteredUser[]) => void;
   permissions: (channelId: number | null, bits: number) => void;
   ping: (rttMs: number) => void;
   close: (reason: string) => void;
@@ -889,7 +890,8 @@ export class MumbleClient extends Emitter<ClientEvents> {
         break;
       }
       case 'UserList': {
-        const users = (msg.users ?? []).filter((u: any) => u.name).map((u: any) => ({ id: u.user_id as number, name: u.name as string }));
+        const users: RegisteredUser[] = (msg.users ?? []).filter((u: any) => u.name)
+          .map((u: any) => ({ id: u.user_id, name: u.name, lastSeen: parseLastSeen(u.last_seen), lastChannel: u.last_channel ?? null }));
         for (const u of users) this.registeredNames.set(u.id, u.name);
         this.emit('userList', users);
         break;
