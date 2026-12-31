@@ -6,6 +6,7 @@ import { store, type SavedServer } from './settings.svelte.ts';
 import { ui } from './ui.svelte.ts';
 import { PERM } from '../core/client.ts';
 import { t } from './i18n.svelte.ts';
+import { bansItem } from './actions.ts';
 import { labelOn } from './custom-themes.ts';
 
 // Waiting for an automatic reconnect counts as connecting, so it shows and can be stopped
@@ -88,7 +89,7 @@ export function currentServerMenu(s: SavedServer | undefined, anchor: HTMLElemen
         : { label: t('rail.home'), action: () => (sessions.homeShown = true) }]
       : []),
     ...(sessions.active.status === 'connected'
-      ? [{ label: t('menu.roles'), disabled: sessions.active.can(0, PERM.Write) !== true, action: () => (ui.rolesDialog = {}) }]
+      ? [{ label: t('menu.roles'), disabled: sessions.active.can(0, PERM.Write) !== true, action: () => (ui.rolesDialog = {}) }, bansItem()]
       : []),
     { label: t('menu.addServer'), action: () => (ui.addServer = {}) },
     // The public list and its pings need the desktop app

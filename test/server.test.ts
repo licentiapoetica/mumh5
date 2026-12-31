@@ -11,6 +11,7 @@ import { withDisplayName } from '../src/core/display-name.ts';
 import { ROOT_ONLY, effectivePermissions, explain, setCell, type AccessLevel, type Person } from '../src/core/access.ts';
 import { addKey, createRole, docFromRoles, forgetUser, parseRoles, prepareRoles, roleMembers, rolesFromAcl, roleTarget, setMember, withRoles } from '../src/core/roles.ts';
 import { lastChannelName, lastChannelOf, type RegisteredUser } from '../src/core/registered.ts';
+import { banFromDraft, changeBans, draftOf, readBans, type Ban, type BanDraft } from '../src/core/bans.ts';
 import type { Transport } from '../src/core/transport.ts';
 import { openTls } from '../electron/tls-transport.ts';
 import { generateIdentity } from '../electron/identity.ts';
@@ -802,6 +803,75 @@ test('renaming a registration: at once, by id, and a taken name is not kept', { 
     su.saveAcl(baseAcl);
     await aclOf();
     for (const c of [person, other, again, su]) c?.disconnect();
+  }
+});
+
+test('bans: read, added, edited and removed one at a time, and what Murmur makes of them', { skip: !target || !superPw, timeout: 60000 }, async () => {
+  const tag = Date.now() % 100000;
+  const su = await connect('SuperUser', superPw);
+  const identity = generateIdentity(`banned${tag}`);
+  const draft = (d: Partial<BanDraft>, old: Ban | null = null) => {
+    const r = banFromDraft({ ...draftOf(old), ...d }, old);
+    assert.ok('ban' in r);
+    return r.ban;
+  };
+  const listed = async () => { const l = await readBans(su); assert.ok(l); return l; };
+  const refused = (name: string, id?: ReturnType<typeof generateIdentity>) =>
+    until<boolean>(res => { void connect(name, '', id).then(c => { c.disconnect(); res(false); }, () => res(true)); });
+  const before = await listed();
+  const mine = async () => (await listed()).filter(b => !before.some(x => JSON.stringify(x) === JSON.stringify(b)));
+  let guest: MumbleClient | undefined;
+  try {
+    // The exact bytes come back, for both families
+    const v4 = draft({ address: '203.0.113.0', mask: '24', name: `v4 ${tag}`, reason: 'net <b>', unit: 'day', amount: '7' });
+    const v6 = draft({ address: '2001:db8::1', mask: '64', reason: `v6 ${tag}` });
+    for (const add of [v4, v6]) assert.equal((await changeBans(su, { add })).result, 'done');
+    const [four, six] = await mine();
+    assert.match(four.start!, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/, 'the server sets the start');
+    assert.deepEqual({ ...four, start: null }, v4);
+    assert.deepEqual({ ...six, start: null }, v6);
+
+    // Only the edited entry changes
+    const edited = draft({ reason: 'edited', unit: 'permanent' }, four);
+    assert.equal((await changeBans(su, { remove: four, add: edited })).result, 'done');
+    assert.deepEqual(await mine(), [edited, six]);
+    assert.equal((await changeBans(su, { remove: four })).result, 'gone');
+    assert.deepEqual(await mine(), [edited, six]);
+
+    // What Murmur drops without a word counts as refused
+    assert.equal((await changeBans(su, { add: { ...v6, mask: 4 } })).result, 'refused');
+
+    // By certificate alone: that person is kept out once they left, others are not
+    guest = await connect(`banned${tag}`, '', identity);
+    await until<void>(res => { const t = setInterval(() => { if (su.users.get(guest!.session!)?.hash) { clearInterval(t); res(); } }, 25); });
+    const hash = su.users.get(guest.session!)!.hash;
+    assert.equal((await changeBans(su, { add: draft({ hash: hash.toUpperCase() }) })).result, 'done');
+    assert.ok(su.users.has(guest.session!), 'still connected');
+
+    // Without Ban nothing is read, so nothing is written
+    assert.deepEqual(await changeBans(guest, { add: v4 }), { result: 'unread', bans: null });
+    guest.disconnect();
+    await until<void>(res => { const t = setInterval(() => { if (!su.users.has(guest!.session!)) { clearInterval(t); res(); } }, 25); });
+    assert.equal(await refused(`banned${tag}`, identity), true);
+    assert.equal(await refused(`free${tag}`), false);
+    const byHash = (await mine()).find(b => b.hash === hash)!;
+    assert.equal((await changeBans(su, { remove: byHash })).result, 'done');
+    assert.equal(await refused(`banned${tag}`, identity), false);
+
+    // As the user menu bans: by address and certificate
+    guest = await connect(`banned${tag}`, '', identity);
+    su.kick(guest.session!, 'from the menu', true);
+    await until<void>(res => guest!.on('close', () => res()));
+    const kicked = (await mine()).find(b => b.reason === 'from the menu')!;
+    assert.deepEqual([kicked.name, kicked.hash, kicked.duration], [`banned${tag}`, hash, 0]);
+    assert.equal(await refused(`banned${tag}`, identity), true);
+    assert.equal((await changeBans(su, { remove: kicked })).result, 'done');
+    assert.equal(await refused(`banned${tag}`, identity), false);
+    assert.deepEqual(await mine(), [edited, six]);
+  } finally {
+    for (const b of await mine()) await changeBans(su, { remove: b });
+    guest?.disconnect();
+    su.disconnect();
   }
 });
 

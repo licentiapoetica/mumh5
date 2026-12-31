@@ -16,6 +16,7 @@ import { readAudioPack } from '../../src/core/audio-pack.ts';
 import { createCodec } from '../../src/core/proto.ts';
 import { encodeVoice, decodeVoice, type VoicePacket } from '../../src/core/voice-packet.ts';
 import { MumbleClient, PERM, type ChannelAcl } from '../../src/core/client.ts';
+import { banFromDraft, changeBans, draftOf, readBans } from '../../src/core/bans.ts';
 import { bannerMark, parseBanner } from '../../src/core/banner.ts';
 import { encodeGif } from '../../src/lib/animated.ts';
 import { channelPassword, withPassword } from '../../src/core/channel-password.ts';
@@ -1617,6 +1618,14 @@ try {
   await page.keyboard.press('Escape');
   await page.getByRole('dialog', { name: /^Profile of / }).waitFor({ state: 'detached' });
   console.log('ok: own description edited');
+
+  // The ban list needs Ban on root, and the entry says so
+  await page.locator('.sidebar .row.channel').first().click({ button: 'right' });
+  const banItem = page.getByRole('menuitem', { name: 'Ban list...' });
+  await banItem.waitFor();
+  assert.equal(await banItem.isDisabled(), true, 'ban list disabled without permission');
+  await page.locator('.menu [title="Needs the Ban permission on the root channel"]').waitFor();
+  await page.keyboard.press('Escape');
 
   // Other user's profile and context menu
   await page.locator('.sidebar .user', { hasText: 'bob' }).click({ button: 'right' });
@@ -3797,6 +3806,97 @@ try {
     await rest.getByRole('button', { name: 'Done', exact: true }).click();
     admin.removeChannel(roomId()!);
     console.log('ok: saved passwords and keys listed, shown one at a time and removed');
+  }
+  // The ban list: a ban from the user menu, by hand, edited, and beside someone else's new ban
+  if (admin) {
+    const wait = (label: string, cond: () => boolean) => within((async () => { while (!cond()) await page.waitForTimeout(50); })(), label);
+    const banned = async () => { const l = await readBans(admin); assert.ok(l, 'bans read'); return l; };
+    const troll = await headless('troll');
+    const trollSeen = () => [...admin.users.values()].some(u => u.name === 'troll');
+    await page.locator('.sidebar .user', { hasText: 'troll' }).click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Ban...' }).click();
+    await page.getByLabel('Reason (optional)').fill('trolling');
+    await page.getByRole('button', { name: 'Ban', exact: true }).click();
+    await wait('troll gone', () => !trollSeen());
+    troll.disconnect();
+    await assert.rejects(within(headless('troll'), 'refused'), 'kept out');
+    await page.locator('.sidebar .row.channel').first().click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Ban list...' }).click();
+    const bansDlg = page.getByRole('dialog', { name: 'Ban list', exact: true });
+    const rows = bansDlg.getByRole('list', { name: 'Bans' }).getByRole('listitem');
+    await rows.filter({ hasText: 'trolling' }).getByText('Permanent', { exact: true }).waitFor();
+    await bansDlg.getByRole('button', { name: 'Remove troll', exact: true }).click();
+    await page.getByRole('dialog', { name: 'Remove the ban of troll?' }).getByRole('button', { name: 'Remove', exact: true }).click();
+    await bansDlg.getByText('Nobody is banned.').waitFor();
+    (await headless('troll')).disconnect();
+
+    // By hand; nothing invalid can be submitted
+    await bansDlg.getByRole('button', { name: 'Add a ban' }).click();
+    const add = page.getByRole('dialog', { name: 'Add a ban', exact: true });
+    const submit = add.getByRole('button', { name: 'Ban', exact: true });
+    const address = add.getByLabel('Address', { exact: true }), mask = add.getByLabel('Mask', { exact: true }), hash = add.getByLabel('Certificate hash');
+    assert.equal(await submit.isDisabled(), true, 'nothing to ban yet');
+    for (const [a, m, h] of [['300.1.1.1', '', ''], ['203.0.113.0', '33', ''], ['2001:db8::', '4', ''], ['203.0.113.0', '24', 'abc']]) {
+      await address.fill(a);
+      await mask.fill(m);
+      await hash.fill(h);
+      assert.equal(await submit.isDisabled(), true, `${a}/${m} ${h}`);
+      await address.press('Enter');
+    }
+    assert.equal((await banned()).length, 0);
+    await address.fill('203.0.113.0');
+    await mask.fill('24');
+    await hash.fill('');
+    await add.getByLabel('Reason', { exact: true }).fill('bad network');
+    await add.getByLabel('Duration', { exact: true }).selectOption('day');
+    await add.getByLabel('Amount').fill('7');
+    if (shots) await page.screenshot({ path: path.join(shots, 'ban-form.png') });
+    await submit.click();
+    await add.waitFor({ state: 'detached' });
+    await rows.filter({ hasText: '203.0.113.0/24' }).getByText(/^7 days, until /).waitFor();
+    await bansDlg.getByRole('button', { name: 'Add a ban' }).click();
+    await address.fill('2001:db8::5');
+    await submit.click();
+    await rows.filter({ hasText: '2001:db8::5/128' }).waitFor();
+    await bansDlg.getByRole('button', { name: 'Add a ban' }).click();
+    await hash.fill('AB'.repeat(20));
+    await submit.click();
+    await rows.filter({ hasText: 'ab'.repeat(20) }).waitFor();
+    if (shots) await page.screenshot({ path: path.join(shots, 'ban-list.png') });
+
+    // Someone else bans meanwhile: an edit here leaves that ban and all others as they are
+    const shown = await banned();
+    const foreign = banFromDraft({ ...draftOf(null), address: '198.51.100.9', reason: 'by another admin' }, null);
+    assert.ok('ban' in foreign);
+    assert.equal((await changeBans(admin, { add: foreign.ban })).result, 'done');
+    const all = await banned();
+    assert.equal(await rows.count(), 3, 'the open list does not know it yet');
+    await bansDlg.getByRole('button', { name: 'Edit 203.0.113.0/24', exact: true }).click();
+    const edit = page.getByRole('dialog', { name: 'Edit ban', exact: true });
+    await edit.getByLabel('Reason', { exact: true }).fill('worse network');
+    await edit.getByRole('button', { name: 'Save', exact: true }).click();
+    await rows.filter({ hasText: 'worse network' }).waitFor();
+    await rows.filter({ hasText: 'by another admin' }).waitFor();
+    assert.deepEqual(await banned(), all.map(b => (b.reason === 'bad network' ? { ...b, reason: 'worse network' } : b)));
+
+    // An entry someone else removed is not written back
+    assert.equal((await changeBans(admin, { remove: shown[1] })).result, 'done');
+    await bansDlg.getByRole('button', { name: 'Edit 2001:db8::5/128', exact: true }).click();
+    await edit.getByLabel('Reason', { exact: true }).fill('too late');
+    await edit.getByRole('button', { name: 'Save', exact: true }).click();
+    await bansDlg.getByRole('alert').getByText(/changed or removed by someone else/).waitFor();
+    assert.equal(await rows.count(), 3);
+    assert.equal((await banned()).length, 3);
+    // On a phone it fits the width
+    await page.setViewportSize({ width: 390, height: 800 });
+    assert.ok(await bansDlg.locator('.body').evaluate(b => b.scrollWidth <= b.clientWidth), 'no sideways scrolling');
+    if (shots) await page.screenshot({ path: path.join(shots, 'ban-list-phone.png') });
+    await page.setViewportSize({ width: 1280, height: 800 });
+    for (const b of await banned()) await changeBans(admin, { remove: b });
+    await bansDlg.getByRole('button', { name: 'Refresh' }).click();
+    await bansDlg.getByText('Nobody is banned.').waitFor();
+    await bansDlg.getByRole('button', { name: 'Done', exact: true }).click();
+    console.log('ok: bans listed, added, edited and removed');
   }
   console.log('E2E PASSED');
 } catch (e) {
