@@ -43,6 +43,14 @@ The AppImage, the Windows installer and a `.tar.gz` installed for you only (`./i
 
 To remove it, run `~/.local/share/mumh5/uninstall.sh` (or `sudo /opt/mumh5/uninstall.sh`). Your settings and identities stay in `~/.config/mumh5`; `uninstall.sh --purge` deletes them too, after asking. Back up your identity first. The Windows installer has its own uninstaller in the system settings; the `.deb` is removed with `sudo apt remove mumh5`.
 
+## Android
+
+The [Android app](https://github.com/licentiapoetica/mumh5/releases/tag/android) (Android 11 or newer, experimental) shows a mumh5 site and keeps voice running with the screen off. On the first start it asks for the address of a site, which must be reachable over HTTPS; see [self-hosting](self-hosting.md). You can change it later in Settings > About, or by holding the app's icon and choosing **Change site**.
+
+Android asks whether your browser may install apps. To update, install the newer `mumh5-android.apk` over the old one, which keeps your data. The interface itself comes from the site, so app updates are rare.
+
+Identities, saved servers and settings are kept per site and only on the phone. Uninstalling the app deletes them, so export your identity first. Debug builds from before this release have another key: the released app cannot replace them, so export your identity, uninstall and install anew.
+
 ## macOS
 
 Automated macOS builds are disabled. To use mumh5 on macOS, build it on a Mac from the source.

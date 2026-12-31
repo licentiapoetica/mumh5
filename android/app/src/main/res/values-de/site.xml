@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="site_title">Welche Seite?</string>
+    <string name="site_help">Diese App öffnet eine mumh5-Seite, die du oder jemand, den du kennst, betreibt. Gib ihre Adresse ein.</string>
+    <string name="site_open">Öffnen</string>
+    <string name="site_checking">Prüfe…</string>
+    <string name="site_switch_note">Identitäten, gespeicherte Server und Einstellungen gehören zu der Seite, auf der sie angelegt wurden. Sie bleiben dort und werden nicht auf eine andere kopiert. Um eine Identität mitzunehmen, exportiere sie vorher.</string>
+    <string name="site_invalid">Gib eine Adresse ein, die mit https:// beginnt.</string>
+    <string name="site_unreachable">Diese Adresse ist nicht erreichbar.</string>
+    <string name="site_not_mumh5">Unter dieser Adresse gibt es keine mumh5-Seite.</string>
+    <string name="site_change">Seite wechseln</string>
+    <string name="site_failed">Seite konnte nicht geöffnet werden</string>
+    <string name="site_failed_text">%1$s wurde nicht geladen.</string>
+    <string name="site_retry">Erneut versuchen</string>
+</resources>

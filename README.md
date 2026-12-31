@@ -21,6 +21,7 @@ Connect to an existing Mumble server without installing a plugin or changing its
 | Linux x64 | [AppImage](https://github.com/licentiapoetica/mumh5/releases/download/snapshot/mumh5-linux-x64.AppImage) — make it executable, then run it |
 | Debian / Ubuntu x64 | [Package (.deb)](https://github.com/licentiapoetica/mumh5/releases/download/snapshot/mumh5-linux-x64.deb) |
 | Linux x64, portable | [Archive (.tar.gz)](https://github.com/licentiapoetica/mumh5/releases/download/snapshot/mumh5-linux-x64.tar.gz) — includes install and uninstall scripts |
+| Android 11+, experimental | [App (.apk)](https://github.com/licentiapoetica/mumh5/releases/download/android/mumh5-android.apk) — opens a mumh5 site you [host](docs/self-hosting.md) or know, see [Android](docs/installation.md#android) |
 
 The Windows installer is unsigned, so SmartScreen may warn. Current AppImages bundle a static FUSE runtime. For installation, updates, removal, and older AppImage troubleshooting, see the [desktop installation guide](docs/installation.md). macOS requires a source build on a Mac; automated macOS builds are disabled.
 

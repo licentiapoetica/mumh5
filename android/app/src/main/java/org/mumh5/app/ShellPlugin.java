@@ -40,6 +40,13 @@ public class ShellPlugin extends Plugin {
     private static final String POKE_CHANNEL = "pokes";
     private static final int POKE_ID = 2;  // 1 is the voice service
 
+    // The screen that asks for the site's address. The page can only open it, never set the address.
+    @PluginMethod
+    public void chooseSite(PluginCall call) {
+        getActivity().startActivity(new Intent(getContext(), SiteActivity.class));
+        call.resolve();
+    }
+
     private static class Saving {
         final Uri uri;
         final OutputStream out;

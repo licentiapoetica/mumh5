@@ -25,6 +25,13 @@
 
         </activity>
 
+        <activity
+            android:name=".SiteActivity"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:theme="@style/SiteTheme"
+            android:windowSoftInputMode="adjustResize|stateVisible" />
+
         <service
             android:name=".VoiceService"
             android:exported="false"

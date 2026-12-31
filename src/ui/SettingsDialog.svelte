@@ -19,6 +19,7 @@
   import { previewMode } from '../lib/preview.ts';
   import { files } from '../lib/files.svelte.ts';
   import { formatBytes } from '../lib/html.ts';
+  import { androidCanChooseSite, androidChooseSite } from '../lib/android-shell.ts';
   import { updates, build } from '../lib/updates.svelte.ts';
   import { credits } from '../lib/credits.ts';
   import { connLog } from '../lib/conn-log.svelte.ts';
@@ -352,6 +353,12 @@
       {#if updates.canInstall}<p class="help">{t('about.installNote')}</p>{/if}
     {:else}
       <p class="help">{isWeb ? t('about.siteUpdated') : t('about.noCommit')}</p>
+    {/if}
+    {#if androidCanChooseSite()}
+      <div class="row kept">
+        <p class="help">{t('about.appSite', { site: location.host })} {t('about.changeSiteHelp')}</p>
+        <button class="btn" onclick={androidChooseSite}>{t('about.changeSite')}</button>
+      </div>
     {/if}
     <h3>{t('about.log')}</h3>
     <p class="help">{t('about.logHelp')}</p>

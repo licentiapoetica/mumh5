@@ -107,3 +107,12 @@ export async function androidNotifyPermission(ask: boolean): Promise<Notificatio
 export function androidNotifyPoke(title: string, body: string, channel: string): void {
   call('notifyPoke', { title, body, channel }, 'Shell')?.catch(() => {});
 }
+
+// Which site the app opens is chosen on a screen of its own; the page can only bring it up
+export function androidCanChooseSite(): boolean {
+  return hasNative('Shell', 'chooseSite');
+}
+
+export function androidChooseSite(): void {
+  call('chooseSite', {}, 'Shell')?.catch(() => {});
+}
