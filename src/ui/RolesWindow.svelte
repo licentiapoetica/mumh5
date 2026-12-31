@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Prompt from './Prompt.svelte';
   import RolesDialog from './RolesDialog.svelte';
   import { session, sessions } from '../lib/session.svelte.ts';
   import type { ui } from '../lib/ui.svelte.ts';
@@ -13,3 +14,4 @@
 </script>
 
 <RolesDialog {...open} {jump} {onclose} windowed />
+<Prompt place="roles" />

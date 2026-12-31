@@ -2331,8 +2331,30 @@ try {
 
     // Roles: permission, look, member and access key in one dialog, enforced by the server
     const carol = await headless('carol');
-    admin.register(carol.session!);
+    // Registering asks first, and only the confirmation sends it
+    const stillGuest = async (c: MumbleClient, label: string) => {
+      await page.waitForTimeout(400);
+      await c.flushed();
+      assert.equal(c.self?.userId ?? null, null, label);
+    };
+    const askCarol = async () => {
+      await page.locator('.sidebar .user', { hasText: 'carol' }).click({ button: 'right' });
+      await page.getByRole('menuitem', { name: 'Register user...' }).click();
+      const d = page.getByRole('dialog', { name: 'Register carol?' });
+      await d.getByText('This registers the account carol on this server').waitFor();
+      return d;
+    };
+    const registerAsk = await askCarol();
+    await registerAsk.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await registerAsk.waitFor({ state: 'detached' });
+    await stillGuest(carol, 'cancelled');
+    await askCarol();
+    await page.keyboard.press('Escape');
+    await registerAsk.waitFor({ state: 'detached' });
+    await stillGuest(carol, 'escaped');
+    await (await askCarol()).getByRole('button', { name: 'Register', exact: true }).click();
     await within((async () => { while (carol.self?.userId == null) await page.waitForTimeout(50); })(), 'carol registered');
+    console.log('ok: registering someone asks first');
     const carolId = carol.self!.userId!;
     const holds = (c: MumbleClient, bit: number, label: string) => within((async () => {
       for (;;) {
@@ -2385,6 +2407,15 @@ try {
       const r = document.querySelector('.modal')!.getBoundingClientRect();
       return r.x === 0 && r.y === 0 && r.width === innerWidth && r.height === innerHeight;
     }), 'roles fill their window');
+    // A question from this window is asked in it
+    await rolesPopup.locator('.top').getByRole('tab', { name: 'Members' }).click();
+    await rolesPopup.getByRole('list', { name: 'Online guests' }).locator('li', { hasText: 'bob' }).getByRole('button', { name: 'Register' }).click();
+    const popupAsk = rolesPopup.getByRole('dialog', { name: /^Register .*bob.*\?$/ });
+    await popupAsk.waitFor();
+    assert.equal(await page.getByRole('dialog', { name: /^Register / }).count(), 0, 'not asked in the main window');
+    await popupAsk.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await popupAsk.waitFor({ state: 'detached' });
+    await stillGuest(bob, 'cancelled in the roles window');
     // Opening it again brings the same window forward, on the tab asked for
     await page.locator('.channel .name', { hasText: 'Team Room' }).click({ button: 'right' });
     await page.getByRole('menuitem', { name: 'Roles and members...' }).click();
@@ -2550,9 +2581,20 @@ try {
     await leaving.getByRole('button', { name: 'Remove', exact: true }).click();
     await memberRow.waitFor({ state: 'detached' });
     await within((async () => { while (carol.self?.userId != null) await page.waitForTimeout(50); })(), 'carol unregistered');
-    await leaving.getByRole('list', { name: 'Online guests' }).getByText('carol').waitFor();
+    const guestRow = leaving.getByRole('list', { name: 'Online guests' }).locator('li', { hasText: 'carol' });
+    await guestRow.getByRole('button', { name: 'Register' }).click();
+    await page.getByRole('dialog', { name: 'Register carol?' }).waitFor();
+    await page.keyboard.press('Escape');
+    await stillGuest(carol, 'escaped in the members list');
+    await leaving.waitFor();
+    await guestRow.getByRole('button', { name: 'Register' }).click();
+    await page.getByRole('dialog', { name: 'Register carol?' }).getByRole('button', { name: 'Register', exact: true }).click();
+    await within((async () => { while (carol.self?.userId == null) await page.waitForTimeout(50); })(), 'carol registered again');
+    await memberRow.waitFor();
+    admin.removeRegistration(carol.self!.userId!);
+    await within((async () => { while (carol.self?.userId != null) await page.waitForTimeout(50); })(), 'carol unregistered again');
     await leaving.getByRole('button', { name: 'Cancel', exact: true }).click();
-    await page.getByText('carol is no longer registered on this server').waitFor();
+    await page.getByText('carol is no longer registered on this server').first().waitFor();
     carol.disconnect();
     console.log('ok: registration removed from roles and members');
 
@@ -3465,7 +3507,16 @@ try {
   // Self-registration from the right-click menu on yourself; the profile shows no badge either way
   const meRow = page.locator('.sidebar .user.self');
   await meRow.click({ button: 'right' });
-  await page.getByRole('menuitem', { name: 'Register on this server' }).click();
+  await page.getByRole('menuitem', { name: 'Register on this server...' }).click();
+  const selfAsk = page.getByRole('dialog', { name: 'Register on this server?' });
+  await selfAsk.getByText(`This registers your account ${newName} on this server`).waitFor();
+  await page.keyboard.press('Escape');
+  await selfAsk.waitFor({ state: 'detached' });
+  await page.waitForTimeout(400);
+  assert.equal(await meRow.locator('.reg').count(), 0, 'not registered without confirming');
+  await meRow.click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Register on this server...' }).click();
+  await selfAsk.getByRole('button', { name: 'Register', exact: true }).click();
   await meRow.locator('.reg').waitFor();
   await meRow.click({ button: 'right' });
   assert.equal(await page.getByRole('menuitem', { name: 'Register on this server' }).count(), 0, 'no register item once registered');

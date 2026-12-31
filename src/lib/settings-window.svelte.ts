@@ -1,6 +1,7 @@
 import { mount } from 'svelte';
 import SettingsWindow from '../ui/SettingsWindow.svelte';
 import { AppWindow, hasWindows, keptInline, type AppPage } from './app-window.ts';
+import { promptPlace } from './prompt-place.svelte.ts';
 import { ui } from './ui.svelte.ts';
 import { t } from './i18n.svelte.ts';
 
@@ -9,9 +10,6 @@ type Tab = typeof ui.settingsTab;
 // Settings in a window of its own, beside the app it changes, so every change shows there at once.
 class SettingsWindowStore {
   isOpen = $state(false);
-  // Whether the person last used that window: a question from Settings is asked where they are
-  private usedLast = false;
-  promptHere = $derived(!!ui.prompt && this.isOpen && this.usedLast);
 
   // The section last asked for
   private tab: Tab = 'voice';
@@ -53,12 +51,8 @@ class SettingsWindowStore {
 
   private build({ doc, content, signal }: AppPage) {
     doc.title = t('settings.title');
-    this.usedLast = true;
-    for (const type of ['pointerdown', 'keydown']) {
-      doc.addEventListener(type, () => { this.usedLast = true; }, { capture: true, signal });
-      document.addEventListener(type, () => { this.usedLast = false; }, { capture: true, signal });
-    }
-    const props = $state({ tab: this.tab, jump: null as { tab: Tab } | null, onclose: () => this.close(), asking: () => this.promptHere });
+    promptPlace.follow('settings', doc, signal);
+    const props = $state({ tab: this.tab, jump: null as { tab: Tab } | null, onclose: () => this.close() });
     this.props = props;
     return mount(SettingsWindow, { target: content, props });
   }

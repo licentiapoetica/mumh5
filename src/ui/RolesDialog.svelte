@@ -4,9 +4,10 @@
   import Modal from './Modal.svelte';
   import Icon from './Icon.svelte';
   import RoleIcon from './RoleIcon.svelte';
+  import { registerPrompt } from '../lib/actions.ts';
   import { session } from '../lib/session.svelte.ts';
   import { makeRoleIcon } from '../lib/images.ts';
-  import { PERM, type ChannelAcl } from '../core/client.ts';
+  import { PERM, type ChannelAcl, type User } from '../core/client.ts';
   import { PERMISSION_GROUPS, VOICE_BITS, adminsSilenced, cellValue, keepAdminVoice, setCell, type Cell } from '../core/access.ts';
   import { MAX_ROLES, MAX_ROLE_NAME, ROLE_COLORS, ROLE_ICONS, accessKeys, addKey, canHaveKeys, createRole, deleteRole, docFromRoles, forgetUser, isBuiltinRole, isFixedRole, newKeyCode, prepareRoles, removeKey, roleMembers, rolesFromAcl, roleTarget, roleTint, setMember, type RoleInfo } from '../core/roles.ts';
   import { t, tn } from '../lib/i18n.svelte.ts';
@@ -161,10 +162,11 @@
   const personRoles = (id: number) => custom.filter(r => r.m.includes(id));
   const chosen = $derived(person != null ? registered.find(u => u.id === person) ?? null : null);
 
-  function registerGuest(sessionId: number) {
-    session.register(sessionId);
-    clearTimeout(refreshTimer);
-    refreshTimer = setTimeout(() => client?.queryUserList(), 900);
+  function registerGuest(u: User) {
+    registerPrompt(u, () => {
+      clearTimeout(refreshTimer);
+      refreshTimer = setTimeout(() => client?.queryUserList(), 900);
+    });
   }
 
   // Not for yourself: it would end your own access
@@ -355,7 +357,7 @@
           <h4>{t('roles.guests')}</h4>
           <ul aria-label={t('roles.guests')}>
             {#each guests as u (u.session)}
-              <li class="guest"><span class="rn">{u.name}</span><button class="link" onclick={() => registerGuest(u.session)}>{t('common.register')}</button></li>
+              <li class="guest"><span class="rn">{u.name}</span><button class="link" onclick={() => registerGuest(u)}>{t('common.register')}</button></li>
             {/each}
           </ul>
         {/if}

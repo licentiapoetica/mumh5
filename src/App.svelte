@@ -10,7 +10,7 @@
   import SettingsDialog from './ui/SettingsDialog.svelte';
   import CertDialog from './ui/CertDialog.svelte';
   import CertViewer from './ui/CertViewer.svelte';
-  import PromptDialog from './ui/PromptDialog.svelte';
+  import Prompt from './ui/Prompt.svelte';
   import ChannelMessageDialog from './ui/ChannelMessageDialog.svelte';
   import SendFilesDialog from './ui/SendFilesDialog.svelte';
   import PokeDialog from './ui/PokeDialog.svelte';
@@ -443,7 +443,7 @@
 {#if ui.shortcutHelp}<ShortcutHelp onclose={() => (ui.shortcutHelp = false)} />{/if}
 {#if ui.channelMessage}<ChannelMessageDialog />{/if}
 {#if ui.sendFiles}{#key ui.sendFiles}<SendFilesDialog req={ui.sendFiles} />{/key}{/if}
-{#if ui.prompt && !settingsWindow.promptHere}<PromptDialog {...ui.prompt} onclose={() => { const p = ui.prompt; ui.prompt = null; p?.oncancel?.(); }} />{/if}
+<Prompt />
 <ProfileCard />
 <ImageViewer />
 <ContextMenu />
