@@ -206,6 +206,8 @@
   // Private chats: tabs above the chat where the channel list is not always beside it, a list in it otherwise
   const chatTabs = $derived(arrangement === 'stacked' || layout === 'narrow');
   $effect(() => { ui.chatTabs = chatTabs; });
+  // The shown server wants a password; another question goes first
+  $effect(() => { if (session.passwordNeeded && !ui.prompt) untrack(() => session.askLoginPassword()); });
   $effect(() => { ui.appWidth = width; });
   // The phone drawer holds the server list and the channels together, hidden or not
   const inDrawer = $derived(layout === 'narrow' && arrangement === 'side' && !home);

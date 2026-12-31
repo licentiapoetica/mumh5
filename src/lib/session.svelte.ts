@@ -133,6 +133,12 @@ export class Session {
   private noRetry = false;
   // Our channel when the connection dropped, joined again after an automatic reconnect
   private lostChannel: number | null = null;
+  // The server refused the login over a password; App.svelte asks for one while this server is shown.
+  // account: refused for the account name, which may belong to someone else's certificate
+  passwordNeeded = $state.raw<{ account: boolean; wrong: boolean } | null>(null);
+  private loginPrompt: typeof ui.prompt = null;
+  // A login password that was entered but not accepted yet; saved in the entry once it is
+  private loginTry: string | null = null;
   private removedBy: { kind: 'kicked' | 'banned'; by: string; reason: string } | null = null;
   // Last known channel per user, to tell joins from leaves of our channel for sounds
   private lastChannel = new Map<number, number>();
@@ -495,6 +501,7 @@ export class Session {
     this.disconnect(automatic);
     this.reconnectAttempts = retries;
     const attempt = ++this.attempt;
+    if (this.loginTry !== null) server = { ...server, password: this.loginTry };
     this.server = server;
     this.error = '';
     if (automatic) {
@@ -606,6 +613,9 @@ export class Session {
     if (!this.server) return;
     this.server.label = s.label;
     this.server.autoReconnect = s.autoReconnect;
+    // The password in the entry may be a new one, or the address another
+    this.loginTry = null;
+    this.dropLoginPrompt();
     if (s.autoReconnect === false && this.reconnectTimer !== null) this.cancelReconnect();
   }
 
@@ -617,6 +627,34 @@ export class Session {
     this.connect(p.server);
   }
 
+  // Asks for the password the server wants and connects again with the one entered
+  askLoginPassword(): void {
+    const need = this.passwordNeeded;
+    if (!need || !this.server) return;
+    const { label, username } = this.server;
+    ui.prompt = {
+      title: t('login.title', { name: label }), label: t('common.password'), confirm: t('home.connect'), input: 'password', required: true,
+      text: need.account
+        ? need.wrong ? t('login.accountWrong', { name: username }) : t('login.accountNeeded', { name: username })
+        : need.wrong ? t('login.wrong') : t('login.needed'),
+      onsubmit: password => {
+        if (!password || this.passwordNeeded !== need) return;
+        this.loginTry = password;
+        this.reconnect();
+      },
+      // Also runs after a submit, when a new attempt is already on its way
+      oncancel: () => { if (this.passwordNeeded === need) this.passwordNeeded = null; }
+    };
+    // As the store holds it, to recognize it later
+    this.loginPrompt = ui.prompt;
+  }
+
+  private dropLoginPrompt(): void {
+    this.passwordNeeded = null;
+    if (this.loginPrompt && ui.prompt === this.loginPrompt) ui.prompt = null;
+    this.loginPrompt = null;
+  }
+
   // keepVoice: an automatic reconnect follows, so voice is not handed to another server
   disconnect(keepVoice = false): void {
     this.resetUserMove();
@@ -624,6 +662,7 @@ export class Session {
     this.clearRetry();
     this.reconnectAttempts = 0;
     this.certPrompt = null;
+    this.dropLoginPrompt();
     this.attempt++;
     const client = this.client;
     this.client = null;
@@ -696,6 +735,8 @@ export class Session {
     client.on('synced', () => {
       if (!live()) return;
       this.status = 'connected';
+      if (this.loginTry !== null && this.server) store.setServerPassword(this.server.id, this.loginTry);
+      this.loginTry = null;
       connLog.add(`${this.server?.label ?? 'server'}: connected${this.reconnectAttempts ? ` (after ${this.reconnectAttempts} ${this.reconnectAttempts === 1 ? 'retry' : 'retries'})` : ''}`);
       // ServerConfig normally follows at once; a server that sends none still gets names
       setTimeout(() => { if (live() && !this.namesStarted) this.startNames(client); }, NAMES_WAIT_MS);
@@ -1005,6 +1046,11 @@ export class Session {
       // Except UsernameInUse (5), while the server still holds our dropped session, and ServerFull (6)
       this.noRetry = type !== 5 && type !== 6;
       this.disconnectInfo = { kind: 'rejected', by: '', reason };
+      // WrongUserPW (3) and WrongServerPW (4)
+      if (type === 3 || type === 4) {
+        this.loginTry = null;
+        this.passwordNeeded = { account: type === 3, wrong: !!this.server?.password };
+      }
     });
 
     client.on('close', reason => {
@@ -1953,7 +1999,8 @@ class Sessions {
       this.list.push(s);
       s = this.list[this.list.length - 1];
     }
-    if (s.status === 'idle') s.connect(server);
+    // One waiting for a password asks for it now, rather than trying the refused one again
+    if (s.status === 'idle' && !s.passwordNeeded) s.connect(server);
   }
 
   // At start: connect the servers marked for it, showing the first of them
