@@ -16,6 +16,7 @@ All notable changes to mumh5. Versions follow the `version` in `package.json`.
 - The channel list shows who listens to a channel from another one, with an ear and a paler name under the channel. They do not count as people in it.
 - Roles and members shows when a registered person was last seen and in which channel, or that they are online. Unknown values say so, and a deleted channel is not named.
 - Roles and members can rename a registration, online or not. The name shown afterwards is the server's, so a taken or invalid name is reported instead of looking successful.
+- Roles and members opens for people who may register others but have no Write on the root channel: they see the members only, and can register, rename and remove people.
 - When a server refuses the login over a password, mumh5 asks for the password and connects again. It is saved in the server entry only once the server has accepted it. Cancel leaves the notice, and nothing is tried again by itself.
 - Passwords and keys, in a server's right-click menu: the channel passwords and access keys saved for that server, hidden until you show one, and each can be removed. Removing one applies at once, also while connected.
 - Profile cards: a click on someone (in the channel list, the member list, the chat or a voice tile) opens their card next to them, like in Discord: picture, name, channel, description and Send message. On phones it is a sheet at the bottom. Your own card has Edit description, Change name and your picture.
