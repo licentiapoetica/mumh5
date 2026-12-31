@@ -15,6 +15,8 @@
   import { dateLocale, t, tn } from '../lib/i18n.svelte.ts';
 
   type Tab = 'roles' | 'members' | 'keys';
+  // write: everything. register: the members only, since the server gives the root rules to nobody without Write
+  type Access = 'write' | 'register' | 'none';
   // windowed: in a window of its own (roles-window.svelte.ts). jump: a tab or person asked for while open
   let { tab: firstTab = 'roles', userId = null, onclose, windowed = false, jump = null }:
     { tab?: Tab; userId?: number | null; onclose: () => void; windowed?: boolean; jump?: { tab?: Tab; userId?: number | null } | null } = $props();
@@ -44,6 +46,10 @@
   let copied = $state('');
   let picker = $state<HTMLInputElement>();
   let body = $state<HTMLDivElement>();
+  // Null until the server has said what we may do
+  let access = $state<Access | null>(null);
+  const shownTab = $derived(access === 'register' ? 'members' : tab);
+  const canRegister = $derived(access === 'write' || access === 'register');
 
   $effect(() => {
     if (!jump) return;
@@ -53,7 +59,7 @@
 
   const offs: (() => void)[] = [];
   if (client) {
-    offs.push(client.on('acl', a => { if (a.channelId === 0 && !fetched) fetched = a; }));
+    offs.push(client.on('acl', a => { if (a.channelId === 0 && !fetched && access === 'write') fetched = a; }));
     offs.push(client.on('userList', list => {
       registered = list.filter(u => u.id !== 0).sort((a, b) => a.name.localeCompare(b.name))
         .map(u => ({ ...u, place: lastChannelOf(u, client.channels) }));
@@ -64,13 +70,36 @@
     }));
     // The server notes the time of leaving a moment later (measured: over 0.3 s, under 1.5 s)
     offs.push(client.on('userRemove', u => { if (u.userId != null) refreshSoon(1500); }));
-    client.queryAcl(0);
-    client.queryUserList();
+    offs.push(client.on('permissions', updateAccess));
+    updateAccess();
   }
+
+  function updateAccess() {
+    const write = client?.can(0, PERM.Write), register = client?.can(0, PERM.Register);
+    // After a change the server forgets first and answers a moment later
+    if (!client || write == null || register == null) return;
+    const now: Access = write ? 'write' : register ? 'register' : 'none';
+    if (now === access) return;
+    const listed = canRegister, unsaved = dirty;
+    access = now;
+    if (now === 'write') client.queryAcl(0);
+    else {
+      // Read again if Write comes back: these rules are not the current ones any more
+      fetched = acl = null;
+      roles = [];
+      dirty = false;
+      error = unsaved ? t('roles.changesLost') : '';
+    }
+    // Stay with the members if Write arrives later
+    if (now === 'register') tab = 'members';
+    if (now === 'none') { registered = []; confirming = null; }
+    else if (!listed) client.queryUserList();
+  }
+
   let refreshTimer: ReturnType<typeof setTimeout> | undefined;
   function refreshSoon(ms: number) {
     clearTimeout(refreshTimer);
-    refreshTimer = setTimeout(() => client?.queryUserList(), ms);
+    refreshTimer = setTimeout(() => { if (canRegister) client?.queryUserList(); }, ms);
   }
   $effect(() => () => { offs.forEach(off => off()); clearTimeout(refreshTimer); });
 
@@ -191,10 +220,6 @@
   });
   const seenDay = (at: number) => new Date(at).toLocaleDateString(dateLocale(), { dateStyle: 'short' });
 
-  const canRegister = $derived.by(() => {
-    void session.tick;
-    return session.can(0, PERM.Register) === true;
-  });
   // Not for yourself: it would end your own access
   const canUnregister = $derived.by(() => {
     void session.tick;
@@ -204,11 +229,11 @@
   function rename(u: RegisteredUser) {
     ui.prompt = {
       title: t('roles.renameTitle', { name: u.name }), label: t('roles.accountName'), confirm: t('common.rename'), initial: u.name, required: true,
-      text: t('roles.renameText'),
+      text: access === 'write' ? t('roles.renameText') : t('roles.renameTextOnly'),
       onsubmit: async value => {
         const name = value.trim();
-        // Another server may be shown by now
-        if (!name || name === u.name || session.client !== client) return;
+        // Another server may be shown by now, or the permission gone
+        if (!name || name === u.name || session.client !== client || !canRegister) return;
         error = '';
         const result = await session.renameRegistration(u.id, name);
         // The list shows the server's name either way
@@ -256,6 +281,8 @@
     // The role data is written into this text, so it has to be here first
     const loaded = await session.whenRootLoaded();
     saving = false;
+    // Write was taken away meanwhile
+    if (!acl) return;
     if (!loaded) { error = t('roles.noDescription'); return; }
     const ready = prepareRoles(acl, roles);
     const problem = session.saveRoles(ready, docFromRoles(roles.map(r => ({ ...r, m: isBuiltinRole(r.g) ? [] : roleMembers(ready, r.g) }))));
@@ -265,15 +292,21 @@
 </script>
 
 <Modal title={t('roles.title')} {onclose} width={940} height={700} {windowed} bind:body>
-  <div class="top" role="tablist">
-    <button role="tab" aria-selected={tab === 'roles'} class:on={tab === 'roles'} onclick={() => (tab = 'roles')}>{t('roles.roles')}</button>
-    <button role="tab" aria-selected={tab === 'members'} class:on={tab === 'members'} onclick={() => (tab = 'members')}>{t('roles.members')}</button>
-    <button role="tab" aria-selected={tab === 'keys'} class:on={tab === 'keys'} onclick={() => (tab = 'keys')}>{t('roles.keys')}</button>
-  </div>
+  {#if access === 'write'}
+    <div class="top" role="tablist">
+      <button role="tab" aria-selected={tab === 'roles'} class:on={tab === 'roles'} onclick={() => (tab = 'roles')}>{t('roles.roles')}</button>
+      <button role="tab" aria-selected={tab === 'members'} class:on={tab === 'members'} onclick={() => (tab = 'members')}>{t('roles.members')}</button>
+      <button role="tab" aria-selected={tab === 'keys'} class:on={tab === 'keys'} onclick={() => (tab = 'keys')}>{t('roles.keys')}</button>
+    </div>
+  {:else if access === 'register'}
+    <p class="small only">{t('roles.membersOnly')}</p>
+  {/if}
 
-  {#if !acl}
+  {#if access === 'none'}
+    <p class="dim">{t('roles.noAccess')}</p>
+  {:else if !access || (access === 'write' && !acl)}
     <p class="dim">{t('roles.loading')}</p>
-  {:else if tab === 'roles'}
+  {:else if acl && shownTab === 'roles'}
     <div class="split">
       <div class="list">
         <p class="small" title={t('roles.orderHint')}>{t('roles.higherWins')}</p>
@@ -380,7 +413,7 @@
         </div>
       {/if}
     </div>
-  {:else if tab === 'members'}
+  {:else if shownTab === 'members'}
     <div class="split wide">
       <div class="list">
         <input bind:value={query} placeholder={t('roles.search')} aria-label={t('roles.search')} />
@@ -410,20 +443,22 @@
         {#if chosen}
           <h3>{chosen.name}</h3>
           <p class="small seen">{chosenSeen}</p>
-          <p class="small">{t('roles.choose')}</p>
-          <div class="toggles">
-            {#each custom as r (r.g)}
-              {@const on = r.m.includes(chosen.id)}
-              <label class="toggle" class:on style:color={roleTint(r.c)}>
-                <input type="checkbox" checked={on} onchange={e => change(setMember(acl!, r.g, chosen!.id, e.currentTarget.checked))} />
-                <RoleIcon role={r} size={15} /> <span>{r.n}</span>
-              </label>
-            {/each}
-          </div>
+          {#if acl}
+            <p class="small">{t('roles.choose')}</p>
+            <div class="toggles">
+              {#each custom as r (r.g)}
+                {@const on = r.m.includes(chosen.id)}
+                <label class="toggle" class:on style:color={roleTint(r.c)}>
+                  <input type="checkbox" checked={on} onchange={e => change(setMember(acl!, r.g, chosen!.id, e.currentTarget.checked))} />
+                  <RoleIcon role={r} size={15} /> <span>{r.n}</span>
+                </label>
+              {/each}
+            </div>
+          {/if}
           {#if canRegister}
             <div class="registration">
               {#if canUnregister && confirming === chosen.id}
-                <p class="small">{t('roles.unregisterQuestion', { name: chosen.name })}</p>
+                <p class="small">{access === 'write' ? t('roles.unregisterQuestion', { name: chosen.name }) : t('roles.unregisterQuestionOnly', { name: chosen.name })}</p>
                 <div class="row">
                   <button class="btn" onclick={() => (confirming = null)}>{t('common.keep')}</button>
                   <button class="btn danger" onclick={() => unregister(chosen!.id)}>{t('common.remove')}</button>
@@ -470,8 +505,12 @@
 
   {#snippet footer()}
     {#if losesAdmin}<p class="foot warn">{t('roles.losesAdmin')}</p>{:else if error}<p class="foot err">{error}</p>{/if}
-    <button class="btn" onclick={onclose}>{t('common.cancel')}</button>
-    <button class="btn primary" disabled={!acl || !dirty || saving} onclick={save}>{t('common.save')}</button>
+    {#if access === 'register' || access === 'none'}
+      <button class="btn" onclick={onclose}>{t('common.close')}</button>
+    {:else}
+      <button class="btn" onclick={onclose}>{t('common.cancel')}</button>
+      <button class="btn primary" disabled={!acl || !dirty || saving} onclick={save}>{t('common.save')}</button>
+    {/if}
   {/snippet}
 </Modal>
 
@@ -547,6 +586,7 @@
   .link.danger { color: var(--danger); }
   .btn.danger { color: var(--danger); }
   .small { margin: 0; font-size: 12px; line-height: 1.4; color: var(--text-dim); }
+  .only { margin: 8px 0 12px; }
   .seen { margin-bottom: 8px; font-variant-numeric: tabular-nums; }
   .dim { color: var(--text-dim); }
   .pad { padding: 8px 10px; }

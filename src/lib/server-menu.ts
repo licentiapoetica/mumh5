@@ -89,7 +89,7 @@ export function currentServerMenu(s: SavedServer | undefined, anchor: HTMLElemen
         : { label: t('rail.home'), action: () => (sessions.homeShown = true) }]
       : []),
     ...(sessions.active.status === 'connected'
-      ? [{ label: t('menu.roles'), disabled: sessions.active.can(0, PERM.Write) !== true, action: () => (ui.rolesDialog = {}) }, bansItem()]
+      ? [{ label: t('menu.roles'), disabled: sessions.active.can(0, PERM.Register) !== true, action: () => (ui.rolesDialog = {}) }, bansItem()]
       : []),
     { label: t('menu.addServer'), action: () => (ui.addServer = {}) },
     // The public list and its pings need the desktop app

@@ -120,7 +120,8 @@ export function channelMenu(c: Channel): MenuItem[] {
     // Only with a media server; it checks the right itself
     ...(session.media.available && !session.isText(c.id) && (session.media.channels[c.id]?.rights.manage || !no(PERM.Write))
       ? [{ label: t('cm.settings'), action: () => { ui.channelDialog = { mode: 'edit', id: c.id, tab: 'media' }; } }] : []),
-    { label: t('menu.roles'), disabled: session.can(0, PERM.Write) !== true, action: () => (ui.rolesDialog = {}) },
+    // Register opens its members part; Write includes it
+    { label: t('menu.roles'), disabled: session.can(0, PERM.Register) !== true, action: () => (ui.rolesDialog = {}) },
     bansItem()
   ];
   // Links carry voice, so text channels have none. Linking needs Link on both channels; a link can be
@@ -244,9 +245,12 @@ export function userMenu(u: User): MenuItem[] {
   if (!isSelf && u.userId == null) items.push({ label: t('menu.registerUser'), disabled: !allowed.register, title: denied(allowed.register), action: () => registerPrompt(u) });
   if (u.userId == null) items.push({ label: t('roles.roles'), disabled: true, title: t('menu.rolesRegisteredOnly') });
   else if (u.userId !== 0) {
-    items.push(session.can(0, PERM.Write) === false
-      ? { label: t('roles.roles'), disabled: true, title: t('menu.rolesNeedWrite') }
-      : { label: t('roles.roles'), submenu: roleSubmenu(u.userId) });
+    const userId = u.userId;
+    items.push(session.can(0, PERM.Write) !== false
+      ? { label: t('roles.roles'), submenu: roleSubmenu(userId) }
+      : session.can(0, PERM.Register)
+        ? { label: t('menu.roles'), action: () => (ui.rolesDialog = { tab: 'members', userId }) }
+        : { label: t('roles.roles'), disabled: true, title: t('menu.rolesNeedWrite') });
   }
   if (!isSelf) {
     items.push(
