@@ -1,6 +1,7 @@
 import { mount } from 'svelte';
 import RolesWindow from '../ui/RolesWindow.svelte';
 import { AppWindow, hasWindows, keptInline, type AppPage } from './app-window.ts';
+import { promptPlace } from './prompt-place.svelte.ts';
 import { ui } from './ui.svelte.ts';
 import { t } from './i18n.svelte.ts';
 
@@ -37,8 +38,9 @@ class RolesWindowStore {
     return this.window.open() === 'open';
   }
 
-  private build({ doc, content }: AppPage) {
+  private build({ doc, content, signal }: AppPage) {
     doc.title = t('roles.title');
+    promptPlace.follow('roles', doc, signal);
     const props = $state({ open: { ...this.request }, jump: null as Request | null, onclose: () => this.close() });
     this.props = props;
     return mount(RolesWindow, { target: content, props });

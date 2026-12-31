@@ -187,7 +187,7 @@ export function userMenu(u: User): MenuItem[] {
       { label: t('userBar.deafen'), checked: u.selfDeaf, action: () => session.setSelfDeaf(!u.selfDeaf) },
       { label: t('menu.changeName'), action: () => changeNamePrompt(u) }
     );
-    if (u.userId == null) items.push({ label: t('menu.registerSelf'), action: () => session.register(u.session) });
+    if (u.userId == null) items.push({ label: t('menu.registerSelf'), action: () => registerPrompt(u) });
     items.push({ label: t('menu.useKey'), action: accessKeyPrompt });
   } else {
     const sharing = session.sharing[u.session];
@@ -234,7 +234,7 @@ export function userMenu(u: User): MenuItem[] {
       })
     });
   }
-  if (!isSelf && u.userId == null) items.push({ label: t('menu.registerUser'), disabled: !allowed.register, title: denied(allowed.register), action: () => session.register(u.session) });
+  if (!isSelf && u.userId == null) items.push({ label: t('menu.registerUser'), disabled: !allowed.register, title: denied(allowed.register), action: () => registerPrompt(u) });
   if (u.userId == null) items.push({ label: t('roles.roles'), disabled: true, title: t('menu.rolesRegisteredOnly') });
   else if (u.userId !== 0) {
     items.push(session.can(0, PERM.Write) === false
@@ -266,6 +266,23 @@ function accessKeyPrompt(): void {
 function withAccount(u: User): string {
   const shown = store.displayName(u);
   return shown === u.name || shown.endsWith(`(${u.name})`) ? shown : `${shown} (${u.name})`;
+}
+
+// Registering fixes the account name, so it always asks. done: runs once it was sent
+export function registerPrompt(u: User, done?: () => void): void {
+  const client = session.client, person = client?.users.get(u.session);
+  if (!client || !person) return;
+  const own = u.session === client.session;
+  ui.prompt = {
+    title: own ? t('register.selfTitle') : t('register.title', { name: withAccount(u) }), label: '', confirm: t('common.register'), input: 'none',
+    text: own ? t('register.selfText', { name: u.name }) : t('register.text', { name: u.name }),
+    onsubmit: () => {
+      // The server shown may have changed meanwhile, or the session number gone to someone else
+      if (session.client !== client || client.users.get(u.session) !== person || person.userId != null) return;
+      session.register(u.session);
+      done?.();
+    }
+  };
 }
 
 export function changeNamePrompt(u: User): void {

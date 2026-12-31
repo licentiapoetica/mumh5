@@ -25,7 +25,7 @@
 - Profile pictures (Mumble avatars), cut square and sized for the server; the desktop Mumble client has them too
 - Change your name (mumh5 reconnects for you) and register on a server
 - Connection information: ping, packet loss, client version and, for admins, the certificate chain
-- Moderation from the right-click menu: move, server mute and deafen, priority speaker, kick, ban, register
+- Moderation from the right-click menu: move, server mute and deafen, priority speaker, kick, ban, register (asks first, since it fixes the account name)
 - Create, edit, delete and link channels. Drag a channel into another, or in front of or behind it; drag people between channels
 - Permission editor: rules per channel with inheritance, groups and members
 - If you are kicked, you see who did it and why, with a Reconnect button
