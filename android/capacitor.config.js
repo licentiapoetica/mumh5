@@ -1,6 +1,5 @@
-// The shell loads the hosted proxy (which serves the web build), so the relative api/ base in
-// web.svelte.ts keeps working. Set MUMH5_APP_URL to its https address before `npx cap sync`.
-// The bundled page in www/ only says that no address was given.
+// The app asks for the address of a mumh5 site on its first start (SiteActivity). For a build of your
+// own that already knows it, set MUMH5_APP_URL to its https address before `npx cap sync`.
 const url = process.env.MUMH5_APP_URL;
 
 /** @type {import('@capacitor/cli').CapacitorConfig} */

@@ -28,6 +28,7 @@ jobs:
       code: ${{ steps.parts.outputs.code }}
       gateway: ${{ steps.parts.outputs.gateway }}
       android: ${{ steps.parts.outputs.android }}
+      android_release: ${{ steps.android.outputs.release }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -51,6 +52,19 @@ jobs:
           if [[ -n "$base" ]]; then files="$(git diff --no-renames --name-only "$base" HEAD)"; fi
           printf 'Changed files:\n%s\n' "${files:-(not compared, or none: everything runs)}"
           bash scripts/ci-changes.sh <<< "$files" | tee -a "$GITHUB_OUTPUT"
+      # The Android app has its own release, compared with its own tag: most builds of main do not
+      # touch it, and one whose publishing failed is tried again with the next push
+      - name: Whether the Android release is out of date
+        id: android
+        if: >-
+          (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
+          github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+        shell: bash
+        run: |
+          release=true
+          if [[ "$GITHUB_EVENT_NAME" == push ]] && git fetch --no-tags --depth=1 origin refs/tags/android &&
+            git diff --quiet FETCH_HEAD HEAD -- android; then release=false; fi
+          echo "release=$release" | tee -a "$GITHUB_OUTPUT"
 
   check:
     name: Type check and tests
@@ -124,17 +138,19 @@ jobs:
           MUMH5_TEST_HOST=127.0.0.1 MUMH5_TEST_PORT=64750 cargo test --locked -p mumh5-core --test live_server -- --nocapture
           MUMH5_TEST_HOST=127.0.0.1 MUMH5_TEST_PORT=64750 cargo test --locked -p mumh5-web --test mumpeer_gateway -- --nocapture
 
-  # The Android shell around the hosted site. Its own packages are in android/, so the other jobs
-  # never install them. The APK is debug-signed; set the repository variable MUMH5_APP_URL to the
-  # address of the site the app should open, otherwise it opens a page saying none was given.
+  # The Android shell around a mumh5 site, whose address the app asks for. Its own packages are in
+  # android/, so the other jobs never install them. The debug APK is for testing: every run signs it
+  # with another key. The release APK leaves here unsigned, so nothing that npm or Gradle downloads
+  # ever sees the key.
   android:
-    name: Android app (debug build)
+    name: Android app
     needs: [changes, check]
-    if: needs.changes.outputs.android == 'true'
+    # check is skipped when only documentation changed since the last snapshot, which it passed
+    if: >-
+      !cancelled() && contains(fromJSON('["success", "skipped"]'), needs.check.result) &&
+      (needs.changes.outputs.android == 'true' || needs.changes.outputs.android_release == 'true')
     runs-on: ubuntu-24.04
     timeout-minutes: 25
-    env:
-      MUMH5_APP_URL: ${{ vars.MUMH5_APP_URL }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -151,13 +167,68 @@ jobs:
         working-directory: android
       - run: npx cap sync android
         working-directory: android
-      - run: ./gradlew assembleDebug
+      # Android installs an update only over a lower version code, which the run number provides
+      - name: Test and build
         working-directory: android
-      - uses: actions/upload-artifact@v4
+        shell: bash
+        run: |
+          export MUMH5_VERSION_CODE="$GITHUB_RUN_NUMBER"
+          MUMH5_VERSION_NAME="$(node -p "require('../package.json').version.split('-')[0]")-snapshot.$GITHUB_RUN_NUMBER"
+          export MUMH5_VERSION_NAME
+          ./gradlew testDebugUnitTest assembleDebug assembleRelease
+      - uses: actions/upload-artifact@v7
         with:
           name: mumh5-android-debug
           path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
           retention-days: 14
+      - uses: actions/upload-artifact@v7
+        if: needs.changes.outputs.android_release == 'true'
+        with:
+          name: android-unsigned
+          path: android/app/build/outputs/apk/release/app-release-unsigned.apk
+          if-no-files-found: error
+          retention-days: 14
+
+  # Signs the app and replaces the "android" release. The key is a secret of the environment, which
+  # only main may use (scripts/android-key.sh sets both up).
+  android-release:
+    name: Publish the Android app
+    needs: [changes, android]
+    if: ${{ !cancelled() && needs.android.result == 'success' && needs.changes.outputs.android_release == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: android-release
+    permissions:
+      contents: write
+    steps:
+      - name: Look for the signing key
+        id: key
+        env:
+          ANDROID_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+        run: |
+          if [[ -n "$ANDROID_KEYSTORE" ]]; then
+            echo "found=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::No Android signing key, so nothing was published. The repository's owner creates it with scripts/android-key.sh"
+          fi
+      - uses: actions/checkout@v7
+        if: steps.key.outputs.found == 'true'
+      - uses: actions/download-artifact@v7
+        if: steps.key.outputs.found == 'true'
+        with:
+          name: android-unsigned
+          path: android-artifacts
+      - name: Sign and publish
+        if: steps.key.outputs.found == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          ANDROID_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          BUILD_SHA: ${{ github.sha }}
+          BUILD_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: bash scripts/publish-android.sh android-artifacts/app-release-unsigned.apk
 
   # Pull requests only get the type check and tests
   desktop:
