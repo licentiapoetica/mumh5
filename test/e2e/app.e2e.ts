@@ -2577,10 +2577,11 @@ try {
     await seenDlg.locator('.top').getByRole('tab', { name: 'Members' }).click();
     const erinRow = seenDlg.getByRole('list', { name: 'Members' }).getByRole('button', { name: /^erin/ });
     await erinRow.click();
-    erin.joinChannel(chByName('Team Room')!.id);
-    await seenDlg.getByText('Online now, in Team Room', { exact: true }).waitFor();
+    // Not Team Room, which is closed to erin by now
+    erin.joinChannel(chByName('Games')!.id);
+    await seenDlg.getByText('Online now, in Games', { exact: true }).waitFor();
     erin.disconnect();
-    await seenDlg.locator('.seen', { hasText: /^Last seen .*\d{4}.*\d:\d\d.* in Team Room$/ }).waitFor();
+    await seenDlg.locator('.seen', { hasText: /^Last seen .*\d{4}.*\d:\d\d.* in Games$/ }).waitFor();
     await erinRow.getByText(/\d+\/\d+\/\d+/).waitFor();
     if (shots) await page.screenshot({ path: path.join(shots, 'members-last-seen.png') });
     await seenDlg.getByRole('button', { name: 'Cancel', exact: true }).click();
