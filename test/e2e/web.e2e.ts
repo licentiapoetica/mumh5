@@ -206,8 +206,12 @@ try {
   const own = page.getByRole('dialog', { name: /^Information:/ });
   await own.getByText('Address', { exact: true }).waitFor();
   assert.equal(await own.getByText('Seen by the server').count(), 0);
+  // The server only knows the ping the page reports, with the ping after the one it measured
+  await own.getByText(/^\d+\.\d ms/).first().waitFor({ timeout: 15000 });
+  await own.getByText(/uses TCP for voice/).waitFor();
+  assert.equal(await own.locator('table').count(), 0, 'no packet counts over TCP');
   await own.getByRole('button', { name: 'Close', exact: true }).last().click();
-  console.log('ok: own information shows the address the server sees');
+  console.log('ok: own information shows the address the server sees and the ping, and that voice over TCP has no loss to count');
 
   // The identity survives a reload and the server recognizes the same certificate
   const hash = () => [...bob.users.values()].find(u => u.name === name)?.hash;

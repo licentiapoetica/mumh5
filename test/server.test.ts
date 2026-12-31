@@ -841,3 +841,25 @@ test('a display name reaches everyone in the comment, the account name stays', {
     for (const x of [a, b, c]) x?.disconnect();
   }
 });
+
+test('others see the pings a client reports, with and without UDP', { skip: !target }, async () => {
+  const viewer = await connect('pingview' + Date.now() % 1000);
+  const tcp = await connect('pingtcp' + Date.now() % 1000);
+  const udp = await connectUdp('pingudp' + Date.now() % 1000);
+  try {
+    // An average goes out with the ping after the one it was measured with
+    await new Promise(r => setTimeout(r, 11_000));
+    const stats = (session: number) => until<any>(res => {
+      viewer.on('userStats', s => { if (s.session === session) res(s); });
+      viewer.requestUserStats(session);
+    });
+    const a = await stats(tcp.session!), b = await stats(udp.session!);
+    assert.ok(a.tcp_packets > 0, 'TCP pings of the client without UDP');
+    assert.ok(!a.udp_packets);
+    assert.ok(!a.from_client?.good, 'no UDP, so no packet counts');
+    assert.ok(b.tcp_packets > 0 && b.udp_packets > 0);
+    assert.ok(b.from_client.good > 0);
+  } finally {
+    viewer.disconnect(); tcp.disconnect(); udp.disconnect();
+  }
+});

@@ -2,6 +2,7 @@ import { Emitter } from './emitter.ts';
 import { FrameReader, frame, type Codec, type MessageName } from './proto.ts';
 import type { Transport } from './transport.ts';
 import { LinkMeter } from './link-quality.ts';
+import { PingAverage } from './ping-average.ts';
 import { BulkPace } from './bulk-pace.ts';
 import { PluginPace } from './plugin-pace.ts';
 import { labelNames, parseDisplayName } from './display-name.ts';
@@ -257,6 +258,9 @@ export class MumbleClient extends Emitter<ClientEvents> {
   }
   rtt = 0;
   readonly link = new LinkMeter();
+  // What we report to the server, which shows it to others as our ping
+  private tcpPings = new PingAverage();
+  private udpPings = new PingAverage();
   config: ServerConfig = { allowHtml: true, messageLength: 5000, imageMessageLength: 131072, maxUsers: 0, recordingAllowed: true };
 
   private transport: Transport | null = null;
@@ -306,6 +310,7 @@ export class MumbleClient extends Emitter<ClientEvents> {
         const changed = ok !== this.udpOk;
         this.udpOk = ok;
         this.udpRtt = rtt;
+        if (ok) this.udpPings.add(rtt);   // called for every answer
         if (changed) this.emit('udp', ok, rtt);
       };
       // Ask the server for a fresh nonce (an empty CryptSetup)
@@ -714,7 +719,12 @@ export class MumbleClient extends Emitter<ClientEvents> {
     while (this.pingKinds.has(at)) at++;
     if (kind || at - this.bulkEnd > BULK_SETTLE_MS) this.pingKinds.set(at, kind ?? 'clean');
     this.link.sent(at);
-    this.send('Ping', { timestamp: at });
+    const tcp = this.tcpPings, udp = this.udpPings;
+    this.send('Ping', {
+      timestamp: at,
+      tcp_packets: tcp.count, tcp_ping_avg: tcp.mean, tcp_ping_var: tcp.variance,
+      udp_packets: udp.count, udp_ping_avg: udp.mean, udp_ping_var: udp.variance
+    });
   }
 
   private handleClose(reason: string): void {
@@ -762,7 +772,11 @@ export class MumbleClient extends Emitter<ClientEvents> {
           this.link.answered(this.rtt, at);
           const kind = this.pingKinds.get(at);
           this.pingKinds.delete(at);
-          if (kind === 'clean') this.pace.idle(this.rtt);
+          // Pings behind a bulk message measure our own upload, so they are not reported
+          if (kind === 'clean') {
+            this.pace.idle(this.rtt);
+            this.tcpPings.add(this.rtt);
+          }
           else if (kind === 'after') this.pace.after(this.rtt, this.afterBulk.bytes, this.afterBulk.rate);
           this.emit('ping', this.rtt);
           if (this.pingWaiters.length) {
