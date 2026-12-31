@@ -303,6 +303,14 @@ class SettingsStore {
     this.upsertServer({ id: crypto.randomUUID(), label: d.label, host: d.host, port: d.port, username: this.servers.at(-1)?.username ?? '', password: '' });
   }
 
+  setServerPassword(id: string, password: string) {
+    this.refreshServers();
+    const s = this.servers.find(x => x.id === id);
+    if (!s) return;
+    s.password = password;
+    save('mumh5.servers', $state.snapshot(this.servers));
+  }
+
   removeServer(id: string) {
     this.refreshServers();
     this.servers = this.servers.filter(s => s.id !== id);

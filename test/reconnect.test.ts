@@ -24,7 +24,7 @@ const stubs = `
   export class MumpeerSession { attach() {} close() {} hello() {} receive() {} userChanged() {} userLeft() {} }
   export class MediaSession { channels = {}; attach() {} close() {} start() {} ticket() {} }
   export const isMediaTicket = () => false;
-  export const desktop = null, ui = { pokes: [] }, notifyPoke = () => {};
+  export const desktop = null, ui = { pokes: [], prompt: null }, notifyPoke = () => {};
   export async function openTransport() {
     control.opens++;
     if (control.hold) await control.hold;
@@ -32,7 +32,7 @@ const stubs = `
     return { secure: Promise.resolve({ fingerprint: control.fingerprint, authorized: false }),
       send() {}, close() {}, onData: null, onClose: null };
   }
-  export const store = { displayName: u => u.name, settings: { saveChatHistory: false, chatHistoryHours: 24, lastChannel: true }, servers: [], pins: {}, pin(key, value) { this.pins[key] = value; }, tokensFor: () => [], addToken() {}, removeToken() {} };
+  export const store = { displayName: u => u.name, settings: { saveChatHistory: false, chatHistoryHours: 24, lastChannel: true }, servers: [], pins: {}, pin(key, value) { this.pins[key] = value; }, setServerPassword(id, password) { const s = this.servers.find(x => x.id === id); if (s) s.password = password; }, tokensFor: () => [], addToken() {}, removeToken() {} };
   const service = { isText() { return false; }, channelRemoved() {}, closed() {}, entered() {}, receive() {}, userMoved() {}, voiceMoved() {}, userLeft() {} };
   export const share = service, textChannels = service, files = service, reactions = service;
   export const chatHistory = { entered() {}, record() {}, hide() {}, forget() {}, userChanged() {}, userLeft() {}, closed() {} };
@@ -79,6 +79,7 @@ function setup(t: TestContext): SessionType {
   control.hold = null;
   store.pins = {};
   store.servers = [];
+  ui.prompt = null;
   store.settings.lastChannel = true;
   const s = new Session();
   t.after(() => { s.disconnect(); sessions.close('test'); sessions.close('other'); });
@@ -445,6 +446,113 @@ test('connect at start opens only the servers marked for it and shows the first'
   assert.equal(sessions.byServer('other')?.status, 'connecting');
   assert.equal(sessions.byServer('test')?.status, 'connecting');
   assert.equal(sessions.activeId, 'other');
+});
+
+function refuse(s: SessionType, type = 4) {
+  s.client!.emit('reject', type, 'Invalid server password');
+  s.client!.emit('close', 'Invalid server password');
+}
+// As Prompt.svelte does: submitting also closes
+function answer(password: string | null) {
+  const p = ui.prompt!;
+  if (password !== null) p.onsubmit(password);
+  ui.prompt = null;
+  p.oncancel?.();
+}
+const sentPassword = (s: SessionType) => s.server!.password;
+
+test('a refused password is asked for, and saved only once the server accepted it', async t => {
+  const s = setup(t);
+  store.servers = [server(true)];
+  await s.connect(store.servers[0]);
+  refuse(s);
+  assert.deepEqual(s.passwordNeeded, { account: false, wrong: false });
+  s.askLoginPassword();
+  assert.match(ui.prompt!.text!, /needs a password/);
+  answer('wrong');
+  await flush();
+  assert.equal(control.opens, 2);
+  assert.equal(sentPassword(s), 'wrong');
+  refuse(s);
+  assert.equal(store.servers[0].password, '');
+  assert.deepEqual(s.passwordNeeded, { account: false, wrong: true });
+  assert.equal(s.reconnectDelay, null);
+  s.askLoginPassword();
+  answer('right');
+  await flush();
+  // Dropped before the login: the retry sends the entered one again
+  s.client!.emit('close', 'Connection lost');
+  assert.equal(store.servers[0].password, '');
+  t.mock.timers.tick(5000);
+  await flush();
+  assert.equal(sentPassword(s), 'right');
+  sync(s);
+  assert.equal(store.servers[0].password, 'right');
+});
+
+test('cancelling the password question causes no attempt and keeps the notice', async t => {
+  const s = setup(t);
+  store.servers = [server(true)];
+  await s.connect(store.servers[0]);
+  refuse(s, 3);
+  s.askLoginPassword();
+  assert.match(ui.prompt!.text!, /someone else's certificate/);
+  answer(null);
+  assert.equal(s.passwordNeeded, null);
+  assert.equal(s.disconnectInfo?.kind, 'rejected');
+  t.mock.timers.tick(120_000);
+  await flush();
+  assert.equal(control.opens, 1);
+});
+
+test('a password goes to the server that asked, and only while it still asks', async t => {
+  setup(t);
+  store.servers = [server(true), server(true, 'other')];
+  for (const s of store.servers) sessions.open(s);
+  await flush();
+  const s = sessions.byServer('test')!, other = sessions.byServer('other')!;
+  refuse(s);
+  refuse(other);
+  // Showing a server that waits for a password does not try the refused one again
+  sessions.open(store.servers[0]);
+  assert.equal(control.opens, 2);
+  s.askLoginPassword();
+  assert.equal(ui.prompt!.title, 'Password for test');
+  sessions.open(store.servers[1]);
+  answer('for test');
+  await flush();
+  assert.equal(sentPassword(s), 'for test');
+  assert.equal(control.opens, 3);
+  sync(s);
+  assert.deepEqual(store.servers.map(x => x.password), ['for test', '']);
+  assert.ok(other.passwordNeeded, 'the other one still waits for its own');
+  // Closing the server takes its question away; a late answer does nothing
+  other.askLoginPassword();
+  const late = ui.prompt!;
+  sessions.close('other');
+  assert.equal(ui.prompt, null);
+  late.onsubmit('too late');
+  await flush();
+  assert.equal(control.opens, 3);
+});
+
+test('editing the entry forgets a password that was entered for the old one', async t => {
+  const s = setup(t);
+  store.servers = [server(true)];
+  await s.connect(store.servers[0]);
+  refuse(s);
+  s.askLoginPassword();
+  answer('entered');
+  await flush();
+  const edited = { ...server(true), host: 'elsewhere', password: 'edited' };
+  store.servers = [edited];
+  s.serverSaved(edited);
+  s.client!.emit('close', 'Connection lost');
+  t.mock.timers.tick(5000);
+  await flush();
+  assert.equal(sentPassword(s), 'edited');
+  sync(s);
+  assert.equal(store.servers[0].password, 'edited');
 });
 
 // Bulk moves use the same connection lifecycle: requests are not confirmations.
