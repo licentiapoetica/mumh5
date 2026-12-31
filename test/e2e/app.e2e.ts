@@ -2154,6 +2154,76 @@ try {
       console.log('ok: a message to a channel you are not in reaches it without joining');
     }
 
+    // A channel including its subchannels, and the whole server from the root. alice stays in the lobby
+    {
+      const games = [...admin.channels.values()].find(c => c.name === 'Games')!.id;
+      const minecraft = [...admin.channels.values()].find(c => c.name === 'Minecraft' && c.parent === games)!.id;
+      admin.joinChannel(minecraft);
+      await new Promise(r => setTimeout(r, 300));
+      const texts: { who: string; html: string; trees: number[] }[] = [];
+      const offs = [admin.on('text', m => texts.push({ who: 'admin', html: m.html, trees: m.trees })), bob.on('text', m => texts.push({ who: 'bob', html: m.html, trees: m.trees }))];
+      const open = async (id: number, entry: string) => {
+        await page.locator(`.row.channel[data-channel="${id}"] .name`).click({ button: 'right' });
+        await page.getByRole('menuitem', { name: entry }).click();
+        return page.getByRole('dialog');
+      };
+      const treeEntry = 'Send message to channel and subchannels...';
+      let dialog = await open(games, treeEntry);
+      await dialog.getByText('Message to Games and its subchannels').waitFor();
+      await dialog.getByLabel('Message').fill('never sent');
+      await dialog.getByRole('button', { name: 'Cancel' }).click();
+      await dialog.waitFor({ state: 'detached' });
+      dialog = await open(games, treeEntry);
+      // Over the server's limit it stays in the dialog, which says so
+      await dialog.getByLabel('Message').fill('x'.repeat(5001));
+      await dialog.getByRole('alert').filter({ hasText: 'Message too long for this server (5001 / 5000 characters)' }).waitFor();
+      assert.ok(await dialog.getByRole('button', { name: 'Send' }).isDisabled());
+      await dialog.getByLabel('Message').fill('dinner <now>');
+      await page.keyboard.press('Enter');
+      await dialog.waitFor({ state: 'detached' });
+      const sent = page.locator('.chat .msg', { hasText: 'dinner <now>' });
+      await sent.locator('.tree', { hasText: 'To Games and its subchannels' }).waitFor();
+      dialog = await open(0, 'Send message to everyone on the server...');
+      await dialog.getByText('Message to everyone on the server').waitFor();
+      await dialog.getByLabel('Message').fill('server restarts soon');
+      await dialog.getByRole('button', { name: 'Send' }).click();
+      await page.locator('.chat .msg', { hasText: 'server restarts soon' }).locator('.tree', { hasText: 'To everyone on the server' }).waitFor();
+      for (let i = 0; i < 50 && texts.filter(x => x.html === 'server restarts soon').length < 2; i++) await page.waitForTimeout(100);
+      assert.deepEqual(texts.filter(x => x.html === 'server restarts soon').map(x => x.who).sort(), ['admin', 'bob'], 'the root reaches everyone');
+      assert.deepEqual(texts.filter(x => x.html !== 'server restarts soon'), [{ who: 'admin', html: 'dinner &lt;now&gt;', trees: [games] }], 'only people in the tree, and nothing cancelled');
+      assert.equal(await sent.count(), 1, 'once in the own log');
+
+      // From someone else: in the chat of the channel you are in, with where it went
+      admin.sendText({ trees: [0] }, 'maintenance tonight');
+      const incoming = page.locator('.chat .msg', { hasText: 'maintenance tonight' });
+      await incoming.locator('.tree', { hasText: 'To everyone on the server' }).waitFor();
+      assert.equal(await incoming.locator('.react').count(), 0, 'no reactions: they would reach only this channel');
+
+      // Refused by the server after the dialog was opened, then greyed out in the menu
+      dialog = await open(games, treeEntry);
+      await dialog.getByLabel('Message').fill('too late');
+      const rules = new Promise<ChannelAcl>(res => { const off = admin.on('acl', a => { if (a.channelId === games) { off(); res(a); } }); });
+      admin.queryAcl(games);
+      const before = await within(rules, 'ACL of Games');
+      admin.saveAcl({ ...before, acls: [...before.acls, { applyHere: true, applySubs: false, inherited: false, userId: null, group: 'all', grant: 0, deny: PERM.TextMessage }] });
+      await page.waitForTimeout(1500);
+      await page.keyboard.press('Enter');
+      await page.locator('.chat .system', { hasText: 'You do not have permission for Text message in Games' }).waitFor();
+      await page.locator('.row.channel[data-channel="0"] .name').click();
+      await page.locator(`.row.channel[data-channel="${games}"] .name`).click({ button: 'right' });
+      const greyed = page.getByRole('menuitem', { name: treeEntry });
+      await greyed.waitFor();
+      for (let i = 0; i < 30 && !(await greyed.isDisabled()); i++) await page.waitForTimeout(100);
+      assert.ok(await greyed.isDisabled());
+      assert.equal(await greyed.getAttribute('title'), 'You may not send text messages in this channel');
+      await page.keyboard.press('Escape');
+      admin.saveAcl(before);
+      for (const off of offs) off();
+      admin.joinChannel(lobby.id);
+      await page.waitForTimeout(1500);
+      console.log('ok: a message to a channel with its subchannels, and to everyone from the root');
+    }
+
     // The channel list is resizable (from its right edge)
     const sideBox = (await page.locator('aside.sidebar').boundingBox())!;
     const sideHandle = (await page.locator('aside.sidebar .resize').boundingBox())!;
@@ -3056,6 +3126,10 @@ try {
     const voiceChannel = await page.locator('.me .who span').textContent();
     await notesRow.locator('.name').click();
     await page.locator('.chat h1', { hasText: 'notes' }).waitFor();
+    await notesRow.locator('.name').click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Copy channel name' }).waitFor();
+    assert.equal(await page.getByRole('menuitem', { name: 'Send message to channel' }).count(), 0, 'a text channel is written to in its chat');
+    await page.keyboard.press('Escape');
     assert.equal(await page.locator('.me .who span').textContent(), voiceChannel, 'opening a text channel does not join it');
     const sent = bobGets('text channel message', m => m.type === TEXT.msg);
     await page.locator('.chat .composer [contenteditable]').fill('text hello');

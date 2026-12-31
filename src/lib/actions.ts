@@ -151,6 +151,11 @@ export function channelMenu(c: Channel): MenuItem[] {
       label: t('menu.sendToChannel'), disabled: no(PERM.TextMessage),
       action: () => (ui.channelMessage = { id: c.id, server: session.server?.id ?? '' })
     }]),
+    ...(session.isText(c.id) ? [] : [{
+      label: c.id === 0 ? t('menu.sendToAll') : t('menu.sendToTree'), disabled: no(PERM.TextMessage),
+      title: no(PERM.TextMessage) ? t('menu.sendToTreeDenied') : undefined,
+      action: () => (ui.treeMessage = { id: c.id, server: session.server?.id ?? '' })
+    }]),
   ];
   return [
     { header: true, label: c.name || t('userBar.root') },

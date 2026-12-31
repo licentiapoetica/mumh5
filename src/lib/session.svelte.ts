@@ -65,6 +65,9 @@ async function isDigest(hash: Uint8Array | null | undefined, bytes: Uint8Array):
 // A chat view is a channel ("ch:<id>") or a direct conversation with a user ("dm:<session>").
 export type ViewKey = `ch:${number}` | `dm:${number}`;
 
+// Where a message to a channel and its subchannels went. The name as it was then; all: the whole server
+export interface SentTree { all: boolean; name: string }
+
 export interface ChatEntry {
   id: number;
   kind: 'text' | 'system';
@@ -79,6 +82,7 @@ export interface ChatEntry {
   ref?: string;
   reactions: Reaction[];
   historyId?: string;
+  tree?: SentTree;
 }
 
 // A file being read before it is announced
@@ -1364,7 +1368,7 @@ export class Session {
     const render: (raw: string, hosts: string[], inlineImages?: boolean) => ReturnType<typeof renderIncoming> = renderIncoming;
     if (!currentChatMessage(message.time, Date.now(), historyHours(store.settings.chatHistoryHours) * 60 * 60 * 1000) || this.logs[key]?.some(e => e.historyId === message.id)) return;
     this.push(key, { kind: 'text', author: message.author, authorSession: null, authorIdentity: message.authorIdentity, self: message.self,
-      ref: messageRef(message.raw), ...render(message.raw, store.trustedHosts, true) },
+      ref: message.tree ? undefined : messageRef(message.raw), tree: message.tree, ...render(message.raw, store.trustedHosts, true) },
       { time: message.time, quiet: true, historyId: message.id, reactions: message.reactions && copyReactions(message.reactions) });
   }
 
@@ -1404,14 +1408,17 @@ export class Session {
     const sender = msg.actor != null ? client.users.get(msg.actor) : undefined;
     let key: string;
     if (msg.actor == null) key = this.view;
-    else if (msg.channels.length || msg.trees.length) key = `ch:${msg.channels[0] ?? self?.channelId ?? 0}`;
+    // Sent to a tree: it is ours through the channel we are in, whichever channel it names
+    else if (msg.trees.length) key = `ch:${self?.channelId ?? 0}`;
+    else if (msg.channels.length) key = `ch:${msg.channels[0]}`;
     else key = `dm:${msg.actor}`;
 
     const rendered = renderIncoming(msg.html, store.trustedHosts, msg.actor != null);
     if (msg.actor == null) {
       this.push(key, { kind: 'system', author: '', authorSession: null, self: false, ...rendered });
     } else {
-      this.push(key, { kind: 'text', author: sender ? store.displayName(sender) : `#${msg.actor}`, authorSession: msg.actor, self: false, ref: messageRef(msg.html), ...rendered }, { raw: msg.html });
+      this.push(key, { kind: 'text', author: sender ? store.displayName(sender) : `#${msg.actor}`, authorSession: msg.actor, self: false,
+        ...(msg.trees.length ? { tree: this.sentTree(msg.trees) } : { ref: messageRef(msg.html) }), ...rendered }, { raw: msg.html });
     }
   }
 
@@ -1747,6 +1754,26 @@ export class Session {
     const rendered = renderIncoming(html, store.trustedHosts, true);
     this.push(key, { kind: 'text', author: client.self ? store.displayName(client.self) : '', authorSession: client.session, self: true, ref: messageRef(html), ...rendered });
     chatHistory.record(this, key, html, this.logs[key].find(e => e.id === entryId));
+    return true;
+  }
+
+  private sentTree(ids: number[]): SentTree {
+    return { all: ids.includes(0), name: ids.map(id => this.channel(id)?.name ?? `#${id}`).join(', ') };
+  }
+
+  // Sends HTML to a channel and everything below it. It shows in the chat of the channel you are in,
+  // as it does for the readers, and that chat is opened so a refusal shows there too. No reactions:
+  // they go to the people of one channel. Murmur leaves out subchannels where you lack Text message,
+  // with all below them, and does not say so.
+  sendTree(id: number, html: string): boolean {
+    const client = this.client, self = client?.self;
+    if (!client || !self || this.status !== 'connected') return false;
+    client.sendText({ trees: [id] }, html);
+    sounds.play('messageSent');
+    const key: ViewKey = `ch:${self.channelId}`;
+    if (this.view !== key) this.selectView(key);
+    this.push(key, { kind: 'text', author: store.displayName(self), authorSession: client.session, self: true, tree: this.sentTree([id]),
+      ...renderIncoming(html, store.trustedHosts, true) }, { raw: html });
     return true;
   }
 

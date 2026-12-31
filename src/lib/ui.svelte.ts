@@ -54,6 +54,8 @@ class Ui {
   prompt = $state<PromptRequest | null>(null);
   // Write to a voice channel you are not in (it has no chat of its own)
   channelMessage = $state<{ id: number; server: string } | null>(null);
+  // Write to a channel including its subchannels; the root means everyone
+  treeMessage = $state<{ id: number; server: string } | null>(null);
   sendFiles = $state.raw<SendFilesRequest | null>(null);
   cert = $state<CertRequest | null>(null);
   settingsOpen = $state(false);

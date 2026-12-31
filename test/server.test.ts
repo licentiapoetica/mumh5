@@ -470,6 +470,81 @@ test('file announcements with a preview pass the server as they are', { skip: !t
   }
 });
 
+test('a message to a channel and its subchannels: who gets it, and what a denied subchannel does', { skip: !target || !process.env.MUMBLE_SUPERUSER_PASSWORD }, async () => {
+  const su = await connect('SuperUser', process.env.MUMBLE_SUPERUSER_PASSWORD);
+  const stamp = Date.now() % 100000;
+  // The sender stays in the root, outside the tree
+  const sender = await connect(`treeS${stamp}`);
+  const inTop = await connect(`treeA${stamp}`), inSub = await connect(`treeB${stamp}`), inDeep = await connect(`treeC${stamp}`), outside = await connect(`treeD${stamp}`);
+  const readers = [inTop, inSub, inDeep, outside];
+  const got = new Map(readers.concat(sender).map(c => [c, [] as { html: string; trees: number[]; channels: number[]; sessions: number[] }[]]));
+  for (const [c, list] of got) c.on('text', m => list.push(m));
+  const made: number[] = [];
+  // Texts and rules are paced, so a ping alone could overtake them
+  const handled = async (c: MumbleClient) => {
+    while (c.queued) await new Promise(r => setTimeout(r, 50));
+    await c.flushed();
+  };
+  const make = async (parent: number, name: string) => {
+    const id = until<number>(res => { const off = su.on('channel', c => { if (c.name === name && c.parent === parent) { off(); res(c.id); } }); });
+    su.createChannel(parent, name);
+    made.push(await id);
+    return id;
+  };
+  const enter = async (c: MumbleClient, id: number) => {
+    c.joinChannel(id);
+    await until<void>(res => { const look = () => { if (su.users.get(c.session!)?.channelId === id) { off(); res(); } }; const off = su.on('user', look); look(); });
+  };
+  // Who got the message, once the server has handled everything sent before
+  const reached = async (tree: number, html: string) => {
+    sender.sendText({ trees: [tree] }, html);
+    await handled(sender);
+    await Promise.all(readers.map(r => r.flushed()));
+    return readers.map(r => got.get(r)!.filter(m => m.html === html).length);
+  };
+  try {
+    const top = await make(0, `tree-${stamp}`), sub = await make(top, 'sub'), deep = await make(sub, 'deep'), other = await make(0, `other-${stamp}`);
+    await enter(inTop, top);
+    await enter(inSub, sub);
+    await enter(inDeep, deep);
+    await enter(outside, other);
+
+    assert.deepEqual(await reached(top, 'to the tree'), [1, 1, 1, 0], 'the channel and nested subchannels, nobody else');
+    const m = got.get(inDeep)!.at(-1)!;
+    assert.deepEqual([m.trees, m.channels, m.sessions], [[top], [], []], 'the reader learns which tree it went to');
+    assert.deepEqual(await reached(0, 'to everyone'), [1, 1, 1, 1], 'from the root it reaches every channel');
+    assert.equal(got.get(sender)!.length, 0, 'the sender gets no copy');
+
+    // Not allowed in a subchannel: it and what is below are left out, and the server says nothing
+    const denials: number[] = [];
+    sender.on('permissionDenied', d => denials.push(d.channelId ?? -1));
+    const deny = async (id: number) => {
+      const acl = until<ChannelAcl>(res => { const off = su.on('acl', a => { if (a.channelId === id) { off(); res(a); } }); });
+      su.queryAcl(id);
+      const rules = await acl;
+      su.saveAcl({ ...rules, acls: [...rules.acls.filter(r => !r.inherited),
+        { applyHere: true, applySubs: false, inherited: false, userId: null, group: 'all', grant: 0, deny: PERM.TextMessage }] });
+      await handled(su);
+    };
+    await deny(sub);
+    const direct = until<number | null>(res => { const off = sender.on('permissionDenied', d => { off(); res(d.channelId); }); });
+    sender.sendText({ channels: [sub] }, 'straight to it');
+    assert.equal(await direct, sub, 'the rule holds for a message to that channel alone');
+    denials.length = 0;
+    assert.deepEqual(await reached(top, 'around the denied one'), [1, 0, 0, 0], 'deep is left out too, although it would allow it');
+    assert.deepEqual(denials, [], 'without a word from the server');
+
+    // Not allowed in the channel itself: refused as a whole
+    await deny(top);
+    assert.deepEqual(await reached(top, 'refused'), [0, 0, 0, 0]);
+    assert.deepEqual(denials, [top]);
+  } finally {
+    for (const id of made.filter(id => su.channels.get(id)?.parent === 0)) su.removeChannel(id);
+    await handled(su);
+    for (const c of [su, sender, ...readers]) c.disconnect();
+  }
+});
+
 test('a poke reaches one person as a private message with its marker intact', { skip: !target }, async () => {
   const alice = await connect('pokeA' + Date.now() % 1000);
   const bob = await connect('pokeB' + Date.now() % 1000);
