@@ -384,7 +384,11 @@
 
 {#if visible && self && videoOnly}
   <section class="stage solo" aria-label={t('stage.voiceChannel')} bind:this={stage}>
-    {#each withSound as w (w.session)}<audio use:media={w.stream} use:loud autoplay></audio>{/each}
+    {#each withSound as w (w.session)}
+      <!-- The sound of streams you chose to watch -->
+      <!-- svelte-ignore a11y_autoplay -->
+      <audio use:media={w.stream} use:loud autoplay></audio>
+    {/each}
     {#if focused}
       {@render spot()}
       {#if strip.length}<div class="strip-box" bind:offsetHeight={stripHeight}>{@render tiles()}</div>{/if}
@@ -439,7 +443,11 @@
       </button>
     </header>
 
-    {#each withSound as w (w.session)}<audio use:media={w.stream} use:loud autoplay></audio>{/each}
+    {#each withSound as w (w.session)}
+      <!-- The sound of streams you chose to watch -->
+      <!-- svelte-ignore a11y_autoplay -->
+      <audio use:media={w.stream} use:loud autoplay></audio>
+    {/each}
 
     {#if focused && focus != null && !collapsed}{@render spot()}{/if}
 
