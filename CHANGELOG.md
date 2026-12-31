@@ -13,6 +13,7 @@ All notable changes to mumh5. Versions follow the `version` in `package.json`.
 - Browser version: `MUMH5_DEFAULT_SERVER` (also in `docker-compose.yml`) puts one server into the saved servers of every visitor on their first visit. Removing it sticks; the first connect asks for a name.
 - Emoji reactions on messages, in channels, text channels and direct messages: the button that appears on a message (or a tap on phones, or Add reaction in its right-click menu) opens the emoji picker, and a click on a reaction adds or takes back yours. They reach other mumh5 users as plugin data, so the Mumble desktop client does not show them, and they are not kept after leaving, in text channels either.
 - A button in the chat that jumps to the newest message, shown while you are scrolled up.
+- The channel list shows who listens to a channel from another one, with an ear and a paler name under the channel. They do not count as people in it.
 - Roles and members shows when a registered person was last seen and in which channel, or that they are online. Unknown values say so, and a deleted channel is not named.
 - Roles and members can rename a registration, online or not. The name shown afterwards is the server's, so a taken or invalid name is reported instead of looking successful.
 - Passwords and keys, in a server's right-click menu: the channel passwords and access keys saved for that server, hidden until you show one, and each can be removed. Removing one applies at once, also while connected.

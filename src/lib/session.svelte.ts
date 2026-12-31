@@ -244,6 +244,16 @@ export class Session {
       .map(u => ({ ...u }));
   }
 
+  // People who listen to a channel from another one. They are not in it, so nothing counts them.
+  listenersOf(channelId: number): User[] {
+    void this.tick;
+    if (!this.client) return [];
+    return [...this.client.users.values()]
+      .filter(u => u.listening.has(channelId) && u.channelId !== channelId)
+      .sort((a, b) => store.displayName(a).localeCompare(store.displayName(b)))
+      .map(u => ({ ...u }));
+  }
+
   allUsers(): User[] {
     void this.tick;
     return this.client ? [...this.client.users.values()].sort((a, b) => store.displayName(a).localeCompare(store.displayName(b))).map(u => ({ ...u })) : [];
@@ -343,10 +353,27 @@ export class Session {
     return n;
   }
 
+  // Channels with someone to show, in them or listening, there or further down
+  private occupied(): Set<number> {
+    void this.tick;
+    const found = new Set<number>();
+    const channels = this.client?.channels;
+    for (const u of this.client?.users.values() ?? []) {
+      for (const at of [u.channelId, ...u.listening]) {
+        let id: number | null | undefined = at;
+        while (id != null && !found.has(id)) {
+          found.add(id);
+          id = channels?.get(id)?.parent;
+        }
+      }
+    }
+    return found;
+  }
+
   // Collapsed by default; channels with people in them open up, like the desktop client
   isExpanded(id: number): boolean {
     if (id === 0) return true;
-    return this.expanded[id] ?? this.subtreeUserCount(id) > 0;
+    return this.expanded[id] ?? this.occupied().has(id);
   }
 
   toggleExpanded(id: number): void {
@@ -356,9 +383,10 @@ export class Session {
   // Empty channels keep the default when collapsing, so they still open once someone joins
   setAllExpanded(open: boolean): void {
     const all: Record<number, boolean> = {};
+    const occupied = this.occupied();
     for (const id of this.client?.channels.keys() ?? []) {
       if (open) all[id] = true;
-      else if (id !== 0 && this.subtreeUserCount(id) > 0) all[id] = false;
+      else if (id !== 0 && occupied.has(id)) all[id] = false;
     }
     this.expanded = all;
   }
@@ -368,18 +396,11 @@ export class Session {
     void this.tick;
     const client = this.client;
     if (!client) return false;
-    const withPeople = new Set<number>();
-    for (const u of client.users.values()) {
-      let id: number | null | undefined = u.channelId;
-      while (id != null && !withPeople.has(id)) {
-        withPeople.add(id);
-        id = client.channels.get(id)?.parent;
-      }
-    }
-    const collapsible = new Set(withPeople);
+    const occupied = this.occupied();
+    const collapsible = new Set(occupied);
     for (const c of client.channels.values()) if (c.parent != null) collapsible.add(c.parent);
     collapsible.delete(0);
-    return [...collapsible].every(id => this.expanded[id] ?? withPeople.has(id));
+    return [...collapsible].every(id => this.expanded[id] ?? occupied.has(id));
   }
 
   // What the server told us about itself, for the server information dialog
