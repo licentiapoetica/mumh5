@@ -28,7 +28,9 @@
   let { channel, depth = 0, last = true, onnavigate }: { channel: Channel; depth?: number; last?: boolean; onnavigate: () => void } = $props();
 
   const users = $derived(session.usersIn(channel.id));
+  const listeners = $derived(session.listenersOf(channel.id));
   const children = $derived(session.childrenOf(channel.id));
+  const filled = $derived(children.length > 0 || users.length > 0 || listeners.length > 0);
   const expanded = $derived(session.isExpanded(channel.id));
   const here = $derived(session.self?.channelId === channel.id);
   // Read and written without joining: a click opens its chat
@@ -209,7 +211,7 @@
   type Zone = 'before' | 'after' | 'into';
   let zone = $state<Zone | null>(null);
   const dragging = $derived(drag.item?.kind === 'channel' && drag.item.id === channel.id);
-  const open = $derived(expanded && (children.length > 0 || users.length > 0));
+  const open = $derived(expanded && filled);
   const lines = $derived(store.settings.treeLines);
 
   function intoAllowed(): boolean {
@@ -308,10 +310,10 @@
     ondragleave={onDragLeave}
     ondrop={onDrop} bind:this={rowEl}
     onmouseenter={hoverRow} onmousemove={trackPointer} onmouseleave={leaveRow}>
-    {#if lines && depth > 0}<span class="branch" class:end={last} class:leaf={!children.length && !users.length}></span>{/if}
+    {#if lines && depth > 0}<span class="branch" class:end={last} class:leaf={!filled}></span>{/if}
     {#if lines && open}<span class="stem" class:from-root={channel.id === 0}></span>{/if}
     <!-- Root is always open, so it has a node like a root commit instead of a caret -->
-    {#if channel.id !== 0 && (children.length || users.length)}
+    {#if channel.id !== 0 && filled}
       <button class="caret" class:collapsed={!expanded} onclick={() => session.toggleExpanded(channel.id)}
         aria-label={expanded ? t('tree.collapse') : t('tree.expand')} aria-expanded={expanded}>
         <svg width="10" height="10" viewBox="0 0 10 10"><path d="M2 3l3 4 3-4" fill="none" stroke="currentColor" stroke-width="1.6" /></svg>
@@ -376,14 +378,14 @@
     </div>
   {/if}
 
-  {#if users.length && expanded}
+  {#if (users.length || listeners.length) && expanded}
     <!-- The people under a channel belong to its drop target, so there is more to aim at -->
     <ul class="users" class:into={zone === 'into'} role="presentation"
       ondragover={e => onDragOver(e, 'into')} ondragleave={onDragLeave} ondrop={e => onDrop(e, 'into')}>
       {#each users as u, i (u.session)}
         {@const isSelf = u.session === session.self?.session}
         {@const mark = voiceMark(u)}
-        {@const lastRow = i === users.length - 1 && !children.length}
+        {@const lastRow = i === users.length - 1 && !listeners.length && !children.length}
         {@const clicks = clickOrDouble(
           el => openProfile(u.session, el),
           () => { if (!isSelf) { session.selectView(`dm:${u.session}`); onnavigate(); } }
@@ -424,6 +426,21 @@
             {#if u.comment ? stripProfileMarks(u.comment) : u.commentHash}<span class="state slot" title={t('tree.hasDescription')}><Icon name="message" size={12} /></span>{/if}
             {#if u.prioritySpeaker}<span class="state" title={t('profile.priority')}><Icon name="channel" size={14} /></span>{/if}
             {#if u.recording}<span class="rec" title={t('profile.recording')}>REC</span>{/if}
+          </button>
+          {#if lines && !lastRow}<span class="trunk person"></span>{/if}
+        </li>
+      {/each}
+      <!-- They are in another channel, where they can be dragged and selected; here only the ear and a paler name -->
+      {#each listeners as u, i (u.session)}
+        {@const lastRow = i === listeners.length - 1 && !children.length}
+        <li>
+          <button class="row user listener" data-menu-row style:padding-left="{40 + depth * 14}px"
+            title={t('tree.listening', { name: store.displayName(u) })}
+            onclick={e => openProfile(u.session, e.currentTarget)}
+            oncontextmenu={e => menu.show(e, userMenu(u))}>
+            {#if lines}<span class="branch person" class:end={lastRow}></span>{/if}
+            <span class="state ear"><Icon name="ear" size={16} /></span>
+            <span class="label">{store.displayName(u)}</span>
           </button>
           {#if lines && !lastRow}<span class="trunk person"></span>{/if}
         </li>
@@ -526,6 +543,9 @@
   .state.admin { color: var(--danger); }
   .state.face { flex: none; width: 22px; height: 22px; align-items: center; justify-content: center; }
   .state.face:not(.admin) { color: var(--text); }
+  .state.ear { flex: none; width: 22px; justify-content: center; }
+  .listener:not(:hover) { color: var(--text-faint); }
+  .listener .label { font-style: italic; }
   .state.slot { flex: none; width: 14px; justify-content: center; }
   /* The padding is its hover area; the margin keeps the icon itself in the column */
   .state.sharing { color: var(--speaking); padding: 3px; margin: 0 -3px; transition: background 100ms var(--ease); }

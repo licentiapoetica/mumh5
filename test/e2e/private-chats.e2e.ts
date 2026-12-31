@@ -23,7 +23,7 @@ try {
       position: id, temporary: false, links: new Set(), maxUsers: 0, canEnter: true });
     // The first tab is the channel you are in
     client.users.set(1, { session: 1, name: 'test', userId: null, channelId: 5, mute: false, deaf: false, suppress: false, selfMute: false, selfDeaf: false,
-      prioritySpeaker: false, recording: false, comment: '', commentHash: null, chosenName: '', displayName: '', texture: null, textureHash: null, hash: '' });
+      prioritySpeaker: false, recording: false, comment: '', commentHash: null, chosenName: '', displayName: '', texture: null, textureHash: null, hash: '', listening: new Set() });
     client.session = 1;
     session.client = client;
     session.server = { id: 'fixture', label: 'Test server', host: 'localhost', port: 64738, username: 'test', password: '' };

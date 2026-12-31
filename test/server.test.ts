@@ -923,6 +923,49 @@ test('last seen and last channel: UTC, kept after leaving, a deleted channel bec
   }
 });
 
+test('listening to channels: told to people who were there and who come later, forgotten with the channel', { skip: !target || !superPw, timeout: 60000 }, async () => {
+  const tag = Date.now() % 100000;
+  const su = await connect('SuperUser', superPw);
+  const listener = await connect(`ear${tag}`);
+  let late: MumbleClient | undefined;
+  const poll = (ok: () => boolean) => until<void>(res => {
+    const t = setInterval(() => { if (ok()) { clearInterval(t); res(); } }, 25);
+  }, 8000);
+  const names = [`ear-a${tag}`, `ear-b${tag}`];
+  const byName = (name: string) => [...su.channels.values()].find(c => c.name === name);
+  const heard = (c: MumbleClient) => [...c.users.get(listener.session!)?.listening ?? []].sort((x, y) => x - y);
+  const same = (c: MumbleClient, ids: number[]) => heard(c).join() === ids.join();
+  try {
+    for (const name of names) su.createChannel(0, name);
+    await poll(() => names.every(n => byName(n) && listener.channels.has(byName(n)!.id)));
+    const ids = names.map(n => byName(n)!.id).sort((x, y) => x - y);
+    listener.send('UserState', { session: listener.session, listening_channel_add: ids });
+    await poll(() => same(su, ids));
+    assert.equal(su.users.get(listener.session!)!.channelId, listener.self!.channelId, 'still where they were');
+
+    // Someone who connects afterwards hears about it as well
+    late = await connect(`late${tag}`);
+    await poll(() => same(late!, ids));
+
+    listener.send('UserState', { session: listener.session, listening_channel_remove: [ids[0]] });
+    await poll(() => same(su, [ids[1]]) && same(late!, [ids[1]]));
+
+    su.removeChannel(ids[1]);
+    await poll(() => !su.channels.has(ids[1]) && !late!.channels.has(ids[1]));
+    assert.deepEqual([heard(su), heard(late)], [[], []]);
+
+    listener.send('UserState', { session: listener.session, listening_channel_add: [ids[0]] });
+    await poll(() => same(su, [ids[0]]));
+    const session = listener.session!;
+    listener.disconnect();
+    await poll(() => !su.users.has(session));
+  } finally {
+    for (const name of names) { const c = byName(name); if (c) su.removeChannel(c.id); }
+    await su.flushed();
+    for (const c of [listener, late, su]) c?.disconnect();
+  }
+});
+
 test('roles: enforced by the server, readable by everyone, keys grant them, members cannot forge them', { skip: !target || !superPw, timeout: 60000 }, async () => {
   const tag = Date.now() % 100000;
   const su = await connect('SuperUser', superPw);

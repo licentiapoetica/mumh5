@@ -8,12 +8,13 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { createHash, randomBytes } from 'node:crypto';
 import http from 'node:http';
+import tls from 'node:tls';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { zipSync } from 'fflate';
 import { readAudioPack } from '../../src/core/audio-pack.ts';
-import { createCodec } from '../../src/core/proto.ts';
+import { createCodec, FrameReader } from '../../src/core/proto.ts';
 import { encodeVoice, decodeVoice, type VoicePacket } from '../../src/core/voice-packet.ts';
 import { MumbleClient, PERM, type ChannelAcl } from '../../src/core/client.ts';
 import { bannerMark, parseBanner } from '../../src/core/banner.ts';
@@ -51,6 +52,32 @@ function headless(username: string, password = ''): Promise<MumbleClient> {
   });
   client.connect(t, { username, password, os: 'test' });
   return new Promise((res, rej) => { client.on('synced', () => res(client)); client.on('close', rej); });
+}
+
+// Just enough of a Mumble server with a password: the test server has none, and here every login is counted
+async function passwordServer(right: string) {
+  const codec = createCodec(), id = generateIdentity('Locked');
+  const tried: string[] = [];
+  const sockets = new Set<tls.TLSSocket>();
+  const server = tls.createServer({ cert: id.certPem, key: id.keyPem }, socket => {
+    sockets.add(socket);
+    const reader = new FrameReader();
+    socket.on('error', () => {});
+    socket.on('close', () => sockets.delete(socket));
+    socket.on('data', (chunk: Buffer) => reader.push(chunk, (type, body) => {
+      const m = codec.decode(type, body);
+      if (m?.name === 'Ping') return void socket.write(codec.encode('Ping', { timestamp: m.msg.timestamp }));
+      if (m?.name !== 'Authenticate') return;
+      const password = m.msg.password ?? '';
+      tried.push(password);
+      if (password !== right) return void socket.end(codec.encode('Reject', { type: 4, reason: 'Invalid server password' }));
+      socket.write(codec.encode('ChannelState', { channel_id: 0, name: 'Locked' }));
+      socket.write(codec.encode('UserState', { session: 1, name: m.msg.username, channel_id: 0 }));
+      socket.write(codec.encode('ServerSync', { session: 1, max_bandwidth: 72000 }));
+    }));
+  }).listen(0, '127.0.0.1');
+  await new Promise<void>(r => server.once('listening', r));
+  return { port: (server.address() as { port: number }).port, tried, close: () => { for (const s of sockets) s.destroy(); server.close(); } };
 }
 
 // Noisy PNG, no image library needed. Noise keeps the JPEG preview big enough (over the
@@ -2329,6 +2356,53 @@ try {
     await bobSees('linked room removed', () => !chByName('Linked Room'));
     console.log('ok: channel links');
 
+    // Listeners: shown at every channel they listen to, apart from the people in it and not counted
+    for (const name of ['Heard One', 'Heard Two']) admin.createChannel(0, name);
+    await bobSees('channels to listen to', () => !!chByName('Heard One') && !!chByName('Heard Two'));
+    const heardOne = chByName('Heard One')!.id, heardTwo = chByName('Heard Two')!.id;
+    const nodeOf = (id: number) => page.locator('li', { has: page.locator(`:scope > .channel[data-channel="${id}"]`) });
+    const listenerAt = (id: number) => nodeOf(id).locator('.user.listener');
+    const listen = (add: number[], remove: number[] = []) =>
+      bob.send('UserState', { session: bob.session, listening_channel_add: add, listening_channel_remove: remove });
+    listen([heardOne, heardTwo]);
+    for (const id of [heardOne, heardTwo]) {
+      await listenerAt(id).waitFor();
+      assert.equal(await listenerAt(id).getAttribute('title'), 'bob listens to this channel without being in it');
+      assert.equal(await nodeOf(id).locator('.user:not(.listener)').count(), 0, 'nobody is in the channel');
+    }
+    if (shots) await page.screenshot({ path: path.join(shots, 'listeners.png') });
+    // Also in the channel alice is in; the voice tiles (shown on narrower windows) stay the people inside
+    const own = aliceChannel();
+    listen([own]);
+    await listenerAt(own).waitFor();
+    const inside = [...bob.users.values()].filter(u => u.channelId === own).length;
+    await page.setViewportSize({ width: 900, height: 800 });
+    await page.locator('.stage .tile', { hasText: 'alice' }).waitFor();
+    assert.equal(await page.locator('.stage .tile').count(), inside, 'a tile for each person inside');
+    assert.equal(await page.locator('.stage .tile', { hasText: 'bob' }).count(), 0, 'no voice tile for a listener');
+    await page.setViewportSize({ width: 1280, height: 800 });
+    listen([], [own]);
+    await listenerAt(own).waitFor({ state: 'detached' });
+    // Closed, the channel shows how many people are inside: none
+    await nodeOf(heardOne).getByRole('button', { name: 'Collapse' }).click();
+    await listenerAt(heardOne).waitFor({ state: 'detached' });
+    assert.equal(await nodeOf(heardOne).locator('.count').count(), 0, 'listeners are not counted');
+    await nodeOf(heardOne).getByRole('button', { name: 'Expand' }).click();
+    await listenerAt(heardOne).waitFor();
+    listen([], [heardOne]);
+    await listenerAt(heardOne).waitFor({ state: 'detached' });
+    assert.equal(await listenerAt(heardTwo).count(), 1, 'the other one stays');
+    // Someone who listens and leaves the server is gone from the list
+    const ear = await headless('ear');
+    ear.send('UserState', { session: ear.session, listening_channel_add: [heardOne] });
+    await listenerAt(heardOne).waitFor();
+    ear.disconnect();
+    await listenerAt(heardOne).waitFor({ state: 'detached' });
+    for (const id of [heardOne, heardTwo]) admin.removeChannel(id);
+    await bobSees('channels removed', () => !chByName('Heard One') && !chByName('Heard Two'));
+    await page.locator('.user.listener').waitFor({ state: 'detached' });
+    console.log('ok: listeners in the channel list');
+
     // Roles: permission, look, member and access key in one dialog, enforced by the server
     const carol = await headless('carol');
     // Registering asks first, and only the confirmation sends it
@@ -3889,6 +3963,71 @@ try {
     await rest.getByRole('button', { name: 'Done', exact: true }).click();
     admin.removeChannel(roomId()!);
     console.log('ok: saved passwords and keys listed, shown one at a time and removed');
+  }
+
+  // ─── A server that refuses the password ──────────────────────────────────
+  {
+    const locked = await passwordServer('open sesame');
+    const saved = (label: string) => page.evaluate(l => (JSON.parse(localStorage.getItem('mumh5.servers') ?? '[]') as { label: string; password: string }[]).find(s => s.label === l)?.password, label);
+    const addServer = async (label: string, port: string | number, username: string) => {
+      await page.getByTitle('Add a server').click();
+      const d = page.getByRole('dialog', { name: 'Add a server' });
+      await d.getByLabel('Address').fill(label === 'Locked' ? '127.0.0.1' : host);
+      await d.getByLabel('Port').fill(String(port));
+      await d.getByLabel('Username').fill(username);
+      await d.getByLabel('Label').fill(label);
+      await d.getByRole('button', { name: 'Connect', exact: true }).click();
+    };
+    await addServer('Locked', locked.port, 'alice-l');
+    const ask = page.getByRole('dialog', { name: 'Password for Locked', exact: true });
+    await ask.getByText('This server needs a password.').waitFor();
+    // Escape leaves the start screen with the notice, and nothing connects by itself
+    await page.keyboard.press('Escape');
+    await ask.waitFor({ state: 'detached' });
+    await page.getByRole('heading', { name: 'The server refused the connection' }).waitFor();
+    await page.waitForTimeout(6000);
+    assert.deepEqual(locked.tried, ['']);
+    await page.getByRole('button', { name: 'Reconnect', exact: true }).click();
+    await ask.getByText('This server needs a password.').waitFor();
+    await ask.getByLabel('Password').fill('wrong one');
+    await ask.getByRole('button', { name: 'Connect', exact: true }).click();
+    await ask.getByText('The server did not accept the last password.').waitFor();
+    if (shots) await page.screenshot({ path: path.join(shots, 'login-password.png') });
+    assert.equal(await ask.getByLabel('Password').inputValue(), '');
+    assert.equal(await saved('Locked'), '', 'a wrong password is not saved');
+    await ask.getByLabel('Password').fill('open sesame');
+    await page.keyboard.press('Enter');
+    await page.locator('.rail .tile.live[aria-label^="Locked"]').waitFor();
+    assert.equal(await ask.count(), 0);
+    assert.deepEqual(locked.tried, ['', '', 'wrong one', 'open sesame']);
+    assert.equal(await saved('Locked'), 'open sesame');
+    // After a restart the saved one is used without asking
+    await page.locator('.rail .tile[aria-label^="Locked"]').click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Disconnect' }).click();
+    await page.reload();
+    await page.locator('.rail .tile[aria-label^="Locked"]').click();
+    await page.locator('.rail .tile.live[aria-label^="Locked"]').waitFor();
+    assert.deepEqual(locked.tried.slice(4), ['open sesame']);
+    await page.locator('.rail .tile[aria-label^="Locked"]').click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Disconnect' }).click();
+    locked.close();
+
+    // The real server refuses an account name instead; the text does not promise that a password helps
+    if (process.env.MUMBLE_SUPERUSER_PASSWORD) {
+      admin?.disconnect();
+      await addServer('Owner', port, 'SuperUser');
+      const own = page.getByRole('dialog', { name: 'Password for Owner', exact: true });
+      await own.getByText('may also belong to someone else').waitFor();
+      await own.getByLabel('Password').fill('not it');
+      await page.keyboard.press('Enter');
+      await own.getByText('The server did not accept the last password for the name SuperUser.').waitFor();
+      assert.equal(await saved('Owner'), '');
+      await own.getByLabel('Password').fill(process.env.MUMBLE_SUPERUSER_PASSWORD);
+      await page.keyboard.press('Enter');
+      await page.locator('.rail .tile.live[aria-label^="Owner"]').waitFor();
+      assert.equal(await saved('Owner'), process.env.MUMBLE_SUPERUSER_PASSWORD);
+    }
+    console.log('ok: a refused password is asked for again and saved once it works');
   }
   console.log('E2E PASSED');
 } catch (e) {
