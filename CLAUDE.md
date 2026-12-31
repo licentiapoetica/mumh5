@@ -131,7 +131,7 @@ Voice runs on one server at a time (where you last joined a channel); background
 - Murmur never limits what it buffers for a client: whatever a slow or stalled receiver has not read stays in the server's memory. Anything sending a lot must wait for the receiver, not only for the server.
 - Murmur drops PluginDataTransmission over 1000 bytes and rate limits it (measured: burst 15, then 4 per second, per sender, dropped silently); keep packets at 900 bytes and few.
 - Murmur gives the id of a removed channel to the next one created; anything kept per channel id must be dropped on ChannelRemove.
-- `UserList` (`src/core/registered.ts`): `last_seen` is UTC (`...Z`), set on connecting, changing channel and, a moment later, leaving. `last_channel` turns into 0 when that channel is deleted, so 0 does not mean the root channel.
+- `UserList` (`src/core/registered.ts`): `last_seen` is UTC (`...Z`), set on connecting, changing channel and, a moment later, leaving. `last_channel` turns into 0 when that channel is deleted, so 0 does not mean the root channel. An entry without a name deletes the registration. A rename to a taken name (case does not count) is not reported and not kept, but Murmur still announces it for the person online; sending the kept name again undoes that (`Session.renameRegistration`).
 - Murmur ignores a new name in UserState (no error). The account name changes only by reconnecting under another username, on the server entry; the free name is the display name.
 - Murmur never sends SuperUser (user id 0) PermissionQuery answers; treat SuperUser as allowed everything.
 - In ACLs, Write overrides denies. Grant test rights to one user (`$<certhash>` group), not `@all`.

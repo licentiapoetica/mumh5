@@ -607,6 +607,16 @@ export class MumbleClient extends Emitter<ClientEvents> {
     this.send('UserList', { users: [{ user_id: id }] });
   }
 
+  // Gives a registration another account name (needs Register on root). Never without a name, which
+  // would delete it. False when nothing was sent. The server answers only a name it does not allow;
+  // see Session.renameRegistration for one that is taken.
+  renameRegistration(id: number, name: string): boolean {
+    const wanted = name.trim();
+    if (!wanted) return false;
+    this.send('UserList', { users: [{ user_id: id, name: wanted }] });
+    return true;
+  }
+
   // Connection details of a user; the server decides how much we may see
   requestUserStats(session: number, statsOnly = false): void {
     this.send('UserStats', { session, stats_only: statsOnly });
