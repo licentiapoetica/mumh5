@@ -6,6 +6,7 @@
   import RoleIcon from './RoleIcon.svelte';
   import { registerPrompt } from '../lib/actions.ts';
   import { session } from '../lib/session.svelte.ts';
+  import { ui } from '../lib/ui.svelte.ts';
   import { makeRoleIcon } from '../lib/images.ts';
   import { PERM, type Channel, type ChannelAcl, type User } from '../core/client.ts';
   import { lastChannelName, lastChannelOf, type RegisteredUser } from '../core/registered.ts';
@@ -190,11 +191,32 @@
   });
   const seenDay = (at: number) => new Date(at).toLocaleDateString(dateLocale(), { dateStyle: 'short' });
 
+  const canRegister = $derived.by(() => {
+    void session.tick;
+    return session.can(0, PERM.Register) === true;
+  });
   // Not for yourself: it would end your own access
   const canUnregister = $derived.by(() => {
     void session.tick;
-    return !!chosen && chosen.id !== client?.self?.userId && session.can(0, PERM.Register) === true;
+    return canRegister && !!chosen && chosen.id !== client?.self?.userId;
   });
+
+  function rename(u: RegisteredUser) {
+    ui.prompt = {
+      title: t('roles.renameTitle', { name: u.name }), label: t('roles.accountName'), confirm: t('common.rename'), initial: u.name, required: true,
+      text: t('roles.renameText'),
+      onsubmit: async value => {
+        const name = value.trim();
+        // Another server may be shown by now
+        if (!name || name === u.name || session.client !== client) return;
+        error = '';
+        const result = await session.renameRegistration(u.id, name);
+        // The list shows the server's name either way
+        if (result === 'refused') error = t('roles.renameRefused', { name, old: u.name });
+        else if (result === 'unknown') error = t('roles.renameUnknown');
+      }
+    };
+  }
 
   function unregister(id: number) {
     confirming = null;
@@ -398,16 +420,19 @@
               </label>
             {/each}
           </div>
-          {#if canUnregister}
-            <div class="unregister">
-              {#if confirming === chosen.id}
+          {#if canRegister}
+            <div class="registration">
+              {#if canUnregister && confirming === chosen.id}
                 <p class="small">{t('roles.unregisterQuestion', { name: chosen.name })}</p>
                 <div class="row">
                   <button class="btn" onclick={() => (confirming = null)}>{t('common.keep')}</button>
                   <button class="btn danger" onclick={() => unregister(chosen!.id)}>{t('common.remove')}</button>
                 </div>
               {:else}
-                <button class="btn danger" onclick={() => (confirming = chosen!.id)}>{t('roles.unregister')}</button>
+                <div class="row">
+                  <button class="btn" onclick={() => rename(chosen!)}>{t('roles.rename')}</button>
+                  {#if canUnregister}<button class="btn danger" onclick={() => (confirming = chosen!.id)}>{t('roles.unregister')}</button>{/if}
+                </div>
               {/if}
             </div>
           {/if}
@@ -512,7 +537,7 @@
   .toggle { display: flex; align-items: center; gap: 8px; min-height: 40px; margin: 0; padding: 0 10px; background: var(--bg-2); border: 1px solid var(--line-strong); font-size: 14px; font-weight: 550; color: var(--text); }
   .toggle.on { border-color: var(--accent); }
   .toggle span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .unregister { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin-top: 18px; padding-top: 12px; border-top: 1px solid var(--line); }
+  .registration { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin-top: 18px; padding-top: 12px; border-top: 1px solid var(--line); }
   .keys { display: flex; flex-direction: column; gap: 8px; max-width: 720px; }
   .key { display: flex; flex-direction: column; min-width: 0; }
   code { font-family: var(--mono); font-size: 13px; overflow-wrap: anywhere; }

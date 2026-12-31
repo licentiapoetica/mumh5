@@ -45,9 +45,8 @@ function connectUdp(name: string): Promise<MumbleClient> {
   });
 }
 
-function connect(name: string, password = ''): Promise<MumbleClient> {
+function connect(name: string, password = '', id = generateIdentity(name)): Promise<MumbleClient> {
   const [host, port] = target!.split(':');
-  const id = generateIdentity(name);
   const client = new MumbleClient(codec);
   const transport: Transport = { onData: null, onClose: null, send: b => conn.send(b), close: () => conn.close() };
   const conn = openTls(host, Number(port || 64738), id.certPem, id.keyPem, {
@@ -725,6 +724,84 @@ test('removing a registration: the server forgets the id and gives it to the nex
     su.saveAcl(baseAcl);
     await aclOf();
     for (const c of [gone, next, su]) c.disconnect();
+  }
+});
+
+test('renaming a registration: at once, by id, and a taken name is not kept', { skip: !target || !superPw, timeout: 60000 }, async () => {
+  const tag = Date.now() % 100000;
+  const [first, second, renamed, offline, taken] = ['rena', 'renb', 'renc', 'rend', 'RENB'].map(n => n + tag);
+  const identity = generateIdentity(first);
+  const su = await connect('SuperUser', superPw);
+  const [person, other] = await Promise.all([connect(first, '', identity), connect(second)]);
+  const poll = (ok: () => boolean) => until<void>(res => {
+    const t = setInterval(() => { if (ok()) { clearInterval(t); res(); } }, 25);
+  }, 8000);
+  const aclOf = () => until<ChannelAcl>(res => {
+    const off = su.on('acl', x => { if (x.channelId === 0) { off(); res(x); } });
+    su.queryAcl(0);
+  }, 15000);
+  const listed = async (id: number) => (await until<RegisteredUser[]>(res => {
+    const off = su.on('userList', list => { off(); res(list); });
+    su.queryUserList();
+  })).find(u => u.id === id)?.name;
+  const baseAcl = await aclOf();
+  const ids: number[] = [];
+  let again: MumbleClient | undefined;
+  try {
+    su.register(person.self!.session);
+    await poll(() => person.self?.userId != null);
+    su.register(other.self!.session);
+    await poll(() => other.self?.userId != null);
+    const id = person.self!.userId!;
+    ids.push(id, other.self!.userId!);
+    const made = createRole(baseAcl, 'Renamed', `n${tag}`);
+    su.saveAcl(setMember(made.acl, made.group, id, true));
+    assert.deepEqual(roleMembers(await aclOf(), made.group), [id]);
+
+    // Without Register the server refuses
+    const denied = until<number>(res => { const off = other.on('permissionDenied', d => { off(); res(d.permission); }); });
+    other.renameRegistration(id, renamed);
+    assert.equal(await denied, PERM.Register);
+
+    // An entry without a name would delete the registration
+    assert.equal(su.renameRegistration(id, ''), false);
+    assert.equal(su.renameRegistration(id, ' \t '), false);
+    assert.equal(await listed(id), first);
+
+    // Online: everyone sees it at once, and nobody is disconnected
+    assert.equal(su.renameRegistration(id, renamed), true);
+    assert.equal(await listed(id), renamed);
+    await poll(() => person.self?.name === renamed && other.users.get(person.session!)?.name === renamed);
+    assert.equal(person.self!.userId, id);
+
+    // Taken, whatever the case: not kept, but announced for the person online until the kept name is sent
+    su.renameRegistration(id, taken);
+    assert.equal(await listed(id), renamed);
+    await poll(() => other.users.get(person.session!)?.name === taken);
+    su.renameRegistration(id, renamed);
+    await poll(() => other.users.get(person.session!)?.name === renamed);
+    assert.equal(await listed(id), renamed);
+
+    // Not allowed: refused with a denial, and nothing is announced
+    const invalid = until<void>(res => { const off = su.on('permissionDenied', () => { off(); res(); }); });
+    su.renameRegistration(id, 'no>name');
+    await invalid;
+    assert.equal(await listed(id), renamed);
+    assert.equal(person.self!.name, renamed);
+
+    // Offline, and the next login: the certificate counts, also under the first name
+    person.disconnect();
+    await poll(() => !su.users.has(person.session!));
+    su.renameRegistration(id, offline);
+    assert.equal(await listed(id), offline);
+    again = await connect(first, '', identity);
+    assert.deepEqual([again.self!.name, again.self!.userId], [offline, id]);
+    assert.deepEqual(roleMembers(await aclOf(), made.group), [id], 'groups go by id');
+  } finally {
+    for (const id of ids) su.removeRegistration(id);
+    su.saveAcl(baseAcl);
+    await aclOf();
+    for (const c of [person, other, again, su]) c?.disconnect();
   }
 });
 

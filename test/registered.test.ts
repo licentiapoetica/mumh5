@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createCodec } from '../src/core/proto.ts';
+import { createCodec, FrameReader } from '../src/core/proto.ts';
 import { MumbleClient, type Channel } from '../src/core/client.ts';
 import { lastChannelName, lastChannelOf, parseLastSeen, type RegisteredUser } from '../src/core/registered.ts';
 import { pickLocale } from '../src/core/i18n.ts';
@@ -26,6 +26,20 @@ test('the user list carries last seen and last channel, and tells missing values
     { id: 2, name: 'root', lastSeen: null, lastChannel: 0 },
     { id: 3, name: 'bare', lastSeen: null, lastChannel: null }
   ]);
+});
+
+test('a rename is never sent without a name, which would delete the registration', () => {
+  const client = new MumbleClient(codec);
+  const reader = new FrameReader();
+  const sent: any[] = [];
+  const transport: Transport = { onData: null, onClose: null, close: () => {},
+    send: b => reader.push(b, (id, body) => { const m = codec.decode(id, body); if (m?.name === 'UserList') sent.push(m.msg); }) };
+  client.connect(transport, { username: 'a', os: 'test' });
+  for (const blank of ['', ' ', '\t\n']) assert.equal(client.renameRegistration(5, blank), false);
+  assert.equal(client.renameRegistration(5, ' new '), true);
+  client.disconnect();
+  assert.equal(sent.length, 1);
+  assert.deepEqual([sent[0].users[0].user_id, sent[0].users[0].name], [5, 'new']);
 });
 
 test('last seen: only a full time with a zone is a date', () => {

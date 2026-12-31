@@ -1,4 +1,5 @@
 import { createCodec } from '../core/proto.ts';
+import type { RegisteredUser } from '../core/registered.ts';
 import { denialText } from './error-text.ts';
 import { MumbleClient, PERM, type Channel, type ChannelAcl, type User, type TextMessage } from '../core/client.ts';
 import { native, desktop, openTransport, relayTransport } from './native.ts';
@@ -1160,6 +1161,29 @@ export class Session {
     this.client?.queryUserList();
     // Takes the id out of the published roles and admins before someone else is given it
     this.refreshAdmins();
+  }
+
+  /** Renames a registration and reads the list again to see which name the server kept. */
+  async renameRegistration(id: number, name: string): Promise<'renamed' | 'refused' | 'unknown'> {
+    const client = this.client;
+    if (!client) return 'unknown';
+    const before = client.registeredNames.get(id);
+    if (!client.renameRegistration(id, name)) return 'refused';
+    // An answer to an earlier question would still have the old name
+    await client.flushed();
+    const list = await new Promise<RegisteredUser[] | null>(resolve => {
+      const done = (l: RegisteredUser[] | null) => { off(); clearTimeout(timer); resolve(l); };
+      const off = client.on('userList', done);
+      const timer = setTimeout(done, 8000, null);
+      client.queryUserList();
+    });
+    const kept = list?.find(u => u.id === id)?.name;
+    if (!kept) return 'unknown';
+    if (kept === name.trim() || (before != null && kept !== before)) return 'renamed';
+    // For a taken name Murmur keeps the registration but still announces the new name for someone
+    // online, who would go by another person's name until they reconnect. The old one again undoes it.
+    if ([...client.users.values()].some(u => u.userId === id && u.name !== kept)) client.renameRegistration(id, kept);
+    return 'refused';
   }
 
   // Servers without HTML remove the marker the chosen name travels in

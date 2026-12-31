@@ -2585,8 +2585,51 @@ try {
     await erinRow.getByText(/\d+\/\d+\/\d+/).waitFor();
     if (shots) await page.screenshot({ path: path.join(shots, 'members-last-seen.png') });
     await seenDlg.getByRole('button', { name: 'Cancel', exact: true }).click();
-    admin.removeRegistration(erinId);
     console.log('ok: last seen and last channel in roles and members');
+    // Renaming a registration: online, offline, a taken name, and never a blank one
+    const renames = await openRoles();
+    const people = renames.getByRole('list', { name: 'Members' });
+    const askRename = async (from: string) => {
+      await people.getByRole('button', { name: new RegExp(`^${from}\\b`) }).click();
+      await renames.getByRole('button', { name: 'Rename...' }).click();
+      const d = page.getByRole('dialog', { name: `Rename ${from}`, exact: true });
+      await d.waitFor();
+      return { d, field: d.getByLabel('Account name'), ok: d.getByRole('button', { name: 'Rename', exact: true }) };
+    };
+    await renames.locator('.top').getByRole('tab', { name: 'Members' }).click();
+    const blank = await askRename('carol');
+    for (const nothing of ['', '   ']) {
+      await blank.field.fill(nothing);
+      assert.equal(await blank.ok.isDisabled(), true, 'a blank name cannot be submitted');
+      await blank.field.press('Enter');
+      assert.equal(await blank.d.count(), 1, 'nor with Enter');
+    }
+    await blank.field.fill('caroline');
+    await blank.ok.click();
+    await people.getByRole('button', { name: /^caroline\b/ }).waitFor();
+    await within((async () => { while (carol.self?.name !== 'caroline') await page.waitForTimeout(50); })(), 'renamed while online');
+    assert.equal(carol.self?.userId, carolId);
+    // Taken: the old name stays, also for the others, and you are told
+    const takenName = await askRename('caroline');
+    await takenName.field.fill('erin');
+    await takenName.ok.click();
+    await renames.getByText('The server did not accept "erin": it is taken or not allowed. The account name is still caroline.').waitFor();
+    await people.getByRole('button', { name: /^caroline\b/ }).waitFor();
+    await within((async () => { while (bob.users.get(carol.session!)?.name !== 'caroline') await page.waitForTimeout(50); })(), 'the old name again for everyone');
+    if (shots) await page.screenshot({ path: path.join(shots, 'members-rename-refused.png') });
+    const away = await askRename('erin');
+    await away.field.fill('erika');
+    await away.ok.click();
+    await people.getByRole('button', { name: /^erika\b/ }).waitFor();
+    await renames.getByRole('button', { name: 'Cancel', exact: true }).click();
+    const reopened = await openRoles();
+    await reopened.locator('.top').getByRole('tab', { name: 'Members' }).click();
+    for (const name of [/^caroline\b/, /^erika\b/]) await reopened.getByRole('list', { name: 'Members' }).getByRole('button', { name }).waitFor();
+    await reopened.getByRole('button', { name: 'Cancel', exact: true }).click();
+    admin.removeRegistration(erinId);
+    admin.renameRegistration(carolId, 'carol');
+    await within((async () => { while (carol.self?.name !== 'carol') await page.waitForTimeout(50); })(), 'carol has the old name back');
+    console.log('ok: registrations renamed');
     // Removing a registration takes a second click and applies without Save
     const leaving = await openRoles();
     // The Roles tab has a section tab of the same name

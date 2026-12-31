@@ -9,6 +9,8 @@ export interface PromptRequest {
   input?: 'text' | 'password' | 'none';
   initial?: string;
   maxlength?: number;
+  // Nothing blank can be submitted
+  required?: boolean;
   text?: string;
   onsubmit: (value: string) => void;
   // Closed without confirming
