@@ -7,10 +7,11 @@
   import { registerPrompt } from '../lib/actions.ts';
   import { session } from '../lib/session.svelte.ts';
   import { makeRoleIcon } from '../lib/images.ts';
-  import { PERM, type ChannelAcl, type User } from '../core/client.ts';
+  import { PERM, type Channel, type ChannelAcl, type User } from '../core/client.ts';
+  import { lastChannelName, lastChannelOf, type RegisteredUser } from '../core/registered.ts';
   import { PERMISSION_GROUPS, VOICE_BITS, adminsSilenced, cellValue, keepAdminVoice, setCell, type Cell } from '../core/access.ts';
   import { MAX_ROLES, MAX_ROLE_NAME, ROLE_COLORS, ROLE_ICONS, accessKeys, addKey, canHaveKeys, createRole, deleteRole, docFromRoles, forgetUser, isBuiltinRole, isFixedRole, newKeyCode, prepareRoles, removeKey, roleMembers, rolesFromAcl, roleTarget, roleTint, setMember, type RoleInfo } from '../core/roles.ts';
-  import { t, tn } from '../lib/i18n.svelte.ts';
+  import { dateLocale, t, tn } from '../lib/i18n.svelte.ts';
 
   type Tab = 'roles' | 'members' | 'keys';
   // windowed: in a window of its own (roles-window.svelte.ts). jump: a tab or person asked for while open
@@ -25,7 +26,8 @@
   let acl = $state.raw<ChannelAcl | null>(null);
   let roles = $state.raw<RoleInfo[]>([]);
   let selected = $state('');
-  let registered = $state.raw<{ id: number; name: string }[]>([]);
+  // place: the last channel as it was when the list came
+  let registered = $state.raw<(RegisteredUser & { place: Channel | null })[]>([]);
   let dirty = $state(false);
   let saving = $state(false);
   let error = $state('');
@@ -52,16 +54,23 @@
   if (client) {
     offs.push(client.on('acl', a => { if (a.channelId === 0 && !fetched) fetched = a; }));
     offs.push(client.on('userList', list => {
-      registered = list.filter(u => u.id !== 0).sort((a, b) => a.name.localeCompare(b.name));
+      registered = list.filter(u => u.id !== 0).sort((a, b) => a.name.localeCompare(b.name))
+        .map(u => ({ ...u, place: lastChannelOf(u, client.channels) }));
       if (removing == null) return;
       // Still listed means the server refused
       if (!list.some(u => u.id === removing)) forget(removing);
       removing = null;
     }));
+    // The server notes the time of leaving a moment later (measured: over 0.3 s, under 1.5 s)
+    offs.push(client.on('userRemove', u => { if (u.userId != null) refreshSoon(1500); }));
     client.queryAcl(0);
     client.queryUserList();
   }
   let refreshTimer: ReturnType<typeof setTimeout> | undefined;
+  function refreshSoon(ms: number) {
+    clearTimeout(refreshTimer);
+    refreshTimer = setTimeout(() => client?.queryUserList(), ms);
+  }
   $effect(() => () => { offs.forEach(off => off()); clearTimeout(refreshTimer); });
 
   // The saved names and icons are in the root description, which may still be on its way
@@ -163,11 +172,23 @@
   const chosen = $derived(person != null ? registered.find(u => u.id === person) ?? null : null);
 
   function registerGuest(u: User) {
-    registerPrompt(u, () => {
-      clearTimeout(refreshTimer);
-      refreshTimer = setTimeout(() => client?.queryUserList(), 900);
-    });
+    registerPrompt(u, () => refreshSoon(900));
   }
+
+  // Being online takes the place of the last seen time
+  const online = $derived(new Map(session.allUsers().filter(u => u.userId != null).map(u => [u.userId!, u])));
+  const chosenSeen = $derived.by(() => {
+    if (!chosen) return '';
+    const here = online.get(chosen.id);
+    if (here) return t('roles.onlineIn', { channel: session.channel(here.channelId)?.name || t('userBar.root') });
+    void session.tick;
+    const channel = client ? lastChannelName(chosen.place, client.channels) : null;
+    const time = chosen.lastSeen == null ? null
+      : new Date(chosen.lastSeen).toLocaleString(dateLocale(), { dateStyle: 'medium', timeStyle: 'short' });
+    if (time) return channel ? t('roles.lastSeenIn', { time, channel }) : t('roles.lastSeen', { time });
+    return channel ? t('roles.lastSeenWhere', { channel }) : t('roles.lastSeenUnknown');
+  });
+  const seenDay = (at: number) => new Date(at).toLocaleDateString(dateLocale(), { dateStyle: 'short' });
 
   // Not for yourself: it would end your own access
   const canUnregister = $derived.by(() => {
@@ -346,6 +367,7 @@
             <li class:sel={u.id === person}>
               <button class="pick" aria-pressed={u.id === person} onclick={() => { person = u.id; confirming = null; }}>
                 <span class="rn">{u.name}</span>
+                {#if online.has(u.id)}<span class="count">{t('roles.online')}</span>{:else if u.lastSeen != null}<span class="count">{seenDay(u.lastSeen)}</span>{/if}
                 <span class="mini">{#each personRoles(u.id).slice(0, 4) as r (r.g)}<span title={shownRoleName(r.g, r.n)} style:color={roleTint(r.c)}><RoleIcon role={r} size={13} /></span>{/each}</span>
               </button>
             </li>
@@ -365,6 +387,7 @@
       <div class="detail">
         {#if chosen}
           <h3>{chosen.name}</h3>
+          <p class="small seen">{chosenSeen}</p>
           <p class="small">{t('roles.choose')}</p>
           <div class="toggles">
             {#each custom as r (r.g)}
@@ -499,6 +522,7 @@
   .link.danger { color: var(--danger); }
   .btn.danger { color: var(--danger); }
   .small { margin: 0; font-size: 12px; line-height: 1.4; color: var(--text-dim); }
+  .seen { margin-bottom: 8px; font-variant-numeric: tabular-nums; }
   .dim { color: var(--text-dim); }
   .pad { padding: 8px 10px; }
   .warn { margin: 12px 0 0; font-size: 13px; color: var(--warn); }
