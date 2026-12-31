@@ -3726,6 +3726,78 @@ try {
     await page.waitForTimeout(200);
     await page.screenshot({ path: path.join(shots, 'narrow-drawer.png') });
   }
+  // Saved channel passwords and access keys: listed per address, hidden, removed at once and for good
+  if (admin) {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    // By polling: until2 looks only when somebody's state changes
+    const adminSees = (label: string, cond: () => boolean) => within((async () => { while (!cond()) await page.waitForTimeout(50); })(), label);
+    const aclNow = (id: number) => within(new Promise<ChannelAcl>(res => {
+      const off = admin.on('acl', a => { if (a.channelId === id) { off(); res(a); } });
+      admin.queryAcl(id);
+    }), 'rules');
+    const mine = [...admin.users.values()].find(u => u.name === newName)!;
+    admin.createChannel(0, 'Token Room');
+    const roomId = () => [...admin.channels.values()].find(c => c.name === 'Token Room')?.id;
+    await adminSees('token room made', () => roomId() != null);
+    const room = withPassword(await aclNow(roomId()!), 'room pass');
+    // Without Write here, which would open it anyway
+    admin.saveAcl({ ...room, acls: [...room.acls, { applyHere: true, applySubs: false, inherited: false, userId: null, group: `$${mine.hash}`, grant: 0, deny: PERM.Write }] });
+    const locked = page.locator('.channel .name[title="Locked. Double-click to enter the password"]', { hasText: 'Token Room' });
+    await locked.waitFor();
+    for (const key of ['room pass', 'spare key']) {
+      await page.locator('.sidebar .user.self').click({ button: 'right' });
+      await page.getByRole('menuitem', { name: 'Use an access key...' }).click();
+      await page.getByRole('dialog', { name: 'Use an access key' }).getByLabel('Access key').fill(key);
+      await page.getByRole('button', { name: 'Use key', exact: true }).click();
+    }
+    await locked.waitFor({ state: 'detached' });
+    const kept = () => page.evaluate(() => Object.values(JSON.parse(localStorage.getItem('mumh5.tokens') ?? '{}') as Record<string, string[]>).flat());
+    const openTokens = async (label: string) => {
+      await page.locator(`.rail .tile[aria-label^="${label}"]`).click({ button: 'right' });
+      await page.getByRole('menuitem', { name: 'Passwords and keys...' }).click();
+      const d = page.getByRole('dialog', { name: `Passwords and keys: ${label}`, exact: true });
+      await d.waitFor();
+      return d;
+    };
+    const before = await kept();
+    assert.ok(before.includes('room pass') && before.includes('spare key'));
+    const tokensDlg = await openTokens('Test Server');
+    assert.equal(await tokensDlg.getByRole('listitem').count(), before.length);
+    assert.equal(await tokensDlg.locator('code').count(), 0, 'all hidden');
+    const at = before.indexOf('room pass') + 1, spare = before.indexOf('spare key') + 1;
+    await tokensDlg.getByRole('button', { name: `Show password or key ${spare}`, exact: true }).click();
+    assert.deepEqual(await tokensDlg.locator('code').allTextContents(), ['spare key']);
+    await tokensDlg.getByRole('button', { name: `Show password or key ${at}`, exact: true }).click();
+    assert.deepEqual(await tokensDlg.locator('code').allTextContents(), ['room pass'], 'one at a time');
+    if (shots) await page.screenshot({ path: path.join(shots, 'tokens.png') });
+    await tokensDlg.getByRole('button', { name: `Remove password or key ${at}`, exact: true }).click();
+    // The server closes the channel again on the running connection
+    await locked.waitFor();
+    assert.equal(admin.users.get(mine.session)?.name, newName, 'still the same connection');
+    assert.deepEqual(await kept(), before.filter(k => k !== 'room pass'));
+    await tokensDlg.getByRole('button', { name: 'Done', exact: true }).click();
+    // The other entry has the same address
+    const shared = await openTokens('Second');
+    assert.equal(await shared.getByRole('listitem').count(), before.length - 1);
+    await shared.getByRole('button', { name: 'Done', exact: true }).click();
+    // After a restart it is still gone, and not sent when connecting
+    // A reload alone leaves the connection to the main process, which a restart would end
+    await page.locator('.rail .tile[aria-label^="Test Server"]').click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Disconnect' }).click();
+    await adminSees('disconnected', () => !admin.users.has(mine.session));
+    await page.reload();
+    await page.locator('.rail .tile[aria-label^="Test Server"]').click();
+    await adminSees('connected again', () => [...admin.users.values()].some(u => u.name === newName));
+    await locked.waitFor();
+    assert.deepEqual(await kept(), before.filter(k => k !== 'room pass'));
+    assert.ok(!readFileSync(path.join(userData, 'saved-state.json'), 'utf8').includes('room pass'), 'nor in the profile');
+    const rest = await openTokens('Test Server');
+    for (let n = before.length - 1; n > 0; n--) await rest.getByRole('button', { name: 'Remove password or key 1', exact: true }).click();
+    await rest.getByText('None are saved for this server.').waitFor();
+    await rest.getByRole('button', { name: 'Done', exact: true }).click();
+    admin.removeChannel(roomId()!);
+    console.log('ok: saved passwords and keys listed, shown one at a time and removed');
+  }
   console.log('E2E PASSED');
 } catch (e) {
   if (shots) await (await app.firstWindow()).screenshot({ path: path.join(shots, 'failure.png') });

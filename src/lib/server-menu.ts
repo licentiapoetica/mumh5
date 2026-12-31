@@ -51,6 +51,7 @@ function editItems(s: SavedServer, anchor: HTMLElement): MenuItem[] {
     { label: t('menu.changeIcon'), action: () => pickIcon(s.id) },
     { label: t('menu.emojiIcon'), action: () => { ui.serverEmoji = { id: s.id, anchor }; } },
     ...(s.icon ? [{ label: t('menu.removeIcon'), action: () => store.setServerIcon(s.id, undefined) }] : []),
+    { label: t('menu.tokens'), action: () => { ui.tokens = s; } },
     { label: t('menu.edit'), action: () => { ui.editServer = s; } }
   ];
 }

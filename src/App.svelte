@@ -11,6 +11,7 @@
   import CertDialog from './ui/CertDialog.svelte';
   import CertViewer from './ui/CertViewer.svelte';
   import Prompt from './ui/Prompt.svelte';
+  import TokensDialog from './ui/TokensDialog.svelte';
   import ChannelMessageDialog from './ui/ChannelMessageDialog.svelte';
   import SendFilesDialog from './ui/SendFilesDialog.svelte';
   import PokeDialog from './ui/PokeDialog.svelte';
@@ -406,6 +407,7 @@
 {#if studio.place === 'inline'}<ThemeCreator docked />{/if}
 {#if editing}<ConnectDialog server={editing.server} onclose={() => (editing = null)} />{/if}
 {#if ui.editServer}<ConnectDialog server={ui.editServer} onclose={() => (ui.editServer = null)} />{/if}
+{#if ui.tokens}<TokensDialog server={ui.tokens} onclose={() => (ui.tokens = null)} />{/if}
 {#if ui.serverEmoji}
   {@const { id, anchor } = ui.serverEmoji}
   <EmojiPicker {anchor} onpick={emoji => { store.setServerIcon(id, makeEmojiIcon(emoji)); ui.serverEmoji = null; }}

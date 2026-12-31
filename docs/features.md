@@ -27,6 +27,7 @@
 - Connection information: ping, packet loss, client version and, for admins, the certificate chain
 - Moderation from the right-click menu: move, server mute and deafen, priority speaker, kick, ban, register (asks first, since it fixes the account name)
 - Create, edit, delete and link channels. Drag a channel into another, or in front of or behind it; drag people between channels
+- Saved channel passwords and access keys per server (right-click the server, Passwords and keys): hidden until shown, removable one by one
 - Permission editor: rules per channel with inheritance, groups and members
 - If you are kicked, you see who did it and why, with a Reconnect button
 - Optional connect at start per server (Add/Edit server): the server connects when mumh5 starts; with several, the first in the list is shown

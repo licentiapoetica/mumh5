@@ -98,6 +98,9 @@ export interface CertPrompt {
 
 let nextId = 1;
 
+/** What certificates and access tokens are kept under. */
+export const hostKey = (s: { host: string; port: number }): string => `${s.host.toLowerCase()}:${s.port}`;
+
 export class Session {
   readonly mumpeer = new MumpeerSession(this);
   readonly media = new MediaSession(this);
@@ -551,7 +554,7 @@ export class Session {
     this.serverCert = info;
 
     // Trust on first use: pin the certificate, and stop before sending credentials if it changed
-    const hostPort = `${server.host.toLowerCase()}:${server.port}`;
+    const hostPort = hostKey(server);
     const pinned = store.pins[hostPort];
     if (!pinned) {
       store.pin(hostPort, info.fingerprint);
@@ -1516,8 +1519,13 @@ export class Session {
 
   // Passwords are kept per address, so editing a saved server never sends them somewhere else
   private get tokenKey(): string {
-    const s = this.server;
-    return s ? `${s.host.toLowerCase()}:${s.port}` : '';
+    return this.server ? hostKey(this.server) : '';
+  }
+
+  /** After a saved token was removed: sends the server the ones that are left, and a password being tried. */
+  resendTokens(key: string): void {
+    if (this.tokenKey !== key) return;
+    this.client?.setTokens([...store.tokensFor(key), ...(this.passwordTry ? [this.passwordTry.password] : [])]);
   }
 
   ownTokens(): string[] {
@@ -1909,6 +1917,12 @@ class Sessions {
 
   byServer(id: string): Session | undefined {
     return this.list.find(s => s.server?.id === id);
+  }
+
+  // Entries with the same address share their tokens, so every connection to it is told
+  removeToken(key: string, token: string): void {
+    store.removeToken(key, token);
+    for (const s of this.list) s.resendTokens(key);
   }
 
   // Your picture for every server: saved here and sent to the ones you are on (null removes it)
