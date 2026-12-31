@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import net from 'node:net';
 import tls from 'node:tls';
-import type { LocalTurn, RelayEndpoint } from '../src/core/mumpeer-signal.ts';
+import { relayPortRefused, type LocalTurn, type RelayEndpoint } from '../src/core/mumpeer-signal.ts';
 
 export type { LocalTurn };
 import { CREDENTIAL_TTL, startLaneTurn, turnCredential, type VirtualTurnPeer } from './turn.ts';
@@ -18,6 +18,8 @@ export type LaneHost<Ice> = (peer: VirtualTurnPeer, lane: number) => Promise<{ i
 
 export interface LinkOptions<Ice> {
   lanes: LaneHost<Ice>;
+  // TLS ports that may be dialed; the endpoint comes from someone else on the server
+  ports: readonly number[];
   // Resolves the relay's address; the proxy uses it to refuse private networks
   lookup?: net.LookupFunction;
 }
@@ -46,6 +48,8 @@ export class MumpeerLink<Ice = LocalTurn> {
   private laneHost: LaneHost<Ice>;
 
   constructor(endpoint: RelayEndpoint, token: string, cert: string, key: string, endedLink: (reason: string) => void, options: LinkOptions<Ice>) {
+    // Before the socket: connecting would already offer the user's certificate
+    if (!options.ports.includes(endpoint.tcp)) throw new Error(relayPortRefused(endpoint.tcp));
     this.endedLink = endedLink;
     this.laneHost = options.lanes;
     this.ready = new Promise((resolve, reject) => { this.finishReady = resolve; this.failReady = reject; });

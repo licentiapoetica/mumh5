@@ -15,6 +15,7 @@
   import { voice } from '../lib/audio/voice.svelte.ts';
   import { sounds } from '../lib/audio/sounds.svelte.ts';
   import { store } from '../lib/settings.svelte.ts';
+  import { relayPorts } from '../core/mumpeer-signal.ts';
   import { native, desktop, isWeb, mumpeerSupported } from '../lib/native.ts';
   import { previewMode } from '../lib/preview.ts';
   import { files } from '../lib/files.svelte.ts';
@@ -235,6 +236,12 @@
         <option value="off">{t('common.off')}</option>
       </select>
       <p class="help">{isWeb ? t('settings.shareRouteHelpWeb') : t('settings.shareRouteHelp')}</p>
+    {/if}
+    {#if desktop}
+      <label for="s-relay-ports">{t('settings.relayPorts')} <span class="opt">{t('settings.optional')}</span></label>
+      <input id="s-relay-ports" value={s.relayPorts} placeholder="8443" autocomplete="off"
+        onchange={e => { e.currentTarget.value = s.relayPorts = relayPorts(e.currentTarget.value).filter(p => p !== 443).join(', '); store.saveSettings(); }} />
+      <p class="help">{t('settings.relayPortsHelp')}</p>
     {/if}
     <label for="s-stun">{t('settings.stun')}</label>
     <select id="s-stun" value={stunChoice} onchange={e => chooseStun(e.currentTarget.value)}>

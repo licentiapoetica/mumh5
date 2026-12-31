@@ -1,5 +1,6 @@
 import type { Addon } from '../core/addon.ts';
-import type { LocalTurn, RelayEndpoint } from '../core/mumpeer-signal.ts';
+import { relayPorts, type LocalTurn, type RelayEndpoint } from '../core/mumpeer-signal.ts';
+import { store } from './settings.svelte.ts';
 import { HeldData, type Transport, type ServerCertInfo, type CertDetails, type UdpChannel, type RelayTransport } from '../core/transport.ts';
 import type { LoadedSoundSettings, SoundSettings } from '../core/sound-events.ts';
 import { webApi, openWebTransport, proxyInfo } from './web.svelte.ts';
@@ -111,7 +112,7 @@ interface NativeApi extends PlatformApi {
   open(connId: string, host: string, port: number, identityId?: string): Promise<void>;
   send(connId: string, bytes: Uint8Array): void;
   close(connId: string): void;
-  relayOpen(connId: string, rid: string, endpoint: RelayEndpoint, token: string, lowSide: boolean): Promise<void>;
+  relayOpen(connId: string, rid: string, endpoint: RelayEndpoint, token: string, lowSide: boolean, addedPorts: string): Promise<void>;
   relayTurn(connId: string, rid: string, lane: number): Promise<LocalTurn>;
   relayCloseLane(connId: string, rid: string, lane: number): void;
   relayClose(connId: string, rid: string): void;
@@ -230,8 +231,11 @@ export class ElectronTransport implements Transport, RelayTransport {
     api.open(id, host, port, identityId).catch(e => rejectSecure(e));
   }
 
+  relayPortAllowed(port: number): boolean { return relayPorts(store.settings.relayPorts).includes(port); }
+
+  // The main process applies the port rule again before it connects
   relayOpen(rid: string, endpoint: RelayEndpoint, token: string, lowSide: boolean): Promise<void> {
-    return this.api.relayOpen(this.id, rid, endpoint, token, lowSide);
+    return this.api.relayOpen(this.id, rid, endpoint, token, lowSide, store.settings.relayPorts);
   }
 
   relayTurn(rid: string, lane: number): Promise<LocalTurn> { return this.api.relayTurn(this.id, rid, lane); }

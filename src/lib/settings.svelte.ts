@@ -73,6 +73,7 @@ export interface Settings {
   channelMediaVolume: number; // our own volume of a channel's media player, 0 to 1
   screenShareRoute: ScreenShareRoute;
   relayServer: string;    // a mumh5 web proxy whose STUN and relay to use for screen sharing
+  relayPorts: string;     // desktop: TLS ports a mumpeer relay may use besides 443, like "8443, 7443"
   stunServer: string;     // helps screen sharing connect through routers; empty contacts nobody
   shareNoticeSeen: boolean; // the note that screen sharing reveals IP addresses was confirmed
   lastChannel: boolean;   // connecting leaves us in the channel the server remembers; off: registered users go to the root
@@ -163,6 +164,7 @@ const defaults: Settings = {
   agreedPlayers: [],
   screenShareRoute: 'automatic',
   relayServer: '',
+  relayPorts: '',
   stunServer: '',
   shareNoticeSeen: false,
   lastChannel: false,
@@ -198,7 +200,7 @@ const PARTS: Record<keyof Settings, SettingsPart> = {
   toolbar: 'appearance.layout', playerToolbar: 'appearance.layout', treeLines: 'appearance.layout', windowFrame: 'appearance.layout',
   railHidden: 'kept',
   cameraDevice: 'video', cameraSize: 'video', cameraFps: 'video', cameraMirror: 'video', autoCameras: 'video',
-  shareQuality: 'sharing', shareResolution: 'sharing', shareContent: 'sharing', shareVolume: 'sharing', screenShareRoute: 'sharing', relayServer: 'sharing', stunServer: 'sharing',
+  shareQuality: 'sharing', shareResolution: 'sharing', shareContent: 'sharing', shareVolume: 'sharing', screenShareRoute: 'sharing', relayServer: 'sharing', relayPorts: 'sharing', stunServer: 'sharing',
   shareNoticeSeen: 'kept',
   mediaVolume: 'files',
   mediaPlayerHidden: 'kept',

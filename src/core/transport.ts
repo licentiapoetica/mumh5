@@ -13,6 +13,8 @@ export interface Transport {
 // What a transport offers for mumpeer: a link to the relay kept for this Mumble connection (by the
 // desktop app itself, or by the web proxy), and a TURN server for each of its two lanes.
 export interface RelayTransport {
+  // Whether a relay on this TLS port may be dialed; unset where the proxy decides
+  relayPortAllowed?(port: number): boolean;
   relayOpen(rid: string, endpoint: RelayEndpoint, token: string, lowSide: boolean): Promise<void>;
   relayTurn(rid: string, lane: number): Promise<LocalTurn>;
   relayCloseLane(rid: string, lane: number): void;

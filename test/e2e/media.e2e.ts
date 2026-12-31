@@ -144,6 +144,11 @@ async function launch(name: string, password = '', web: Gateway | null = null): 
     await page.locator('li.server', { hasText: 'Test Server' }).getByRole('button', { name: 'Connect', exact: true }).click();
     await page.getByLabel('Username').fill(name);
   } else {
+    // The gateway has its own list (MUMH5_MUMPEER_PORTS)
+    await page.getByTitle('Settings').click();
+    await page.getByRole('tab', { name: 'Screen sharing' }).click();
+    await page.getByLabel('More ports for mumpeer relays').fill(process.env.MUMPEER_TLS_PORT ?? '7443');
+    await page.getByRole('button', { name: 'Done', exact: true }).click();
     await page.getByTitle('Add a server').click();
     await page.getByLabel('Address').fill(host);
     await page.getByLabel('Port').fill(port);

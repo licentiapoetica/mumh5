@@ -7,13 +7,14 @@ import {
 } from '../core/media-signal.ts';
 import { RADIO, type Addon } from '../core/addon.ts';
 import { stereoOpus } from '../core/stereo-opus.ts';
-import { requestId } from '../core/mumpeer-signal.ts';
+import { relayPortRefused, requestId } from '../core/mumpeer-signal.ts';
 import type { RelayTransport } from '../core/transport.ts';
 import { voice } from './audio/voice.svelte.ts';
 import { AddonError, addons } from './addons.svelte.ts';
 import { gathered, iceServers } from './ice.ts';
 import type { RadioPlayer } from './radio.ts';
 import { t } from './i18n.svelte.ts';
+import { reasonText } from './error-text.ts';
 import type { Session } from './session.svelte.ts';
 import { store } from './settings.svelte.ts';
 
@@ -31,7 +32,7 @@ export interface Listening {
 
 export class MediaError extends Error {
   readonly code: string;
-  constructor(code: string) { super(code); this.code = code; }
+  constructor(code: string, message = code) { super(message); this.code = code; }
 }
 
 /** The reasons the media server gives, in the user's language. */
@@ -60,6 +61,7 @@ export function mediaErrorText(e: unknown): string {
     case 'empty': return t('cm.error.empty');
     case 'no-next': case 'no-previous': return t('cm.error.noMore');
     case 'bad-rule': return t('cm.error.badRule');
+    case 'relay-port': return reasonText((e as Error).message);
     case 'no-route': case 'relay-failed': case 'no-certificate': return t('cm.error.noRoute');
     case 'connection-lost': case 'relay-closed': return t('cm.error.lost');
     case 'source-failed': return t('cm.error.source');
@@ -459,7 +461,7 @@ export class MediaSession {
         failure = e;
         this.hangUp();
         // Another route does not change the server's mind
-        if (e instanceof MediaError && !['relay-failed', 'connection-lost', 'no-certificate', 'no-route', 'failed'].includes(e.code)) break;
+        if (e instanceof MediaError && !['relay-failed', 'relay-port', 'connection-lost', 'no-certificate', 'no-route', 'failed'].includes(e.code)) break;
       }
     }
     if (!current()) return;
@@ -478,6 +480,7 @@ export class MediaSession {
     if (route === 'relay') {
       const relay = this.relay;
       if (!relay || !offer.relay) throw new MediaError('relay-failed');
+      if (relay.relayPortAllowed?.(offer.relay.tcp) === false) throw new MediaError('relay-port', relayPortRefused(offer.relay.tcp));
       const rid = this.rid = requestId();
       try {
         // The media server is always the other, high side of the pair

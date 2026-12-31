@@ -62,6 +62,8 @@ QUIC is only needed for the UDP path. Node has no usable QUIC, but TCP alone is 
 4. Electron main connects over TLS 1.3, verifies ALPN and the pinned relay fingerprint, and binds with the exact client identity from the Mumble connection. After both endpoints bind, Electron starts a credentialed TURN listener on loopback for each active share direction. Its relay address and peer address are virtual. Each TURN allocation forwards media and ICE packets to its one permitted peer over the paired TLS link.
 5. The app closes the allocation when the share ends and closes the link when its last allocation is no longer needed. A TCP-only relay path can add latency on lossy links.
 
+The desktop app dials a relay only on TLS port 443 or a port you added under **Settings → Screen sharing → More ports for mumpeer relays** (for example `8443, 7443`; anything that is not a port from 1 to 65535 is removed). The announcement names the port, and the TLS connection offers your Mumble certificate before the relay's fingerprint can be checked. Electron main applies the rule before it opens a socket, also for a [media server](media-server.md)'s relay. A relay on another port is treated as unavailable: routes with a fallback use it, Mumpeer only fails, and Server information names the port. If your relay does not use 443, everyone on the desktop app has to add its port.
+
 ## Files through the relay
 
 Files can use the same relay (Settings > Chat and files > Files directly between mumh5 users). When either person chose "Through the server's mumpeer relay only", the downloader and the person sending ask for a pair with `use: "file"`, from any channel, and the data channel's only ICE server is that pair's lane, so neither learns the other's address. The bot announces in `u` whether the relay allows `file`; an announcement without `u` allows everything. Requirements are the same as for screen sharing (trusted relay, both registered by default), and the relay's per-session limit applies. One pair exists per two people and use, so while a screen share pair is open between them a file goes through the Mumble server instead. When no pair comes up, the file goes through the Mumble server; a direct route is never tried for someone who chose the relay.
@@ -80,7 +82,7 @@ The proxy operator carries the traffic between the browser and the relay link an
 
 ## Test with stock Mumble and upstream services
 
-Start [mumbot's peer-with-relay example](https://github.com/Mumcord/mumbot/tree/v0.9.0/examples/peer-with-relay) or run the release binaries on loopback. Run the test on an idle relay. Use the relay’s configured `public_host` as the host in `MUMBLE_TEST_HOST` so the test can exercise same-host discovery. It registers two generated identities with the test Mumble server, opens the built Electron app twice, and sends synthetic video through the normal share UI.
+Start [mumbot's peer-with-relay example](https://github.com/Mumcord/mumbot/tree/v0.9.0/examples/peer-with-relay) or run the release binaries on loopback. Run the test on an idle relay. `MUMPEER_TLS_PORT` names its TLS port (7443 by default). Use the relay’s configured `public_host` as the host in `MUMBLE_TEST_HOST` so the test can exercise same-host discovery. It registers two generated identities with the test Mumble server, opens the built Electron app twice, and sends synthetic video through the normal share UI.
 
 ```bash
 npm run build

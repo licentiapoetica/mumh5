@@ -539,7 +539,7 @@ class ScreenShare {
       };
       if (policy === 'automatic' && request.relay) request.preferRelay = true;
       if (request.only && !request.relay) {
-        this.setWatchState(session, 'failed', undefined, { error: 'Mumpeer is unavailable for this user.' });
+        this.setWatchState(session, 'failed', undefined, { error: s.mumpeer.refusal });
         return;
       }
       this.watchAttempts.set(session, { session: s, sharer: session, request });
@@ -835,7 +835,7 @@ class ScreenShare {
       this.setWatchState(sender, 'connecting', undefined, { route: 'mumpeer' });
       this.timeWatch(sender, RELAY_TIMEOUT);
       try {
-        if (attempt.request.relay !== s.mumpeer.capability(sender)) throw new Error('Mumpeer is unavailable for this user.');
+        if (attempt.request.relay !== s.mumpeer.capability(sender)) throw new Error(s.mumpeer.refusal);
         attempt.lease = s.mumpeer.acquire(sender, flow.id, sender, reason => this.watchRelayFailed(attempt, reason));
         void attempt.lease.config.catch((error: Error) => this.watchRelayFailed(attempt, error.message));
       } catch (error) { this.watchRelayFailed(attempt, (error as Error).message); }

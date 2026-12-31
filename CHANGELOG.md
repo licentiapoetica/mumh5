@@ -23,6 +23,7 @@ All notable changes to mumh5. Versions follow the `version` in `package.json`.
 
 ### Changed
 
+- Desktop app: a mumpeer relay is contacted only on TLS port 443, or on a port added in Settings > Screen sharing (More ports for mumpeer relays). If your server's relay uses another port, add it there; until then streams, files and the media player use their other routes, and Server information names the port.
 - Registering yourself or someone else asks first and names the account, since registering fixes its account name.
 - Browser version: the Node proxy is replaced by the Rust gateway from the Rust branch (`crates/web`), with the same settings, port and Docker setup. Like the proxy it sends the DeepFilterNet engine brotli-compressed (it takes any `.br` or `.gz` copy beside a file, but the build writes only that one), and `MUMH5_THREADS` sets how many threads serve connections (default 1). Building the browser version from source now needs Rust; `npm run proxy` and `dist-proxy/` are gone.
 - New look throughout, still with square corners: one type scale, fields and buttons of one height with a visible focus ring, calmer spacing in the chat, the message box set in from the edges, softer shadows on menus and dialogs, sentence-case labels.

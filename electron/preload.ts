@@ -109,8 +109,8 @@ contextBridge.exposeInMainWorld('mumh5Native', {
   open: (connId: string, host: string, port: number, identityId?: string) => ipcRenderer.invoke('mumble:open', connId, host, port, identityId),
   send: (connId: string, bytes: Uint8Array) => ipcRenderer.send('mumble:send', connId, bytes),
   close: (connId: string) => ipcRenderer.send('mumble:close', connId),
-  relayOpen: (connId: string, rid: string, endpoint: unknown, token: string, lowSide: boolean) =>
-    ipcRenderer.invoke('mumpeer:open', connId, rid, endpoint, token, lowSide),
+  relayOpen: (connId: string, rid: string, endpoint: unknown, token: string, lowSide: boolean, addedPorts: string) =>
+    ipcRenderer.invoke('mumpeer:open', connId, rid, endpoint, token, lowSide, addedPorts),
   relayTurn: (connId: string, rid: string, lane: number) => ipcRenderer.invoke('mumpeer:turn', connId, rid, lane),
   relayCloseLane: (connId: string, rid: string, lane: number) => ipcRenderer.send('mumpeer:closeLane', connId, rid, lane),
   relayClose: (connId: string, rid: string) => ipcRenderer.send('mumpeer:close', connId, rid),

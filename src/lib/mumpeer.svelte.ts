@@ -1,7 +1,7 @@
 import type { User } from '../core/client.ts';
 import {
   MUMCORD_HELLO, MUMCORD_PEER, PAIR_SIGNAL, PEER_HELLO,
-  decodeBot, decodePair, encodePair, pairUses, requestId, requestPair, sameRelayHost,
+  decodeBot, decodePair, encodePair, pairUses, relayPortRefused, requestId, requestPair, sameRelayHost,
   type BotMessage, type PairMessage, type PairUse, type RelayAnnouncement
 } from '../core/mumpeer-signal.ts';
 import type { RelayTransport } from '../core/transport.ts';
@@ -92,6 +92,16 @@ export class MumpeerSession {
     return !!bot && !!key && !!store.mumpeerPins[key] && store.mumpeerPins[key] !== pin(bot);
   }
 
+  private portRefused(bot: Announcer): boolean {
+    return this.transport?.relayPortAllowed?.(bot.message.tcp) === false;
+  }
+
+  /** Why there is no pair with someone: the relay's port when Settings do not allow it. */
+  get refusal(): string {
+    const bot = this.candidate;
+    return bot && this.portRefused(bot) ? relayPortRefused(bot.message.tcp) : 'Mumpeer is unavailable for this user.';
+  }
+
   get status(): string { return this.statusFor('scr'); }
   /** The same for files sent through the relay. */
   get fileStatus(): string { return this.statusFor('file'); }
@@ -110,6 +120,7 @@ export class MumpeerSession {
       return 'No relay announced';
     }
     if (!this.hasPin) return 'Relay trust required';
+    if (this.portRefused(bot)) return relayPortRefused(bot.message.tcp);
     if (bot.message.state === 'down') return 'Relay unavailable';
     if (use === 'scr' && !bot.message.screen) return 'Screen sharing is disabled on the relay';
     if (use === 'file' && !bot.message.files) return 'Files are disabled on the relay';
@@ -121,7 +132,7 @@ export class MumpeerSession {
     const bot = this.candidate;
     const key = this.key;
     // Discovery may be on for the other use only
-    if (!this.enabled || !this.uses[use] || !key || !bot || store.mumpeerPins[key] !== pin(bot) || bot.message.state !== 'up') return null;
+    if (!this.enabled || !this.uses[use] || !key || !bot || store.mumpeerPins[key] !== pin(bot) || bot.message.state !== 'up' || this.portRefused(bot)) return null;
     return (use === 'scr' ? bot.message.screen : bot.message.files) ? bot : null;
   }
 
@@ -285,7 +296,7 @@ export class MumpeerSession {
     const self = client?.self;
     const other = client?.users.get(peer);
     const transport = this.transport;
-    if (!bot || !self || !other || !transport || !this.capability(peer, use)) throw new Error('Mumpeer is unavailable for this user.');
+    if (!bot || !self || !other || !transport || !this.capability(peer, use)) throw new Error(this.refusal);
     const low = self.session < peer;
     const lane = sharer === Math.min(self.session, peer) ? 0 : 1;
     let pair = this.pairs.get(peer);

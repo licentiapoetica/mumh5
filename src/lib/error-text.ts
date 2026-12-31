@@ -104,6 +104,7 @@ const patterns: [RegExp, (a: string, b: string) => string][] = [
   [/^Could not reach the list server \((.*)\)$/, error => t('reason.listUnreachable', { error })],
   [/^The list server answered with HTTP (\d+)$/, status => t('reason.listStatus', { status })],
   [/^Mumpeer refused the link \((.*)\)$/, code => t('peer.refused', { code })],
+  [/^Relay port (\d+) is not allowed$/, port => t('peer.portRefused', { port })],
   [/^GitHub answered (\d+)$/, status => t('updateError.github', { status })],
   [/^The site answered (\d+)$/, status => t('updateError.site', { status })]
 ];

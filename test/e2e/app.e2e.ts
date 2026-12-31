@@ -26,6 +26,7 @@ import { byOrder } from '../../src/core/channel-order.ts';
 import { encodePoke, decodePoke } from '../../src/core/poke.ts';
 import { REACT_DATA_ID, decodeReact, encodeReact, messageRef, type ReactSignal } from '../../src/core/reactions.ts';
 import { TEXT, TEXT_DATA_ID, TEXT_MARK, TextAssembler, encodeText, parseMsg, parseHistory } from '../../src/core/text-signal.ts';
+import { MUMCORD_HELLO, MUMCORD_PEER } from '../../src/core/mumpeer-signal.ts';
 import { attach } from './attach.ts';
 import {
   FILE, FILE_DATA_ID, FileAssembler, Sender, pump as pumpPieces, announce, takeFiles, encodeFileSignal, isPiece, parsePiece, decode15, encode15,
@@ -3797,6 +3798,31 @@ try {
     await rest.getByRole('button', { name: 'Done', exact: true }).click();
     admin.removeChannel(roomId()!);
     console.log('ok: saved passwords and keys listed, shown one at a time and removed');
+  }
+  // A mumpeer relay on another port than 443 is refused by name until the port is added
+  if (admin) {
+    const greeted = new Promise<void>(res => bob.on('pluginData', (_from, id) => { if (id === MUMCORD_HELLO) res(); }));
+    if (admin.users.get(bob.session!)?.userId == null) admin.register(bob.session!);
+    await within(greeted, 'the hello to a newly registered user');
+    const relay = { v: 1, t: 'relay', host, tcp: 8443, fp: 'ab'.repeat(32), state: 'up', seq: 1 };
+    bob.sendPluginData([[...admin.users.values()].find(u => u.name === newName)!.session], MUMCORD_PEER, new TextEncoder().encode(JSON.stringify(relay)));
+    const relayStatus = async (text: string | RegExp) => {
+      await page.getByRole('button', { name: 'Server information', exact: true }).click();
+      const info = page.getByRole('dialog', { name: 'Server information' });
+      await info.getByText(text).waitFor();
+      await info.getByRole('button', { name: 'Close', exact: true }).last().click();
+    };
+    await relayStatus('Relay port 8443 is not allowed. Add it in Settings > Screen sharing to use this relay.');
+    await page.getByTitle('Settings').click();
+    await page.getByRole('tab', { name: 'Screen sharing' }).click();
+    const ports = page.getByLabel('More ports for mumpeer relays');
+    await ports.fill('any, 0, 8443 65536');
+    await ports.blur();
+    assert.equal(await ports.inputValue(), '8443');
+    if (shots) await page.screenshot({ path: path.join(shots, 'relay-ports.png') });
+    await page.getByRole('button', { name: 'Done', exact: true }).click();
+    await relayStatus(/Available ·/);
+    console.log('ok: a relay on another port is refused by name until the port is added');
   }
   console.log('E2E PASSED');
 } catch (e) {

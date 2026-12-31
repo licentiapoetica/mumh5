@@ -4,6 +4,7 @@ import { once } from 'node:events';
 import tls from 'node:tls';
 import { test } from 'node:test';
 import { generateIdentity } from '../electron/identity.ts';
+import { relayPorts } from '../src/core/mumpeer-signal.ts';
 import { MumpeerLink, loopbackLanes } from '../electron/mumpeer.ts';
 
 test('mumpeer sends no bind credential to a mismatched certificate or ALPN', async t => {
@@ -21,7 +22,7 @@ test('mumpeer sends no bind credential to a mismatched certificate or ALPN', asy
     await listening;
     const address = server.address();
     assert.ok(address && typeof address === 'object');
-    const link = new MumpeerLink({ host: '127.0.0.1', tcp: address.port, fp: pin }, 'A'.repeat(43), client.certPem, client.keyPem, () => {}, { lanes: loopbackLanes });
+    const link = new MumpeerLink({ host: '127.0.0.1', tcp: address.port, fp: pin }, 'A'.repeat(43), client.certPem, client.keyPem, () => {}, { lanes: loopbackLanes, ports: [address.port] });
     await assert.rejects(link.ready, /certificate or protocol did not match/);
     await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
     assert.equal(bytes, 0);
@@ -58,10 +59,39 @@ test('mumpeer ignores unknown control messages after ready and still closes on i
     const address = server.address();
     assert.ok(address && typeof address === 'object');
     const reason = await new Promise<string>(resolve => {
-      const link = new MumpeerLink({ host: '127.0.0.1', tcp: address.port, fp }, 'A'.repeat(43), client.certPem, client.keyPem, resolve, { lanes: loopbackLanes });
+      const link = new MumpeerLink({ host: '127.0.0.1', tcp: address.port, fp }, 'A'.repeat(43), client.certPem, client.keyPem, resolve, { lanes: loopbackLanes, ports: [address.port] });
       link.ready.catch(() => {});
     });
     assert.match(reason, expected, messages.join(' '));
     server.close();
   }
+});
+
+test('mumpeer dials only allowed ports, and opens no socket for another one', async t => {
+  const relay = generateIdentity('Relay');
+  const client = generateIdentity('Client');
+  const fp = new X509Certificate(relay.certPem).fingerprint256.replaceAll(':', '').toLowerCase();
+  let sockets = 0;
+  const server = tls.createServer({ cert: relay.certPem, key: relay.keyPem, minVersion: 'TLSv1.3', ALPNProtocols: ['mumpeer/1'] }, socket => {
+    socket.on('error', () => {});
+    socket.once('data', () => socket.write(Buffer.concat([Buffer.from([0, 0, 19]), Buffer.from('{"v":1,"t":"ready"}')])));
+  });
+  server.on('connection', () => { sockets++; });
+  t.after(() => server.close());
+  await once(server.listen(0, '127.0.0.1'), 'listening');
+  const address = server.address();
+  assert.ok(address && typeof address === 'object');
+  const open = (added: string) => new MumpeerLink({ host: '127.0.0.1', tcp: address.port, fp }, 'A'.repeat(43), client.certPem, client.keyPem, () => {},
+    { lanes: loopbackLanes, ports: relayPorts(added) });
+  // Every connect goes through here, so an attempt would show even if it never reached the server
+  const connect = t.mock.method(tls, 'connect');
+  for (const added of ['', '0, 65536, any', `x${address.port}`]) {
+    assert.throws(() => open(added), new RegExp(`^Error: Relay port ${address.port} is not allowed$`));
+  }
+  assert.equal(connect.mock.callCount(), 0);
+  const link = open(`0, ${address.port}`);
+  await link.ready;
+  link.close();
+  assert.equal(connect.mock.callCount(), 1);
+  assert.equal(sockets, 1);
 });

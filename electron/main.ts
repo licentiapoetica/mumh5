@@ -11,7 +11,7 @@ import { fetchLinkPreview } from './link-preview.ts';
 import { fetchPublicListWith, pingServer } from './publist.ts';
 import { openTls } from './tls-transport.ts';
 import { MumpeerLink, loopbackLanes } from './mumpeer.ts';
-import { isRelayToken, isRequestId, relayEndpoint } from '../src/core/mumpeer-signal.ts';
+import { isRelayToken, isRequestId, relayEndpoint, relayPorts } from '../src/core/mumpeer-signal.ts';
 import { udpChannel } from './udp-voice.ts';
 import { ShareAudio, pipewireAvailable, VIRTUAL_MIC_LABEL, type AudioTarget } from './pipewire.ts';
 import { pickColor } from './portal-color.ts';
@@ -94,7 +94,7 @@ type Conn = ReturnType<typeof openTls> & {
   owner: WebContents;
   udp?: ReturnType<typeof udpChannel>;
   relays: Map<string, { link: MumpeerLink; lowSide: boolean }>;
-  openRelay(endpoint: NonNullable<ReturnType<typeof relayEndpoint>>, token: string, ended: (reason: string) => void): MumpeerLink;
+  openRelay(endpoint: NonNullable<ReturnType<typeof relayEndpoint>>, token: string, ports: number[], ended: (reason: string) => void): MumpeerLink;
 };
 const conns = new Map<string, Conn>();
 
@@ -156,8 +156,8 @@ ipc.handle('mumble:open', async (e, connId: string, host: string, port: number, 
   });
   conns.set(connId, Object.assign(conn, {
     owner, relays: new Map(),
-    openRelay: (endpoint: NonNullable<ReturnType<typeof relayEndpoint>>, token: string, ended: (reason: string) => void) =>
-      new MumpeerLink(endpoint, token, id.certPem, id.keyPem, ended, { lanes: loopbackLanes })
+    openRelay: (endpoint: NonNullable<ReturnType<typeof relayEndpoint>>, token: string, ports: number[], ended: (reason: string) => void) =>
+      new MumpeerLink(endpoint, token, id.certPem, id.keyPem, ended, { lanes: loopbackLanes, ports })
   }));
   owner.once('destroyed', () => conn.close());
 });
@@ -189,14 +189,14 @@ function ownedConnection(owner: WebContents, connId: string): Conn | undefined {
   return conn?.owner === owner ? conn : undefined;
 }
 
-ipc.handle('mumpeer:open', async (e, connId: string, rid: unknown, address: unknown, token: unknown, lowSide: unknown) => {
+ipc.handle('mumpeer:open', async (e, connId: string, rid: unknown, address: unknown, token: unknown, lowSide: unknown, addedPorts: unknown) => {
   const conn = ownedConnection(e.sender, connId);
   const endpoint = relayEndpoint(address);
   if (!conn?.udp || !isRequestId(rid) || !endpoint || !isRelayToken(token) || typeof lowSide !== 'boolean') {
     throw new Error('Invalid mumpeer connection');
   }
   if (conn.relays.has(rid) || conn.relays.size >= 9) throw new Error('Too many mumpeer connections');
-  const link = conn.openRelay(endpoint, token, reason => {
+  const link = conn.openRelay(endpoint, token, relayPorts(addedPorts), reason => {
     conn.relays.delete(rid);
     if (!conn.owner.isDestroyed()) conn.owner.send('mumble:relayClose', connId, rid, reason);
   });

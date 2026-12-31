@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { decodeBot, decodePair, encodePair, pairUses, requestPair, sameRelayHost } from '../src/core/mumpeer-signal.ts';
+import { decodeBot, decodePair, encodePair, pairUses, relayPorts, requestPair, sameRelayHost } from '../src/core/mumpeer-signal.ts';
 import { SHARE, decodeShareFlow, decodeWatchRequest, encodeShare, ShareAssembler } from '../src/core/share-signal.ts';
 
 const encoder = new TextEncoder();
@@ -27,6 +27,14 @@ test('relay requirements and endpoint are read from a bounded bot announcement',
   assert.equal(decodeBot(json({ ...relay, tcp: 65536 })), null);
   assert.equal(decodeBot(json({ ...relay, fp: 'bad' })), null);
   assert.equal(decodeBot(json({ ...relay, extension: 'x'.repeat(1000) })), null);
+});
+
+test('relay ports are 443 and the valid ones added in Settings', () => {
+  assert.deepEqual(relayPorts(''), [443]);
+  assert.deepEqual(relayPorts('8443, 7443;443  1 65535'), [443, 8443, 7443, 1, 65535]);
+  for (const bad of ['0', '65536', 'any', '*', '-1', '1-65535', '8443.5', '0x1bb', '1e3', '99999999', undefined, null, 8443, ['8443']]) {
+    assert.deepEqual(relayPorts(bad), [443], String(bad));
+  }
 });
 
 test('automatic discovery matches host names and IP addresses without following aliases', () => {

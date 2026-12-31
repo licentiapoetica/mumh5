@@ -58,6 +58,16 @@ export function relayEndpoint(value: unknown): RelayEndpoint | null {
   return { host, tcp, fp: fp.toLowerCase() };
 }
 
+// TLS ports the desktop app dials a relay on: 443, and the ones added in Settings ("8443, 7443").
+// Entries that are no ports are left out. The web proxy has a list of its own.
+export function relayPorts(added: unknown): number[] {
+  const ports = typeof added === 'string' ? added.slice(0, 1000).split(/[\s,;]+/).filter(p => /^\d{1,5}$/.test(p)).map(Number) : [];
+  return [...new Set([443, ...ports.filter(p => p >= 1 && p <= 65535)])];
+}
+
+// Translated where it is shown (error-text.ts)
+export const relayPortRefused = (port: number): string => `Relay port ${port} is not allowed`;
+
 export function isRelayToken(value: unknown): value is string {
   return typeof value === 'string' && /^[A-Za-z0-9_-]{43}$/.test(value);
 }

@@ -26,6 +26,8 @@ if (!target || !password || !api || !secret) {
 const { hostname: host, port } = new URL(`mumble://${target}`);
 const root = path.resolve(import.meta.dirname, '../..');
 const { ELECTRON_RUN_AS_NODE, WAYLAND_DISPLAY, ...env } = process.env;
+// The relay's TLS port, which the desktop app has to be told unless it is 443
+const relayPort = process.env.MUMPEER_TLS_PORT ?? '7443';
 const tag = Date.now() % 10000000;
 
 async function waitFor(fn: () => unknown | Promise<unknown>, label: string, timeout = 12000) {
@@ -120,6 +122,8 @@ async function launch(name: string, admin: MumbleClient, address = host): Promis
   await page.getByRole('button', { name: 'Done' }).click();
   await page.getByRole('button', { name: 'Show servers' }).click();
   await page.getByTitle('Settings').click();
+  await page.getByRole('tab', { name: 'Screen sharing' }).click();
+  await page.getByLabel('More ports for mumpeer relays').fill(relayPort);
   await page.getByRole('tab', { name: 'Appearance' }).click();
   await page.getByRole('radio', { name: 'Modern' }).click();
   await page.getByRole('button', { name: 'Done', exact: true }).click();
