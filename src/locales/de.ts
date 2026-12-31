@@ -1842,6 +1842,7 @@ export const de: Partial<Record<Key, string>> = {
   'tree.lockedHint': 'Gesperrt. Doppelklick, um das Passwort einzugeben',
   'tree.inside': '{n} Personen darin',
   'tree.inside#one': '{n} Person darin',
+  'tree.listening': '{name} hört diesem Kanal zu, ohne darin zu sein',
   'tree.showDescription': 'Beschreibung anzeigen',
   'tree.showDescriptionOf': 'Beschreibung von {name} anzeigen',
   'tree.sharingOff': 'Bildschirmfreigabe ist aus',

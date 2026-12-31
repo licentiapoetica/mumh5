@@ -2356,6 +2356,53 @@ try {
     await bobSees('linked room removed', () => !chByName('Linked Room'));
     console.log('ok: channel links');
 
+    // Listeners: shown at every channel they listen to, apart from the people in it and not counted
+    for (const name of ['Heard One', 'Heard Two']) admin.createChannel(0, name);
+    await bobSees('channels to listen to', () => !!chByName('Heard One') && !!chByName('Heard Two'));
+    const heardOne = chByName('Heard One')!.id, heardTwo = chByName('Heard Two')!.id;
+    const nodeOf = (id: number) => page.locator('li', { has: page.locator(`:scope > .channel[data-channel="${id}"]`) });
+    const listenerAt = (id: number) => nodeOf(id).locator('.user.listener');
+    const listen = (add: number[], remove: number[] = []) =>
+      bob.send('UserState', { session: bob.session, listening_channel_add: add, listening_channel_remove: remove });
+    listen([heardOne, heardTwo]);
+    for (const id of [heardOne, heardTwo]) {
+      await listenerAt(id).waitFor();
+      assert.equal(await listenerAt(id).getAttribute('title'), 'bob listens to this channel without being in it');
+      assert.equal(await nodeOf(id).locator('.user:not(.listener)').count(), 0, 'nobody is in the channel');
+    }
+    if (shots) await page.screenshot({ path: path.join(shots, 'listeners.png') });
+    // Also in the channel alice is in; the voice tiles (shown on narrower windows) stay the people inside
+    const own = aliceChannel();
+    listen([own]);
+    await listenerAt(own).waitFor();
+    const inside = [...bob.users.values()].filter(u => u.channelId === own).length;
+    await page.setViewportSize({ width: 900, height: 800 });
+    await page.locator('.stage .tile', { hasText: 'alice' }).waitFor();
+    assert.equal(await page.locator('.stage .tile').count(), inside, 'a tile for each person inside');
+    assert.equal(await page.locator('.stage .tile', { hasText: 'bob' }).count(), 0, 'no voice tile for a listener');
+    await page.setViewportSize({ width: 1280, height: 800 });
+    listen([], [own]);
+    await listenerAt(own).waitFor({ state: 'detached' });
+    // Closed, the channel shows how many people are inside: none
+    await nodeOf(heardOne).getByRole('button', { name: 'Collapse' }).click();
+    await listenerAt(heardOne).waitFor({ state: 'detached' });
+    assert.equal(await nodeOf(heardOne).locator('.count').count(), 0, 'listeners are not counted');
+    await nodeOf(heardOne).getByRole('button', { name: 'Expand' }).click();
+    await listenerAt(heardOne).waitFor();
+    listen([], [heardOne]);
+    await listenerAt(heardOne).waitFor({ state: 'detached' });
+    assert.equal(await listenerAt(heardTwo).count(), 1, 'the other one stays');
+    // Someone who listens and leaves the server is gone from the list
+    const ear = await headless('ear');
+    ear.send('UserState', { session: ear.session, listening_channel_add: [heardOne] });
+    await listenerAt(heardOne).waitFor();
+    ear.disconnect();
+    await listenerAt(heardOne).waitFor({ state: 'detached' });
+    for (const id of [heardOne, heardTwo]) admin.removeChannel(id);
+    await bobSees('channels removed', () => !chByName('Heard One') && !chByName('Heard Two'));
+    await page.locator('.user.listener').waitFor({ state: 'detached' });
+    console.log('ok: listeners in the channel list');
+
     // Roles: permission, look, member and access key in one dialog, enforced by the server
     const carol = await headless('carol');
     // Registering asks first, and only the confirmation sends it

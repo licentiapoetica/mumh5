@@ -1840,6 +1840,7 @@ export const en = {
   'tree.lockedHint': 'Locked. Double-click to enter the password',
   'tree.inside': '{n} people inside',
   'tree.inside#one': '{n} person inside',
+  'tree.listening': '{name} listens to this channel without being in it',
   'tree.showDescription': 'Show description',
   'tree.showDescriptionOf': 'Show description of {name}',
   'tree.sharingOff': 'Screen sharing is off',
