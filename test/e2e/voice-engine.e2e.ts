@@ -518,6 +518,30 @@ await Promise.all([
     });
     assert.deepEqual(seen, { locked: { asked: 1, sameEngine: true }, touched: 2 });
   }),
+  step('the Android app buffers more in the background and logs how voice did there', async page => {
+    const seen = await page.evaluate(async () => {
+      const w = window as any, v = w.voice, c = w.client();
+      v.attach(c); await w.sleep(1000);
+      const { connLog } = await import('/src/lib/conn-log.svelte.ts' as string);
+      const buffers: number[] = [], port = v.playback.port, real = port.postMessage.bind(port);
+      port.postMessage = (m: any, t: any) => { if (m.jitterMs !== undefined) buffers.push(m.jitterMs); real(m, t ?? []); };
+      w.toPage({ background: true }); w.toPage({ background: true }); await w.sleep(300);
+      w.toPage({ background: false });
+      return { buffers, hint: w.hint, log: connLog.entries.map((e: { text: string }) => e.text).filter((l: string) => l.startsWith('voice in the background')) };
+    });
+    assert.deepEqual(seen.buffers, [190, 90]);
+    assert.equal(seen.hint, 0.03);
+    assert.equal(seen.log.length, 1);
+    assert.match(seen.log[0], /0 packets received, 0 gaps, buffer ran dry 0 times, output underruns (unknown|\d+)$/);
+  }, () => {
+    const w = window as any;
+    w.Capacitor = {
+      isNativePlatform: () => true, nativePromise: async () => ({}),
+      nativeCallback: (_plugin: string, _method: string, o: { eventName: string }, fn: (d: unknown) => void) => { if (o.eventName === 'background') w.toPage = fn; }
+    };
+    const Real = AudioContext;
+    w.AudioContext = class extends Real { constructor(o?: AudioContextOptions) { super(o); w.hint ??= o?.latencyHint; } };
+  }),
   step('two starts at once make one engine', async page => {
     await page.evaluate(async () => { const { voice, sleep } = window as any; voice.start(); voice.start(); await sleep(1500); });
     assert.deepEqual(await page.evaluate(state), { running: true, micOpen: true, contexts: 1, error: '' });

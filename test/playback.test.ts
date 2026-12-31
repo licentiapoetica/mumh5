@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 let Playback: new () => any;
 Object.assign(globalThis, {
   sampleRate: 48000,
-  AudioWorkletProcessor: class { port = { onmessage: null, postMessage() {} }; },
+  AudioWorkletProcessor: class { port = { onmessage: null, sent: [] as unknown[], postMessage(m: unknown) { this.sent.push(m); } }; },
   registerProcessor: (_: string, ctor: typeof Playback) => { Playback = ctor; }
 });
 await import('../src/lib/audio/playback.worklet.ts');
@@ -110,4 +110,21 @@ test('a lost packet is covered without a click and keeps the timing', () => {
   assert.equal(Math.round(out.reduce((last, v, i) => v ? i : last, 0) / 48), 120);
   assert.ok(steepest(out.slice(0, 119 * 48)) < 0.05, `${steepest(out.slice(0, 119 * 48))}`);
   assert.ok(Math.max(...out.slice(80 * 48, 100 * 48)) > 0.3, 'something is heard in the gap');
+});
+
+test('running dry in the middle of speech is reported, a pause is not', () => {
+  const x = player();
+  x.push(100, 0.1); x.run(150); x.push(20, 0.1);
+  assert.deepEqual(x.p.port.sent, [{ underrun: true }]);
+  const y = player();
+  y.push(100, 0.1); y.send({ end: 1 }); y.run(200); y.push(20, 0.1);
+  assert.deepEqual(y.p.port.sent, []);
+});
+
+test('a larger buffer for the background takes effect at once and goes again', () => {
+  const x = player(90);
+  x.send({ jitterMs: 190 });
+  assert.equal(x.p.jitter, 190 * 48);
+  x.send({ jitterMs: 90 });
+  assert.equal(x.p.jitter, 90 * 48);
 });

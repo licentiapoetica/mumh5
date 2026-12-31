@@ -33,6 +33,19 @@ public class VoicePlugin extends Plugin {
         super.handleOnDestroy();
     }
 
+    // The page is told it is always visible while voice runs, so it learns this from here
+    @Override
+    protected void handleOnStop() { emitBackground(true); }
+
+    @Override
+    protected void handleOnStart() { emitBackground(false); }
+
+    private void emitBackground(boolean background) {
+        JSObject data = new JSObject();
+        data.put("background", background);
+        notifyListeners("background", data);
+    }
+
     // From the notification buttons, to the page
     static void emitAction(String action) {
         if (current == null) return;

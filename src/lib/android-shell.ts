@@ -57,6 +57,17 @@ export function androidVoiceListen(fn: (action: string) => void): boolean {
   return true;
 }
 
+// The app went to the background (or the screen off) or came back. The page cannot tell: while voice
+// runs it always reads as visible. Older installed apps never report it.
+export function androidOnBackground(fn: (background: boolean) => void): void {
+  const cap = (globalThis as { Capacitor?: CapacitorGlobal }).Capacitor;
+  if (!cap?.isNativePlatform?.() || !cap.nativeCallback) return;
+  cap.nativeCallback('Voice', 'addListener', { eventName: 'background' }, data => {
+    const background = (data as { background?: unknown } | null)?.background;
+    if (typeof background === 'boolean') fn(background);
+  });
+}
+
 // What the notification shows; ignored by the shell while voice is not running
 export function androidVoiceUpdate(state: {
   text: string; muted: boolean; deafened: boolean;

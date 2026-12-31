@@ -1,4 +1,4 @@
-import { androidVoiceStart, androidVoiceStop, inAndroidShell } from '../android-shell.ts';
+import { androidOnBackground, androidVoiceStart, androidVoiceStop, inAndroidShell } from '../android-shell.ts';
 import { WasmEncoder, WasmDecoder, type Opus } from './opus-wasm.ts';
 import { loadOpus } from './opus-load.ts';
 import captureUrl from './capture.worklet.ts?worker&url';
@@ -85,6 +85,10 @@ export const userKey = (u: { hash: string; name: string }) => u.hash || `name:${
 // How long a packet may wait for one that is missing before it. Short, since most missing packets
 // are lost and waiting drains the playback buffer; longer, with a buffer to match, once packets
 // turn out to arrive late.
+// In the Android app: "interactive" is a single hardware buffer there (often under 10 ms), which a
+// process in the background misses. The context then renders this much at once, so the voice buffer
+// holds as much more. In the background Wi-Fi power save delivers packets in bursts on top.
+const SHELL_LATENCY_MS = 30, BACKGROUND_MS = 100;
 const WAIT_MS = 10, MAX_WAIT_MS = 40, WAIT_CALM_MS = 60000;
 
 // How long an open microphone is kept for an automatic reconnect
@@ -131,7 +135,7 @@ class VoiceEngine {
   testing = $state(false);     // hear yourself
   talking = $state<Record<number, boolean>>({});
   effectiveBitrate = $state(0);
-  stats = $state({ sent: 0, received: 0, decoded: 0, lost: 0 });
+  stats = $state({ sent: 0, received: 0, decoded: 0, lost: 0, underruns: 0 });
 
   private ctx: AudioContext | null = null;
   private stream: MediaStream | null = null;
@@ -201,6 +205,7 @@ class VoiceEngine {
     const touch = () => { this.lastTouch = performance.now(); wake(); this.catchUp(); };
     window.addEventListener('pointerdown', touch, { passive: true });
     window.addEventListener('keydown', touch, { passive: true });
+    androidOnBackground(background => this.setBackground(background));
     navigator.mediaDevices?.addEventListener('devicechange', () => { void this.onDevices(); });
   }
 
@@ -380,7 +385,7 @@ class VoiceEngine {
         }
       }
       if (stopped()) return;
-      const ctx = new AudioContext({ sampleRate: SAMPLE_RATE, latencyHint: 'interactive' });
+      const ctx = new AudioContext({ sampleRate: SAMPLE_RATE, latencyHint: inAndroidShell() ? SHELL_LATENCY_MS / 1000 : 'interactive' });
       this.ctx = ctx;
       await ctx.audioWorklet.addModule(captureUrl);
       await ctx.audioWorklet.addModule(playbackUrl);
@@ -388,6 +393,7 @@ class VoiceEngine {
 
       this.outputGainNode = new GainNode(ctx);
       this.playback = new AudioWorkletNode(ctx, 'mumh5-playback', { numberOfInputs: 0, outputChannelCount: [2] });
+      this.playback.port.onmessage = e => { if (e.data.underrun) this.stats.underruns++; };
       this.wait = WAIT_MS;
       this.playback.port.postMessage({ jitterMs: this.bufferMs });
       this.playback.port.postMessage({ volume: this.settings.outputVolume });
@@ -861,7 +867,8 @@ class VoiceEngine {
     this.autoOpens = this.rebuilds = 0;
     this.resetSilence();
     this.wasSilent = this.silent();
-    this.stats = { sent: 0, received: 0, decoded: 0, lost: 0 };
+    this.stats = { sent: 0, received: 0, decoded: 0, lost: 0, underruns: 0 };
+    this.away = this.snapshot();
     this.unsubscribe = [
       client.on('voice', raw => { if (this.client === client) this.receive(raw); }),
       client.on('userRemove', u => this.dropSession(u.session)),
@@ -1336,7 +1343,29 @@ class VoiceEngine {
     this.playback?.port.postMessage({ jitterMs: this.bufferMs, network: true });
   }
 
-  private get bufferMs(): number { return this.settings.jitterMs + this.wait - WAIT_MS; }
+  private get bufferMs(): number {
+    return this.settings.jitterMs + this.wait - WAIT_MS + (inAndroidShell() ? SHELL_LATENCY_MS : 0) + (this.background ? BACKGROUND_MS : 0);
+  }
+
+  // Android app only: whether it is in the background, and the counts when it went there
+  private background = false;
+  private away = this.snapshot();
+
+  // Output underruns are the audio thread's, where the browser counts them (playbackStats)
+  private snapshot() {
+    const output = (this.ctx as { playbackStats?: { underrunEvents?: number } } | null)?.playbackStats?.underrunEvents;
+    return { at: performance.now(), ctx: this.ctx, received: this.stats.received, lost: this.stats.lost, underruns: this.stats.underruns, output };
+  }
+
+  private setBackground(background: boolean): void {
+    if (background === this.background) return;
+    this.background = background;
+    this.playback?.port.postMessage({ jitterMs: this.bufferMs });
+    const from = this.away, now = this.away = this.snapshot();
+    if (background || !this.running || !this.client) return;
+    const output = now.output === undefined || from.output === undefined || now.ctx !== from.ctx ? 'unknown' : now.output - from.output;
+    connLog.add(`voice in the background for ${Math.round((now.at - from.at) / 1000)} s: ${now.received - from.received} packets received, ${now.lost - from.lost} gaps, buffer ran dry ${now.underruns - from.underruns} times, output underruns ${output}`);
+  }
 
   private incoming(session: number): Incoming {
     const known = this.decoders.get(session);

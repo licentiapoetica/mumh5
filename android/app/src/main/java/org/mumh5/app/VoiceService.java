@@ -21,7 +21,7 @@ public class VoiceService extends Service {
     static VoiceService instance;
 
     private PowerManager.WakeLock wake;
-    private WifiManager.WifiLock wifi;
+    private WifiManager.WifiLock wifi, wifiBackground;
     private String text = "In voice";
     private boolean muted = false;
     private boolean deafened = false;
@@ -49,7 +49,19 @@ public class VoiceService extends Service {
             wifi = getSystemService(WifiManager.class).createWifiLock(WifiManager.WIFI_MODE_FULL_LOW_LATENCY, "mumh5:voice");
             wifi.acquire();
         }
+        // The low latency lock only counts with the screen on and the app in front; otherwise Wi-Fi goes
+        // to power save and delivers voice in bursts. This one covers the background up to Android 13;
+        // newer versions turn it into the other, so the page also buffers more there.
+        if (wifiBackground == null) {
+            wifiBackground = highPerfLock();
+            wifiBackground.acquire();
+        }
         return START_NOT_STICKY;
+    }
+
+    @SuppressWarnings("deprecation")
+    private WifiManager.WifiLock highPerfLock() {
+        return getSystemService(WifiManager.class).createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "mumh5:voice-background");
     }
 
     void labels(String mute, String unmute, String deafen, String undeafen, String leave) {
@@ -100,8 +112,10 @@ public class VoiceService extends Service {
         if (instance == this) instance = null;
         if (wake != null && wake.isHeld()) wake.release();
         if (wifi != null && wifi.isHeld()) wifi.release();
+        if (wifiBackground != null && wifiBackground.isHeld()) wifiBackground.release();
         wake = null;
         wifi = null;
+        wifiBackground = null;
         super.onDestroy();
     }
 

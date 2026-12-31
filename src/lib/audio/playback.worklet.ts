@@ -82,6 +82,7 @@ class PlaybackProcessor extends AudioWorkletProcessor {
       // Never below the chosen buffer, which may be larger than what this grows to
       this.jitter = Math.max(this.jitter, Math.min(Math.round(sampleRate * 0.24), this.jitter + Math.round(sampleRate * 0.03)));
       this.sinceUnderrun = 0;
+      this.port.postMessage({ underrun: true });
     }
     s.dryAt = -1;
     // A lost packet is covered only while there is something to join it to; the pause was heard otherwise
