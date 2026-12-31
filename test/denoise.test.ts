@@ -1,26 +1,55 @@
-// The DeepFilterNet worklet, run outside a browser with the globals a worklet really has
+// The noise model and the worklet in front of it, joined here as the worker does it
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { NoiseModel, type DeepFilterAssets } from '../src/lib/audio/denoise-model.ts';
 
-interface Port { onmessage: ((e: { data: unknown }) => void) | null; posted: Record<string, unknown>[]; postMessage(m: Record<string, unknown>): void }
+type Message = Record<string, any>;
+interface Port { onmessage: ((e: { data: unknown }) => void) | null; posted: Message[]; postMessage(m: Message): void }
 interface Processor { port: Port; process(i: Float32Array[][], o: Float32Array[][]): boolean }
 
 class StubProcessor {
   port: Port = { onmessage: null, posted: [], postMessage(m) { this.posted.push(m); } };
 }
-let Denoise: new (o: unknown) => Processor;
+let Worklet: new (o: unknown) => Processor;
 Object.assign(globalThis, {
   AudioWorkletProcessor: StubProcessor,
-  registerProcessor: (_: string, ctor: typeof Denoise) => { Denoise = ctor; },
-  currentTime: 0
+  registerProcessor: (_: string, ctor: typeof Worklet) => { Worklet = ctor; }
 });
 await import('../src/lib/audio/denoise.worklet.ts');
+
+// Answers are delivered between calls of process(), after as many calls as `late` says
+function joined(answer: (pcm: Float32Array) => Float32Array, burst = 0) {
+  const p = new Worklet({ processorOptions: { burst } });
+  const waiting: { at: number; data: Message }[] = [];
+  const line = { late: 0, at: 0 };
+  const model = { onmessage: null as ((e: { data: unknown }) => void) | null, close() {},
+    postMessage(m: Message) { waiting.push({ at: line.at + line.late, data: { ...m, pcm: Float32Array.from(answer(m.pcm)) } }); } };
+  p.port.onmessage!({ data: { model } });
+  const real = p.process.bind(p);
+  p.process = (i, o) => {
+    line.at++;
+    while (waiting.length && waiting[0].at < line.at) model.onmessage!({ data: waiting.shift()!.data });
+    return real(i, o);
+  };
+  return Object.assign(p, { line });
+}
 
 const wasm = readFileSync(new URL('../vendor/deepfilternet/df.wasm', import.meta.url));
 const modelFile = readFileSync(new URL('../vendor/deepfilternet/DeepFilterNet3_onnx.bin', import.meta.url));
 const model = modelFile.buffer.slice(modelFile.byteOffset, modelFile.byteOffset + modelFile.length);
 const module = await WebAssembly.compile(wasm);
+class Denoise {
+  constructor({ processorOptions }: { processorOptions: DeepFilterAssets }) {
+    const posted: Message[] = [];
+    const noise = new NoiseModel(processorOptions, m => posted.push(m));
+    const p = joined(f => noise.process(f));
+    p.port.posted.unshift(...posted);
+    posted.push = (...m) => p.port.posted.push(...m);
+    return Object.assign(p, { noise }) as unknown as Denoise;
+  }
+}
+interface Denoise extends Processor { noise: { df: { process(f: Float32Array): Float32Array } | null } }
 const rms = (a: number[]) => Math.sqrt(a.reduce((s, v) => s + v * v, 0) / a.length);
 
 // A worklet has neither of these, and the wasm must start without them
@@ -87,9 +116,9 @@ test('a module it cannot start reports the failure and passes audio through', ()
   const bad = new WebAssembly.Module(Uint8Array.from([0, 97, 115, 109, 1, 0, 0, 0, 1, 4, 1, 96, 0, 0, 2, 7, 1, 1, 97, 1, 98, 0, 0]));
   const p = new Denoise({ processorOptions: { module: bad, model } });
   assert.ok(p.port.posted[0].failed);
-  const i = new Float32Array(128).fill(0.25), o = new Float32Array(128);
-  p.process([[i]], [[o]]);
-  assert.deepEqual(o, i);
+  assert.ok(feed(p, 100).slice(-4800).every(Number.isFinite));
+  const f = new Float32Array(480).fill(0.25);
+  assert.deepEqual(new NoiseModel({ module: bad, model }, () => {}).process(f), f);
 });
 
 // Two seconds of a room's noise, then two of a voice over it, 10 dB louder: a buzz with three
@@ -184,7 +213,7 @@ test('a sample that is not a number does not spoil the model', () => {
 
 test('a model whose output became NaN is made anew, and gives up if it happens again at once', () => {
   const p = withoutWindowApis(() => new Denoise({ processorOptions: { module, model } }));
-  const state = p as unknown as { df: { process(f: Float32Array): Float32Array } };
+  const state = p.noise as { df: { process(f: Float32Array): Float32Array } };
   const spoil = () => { state.df.process = f => new Float32Array(f.length).fill(NaN); };
   feed(p, 100);
   spoil();
@@ -201,7 +230,7 @@ test('a model whose output became NaN is made anew, and gives up if it happens a
 
 test('a model that gives exact silence for sound is made anew, but not for a silent microphone', () => {
   const p = withoutWindowApis(() => new Denoise({ processorOptions: { module, model } }));
-  const state = p as unknown as { df: { process(f: Float32Array): Float32Array } };
+  const state = p.noise as { df: { process(f: Float32Array): Float32Array } };
   feed(p, 100);
   // A noise gate or a mute button: ten seconds of exact zeros
   for (let q = 0; q < 3750; q++) p.process([[new Float32Array(128)]], [[new Float32Array(128)]]);
@@ -214,20 +243,75 @@ test('a model that gives exact silence for sound is made anew, but not for a sil
   assert.ok(rms(out.slice(-4800)) > 0, 'the new model gives audio');
 });
 
-test('in the background one slow second is reported, and the model stays', () => {
+test('a model that takes too much of the time says so', () => {
   const p = withoutWindowApis(() => new Denoise({ processorOptions: { module, model } }));
-  const state = p as unknown as { df: { process(f: Float32Array): Float32Array } | null };
-  const real = Date.now;
+  const real = performance.now;
   let clock = 0;
-  Date.now = () => clock;
+  performance.now = () => clock;
   try {
-    // 6 ms for each 10 ms of audio
-    state.df!.process = f => { clock += 6; return new Float32Array(f.length).fill(0.1); };
+    let cost = 6;   // ms for each 10 ms of audio
+    p.noise.df!.process = f => { clock += cost; return new Float32Array(f.length).fill(0.1); };
     feed(p, 1600);
-    assert.deepEqual(p.port.posted, [{ ready: true }], 'fast enough in the foreground');
-    p.port.onmessage!({ data: { background: true } });
-    feed(p, 400);
-    assert.deepEqual(p.port.posted.at(-1), { slow: true });
-    assert.ok(state.df, 'kept for when the app is back');
-  } finally { Date.now = real; }
+    assert.deepEqual(p.port.posted, [{ ready: true }]);
+    cost = 8;
+    feed(p, 1600);
+    assert.deepEqual(p.port.posted, [{ ready: true }, { overloaded: true }]);
+  } finally { performance.now = real; }
+});
+
+// Gaps in a constant signal, once it started
+function gaps(p: ReturnType<typeof joined>, calls: number, each: (q: number) => void = () => {}): number {
+  let count = 0, sounding = false;
+  for (let q = 0; q < calls; q++) {
+    each(q);
+    const o = new Float32Array(128);
+    p.process([[new Float32Array(128).fill(0.5)]], [[o]]);
+    if (sounding && !o[0]) count++;
+    sounding = !!o[0];
+  }
+  return count;
+}
+
+test('answers that take a while, or come in bursts, leave no gaps', () => {
+  const steady = joined(f => f);
+  steady.line.late = 3;     // 8 ms
+  assert.equal(gaps(steady, 2000), 0);
+  // An audio context that renders 1536 samples at once: nothing arrives in between
+  const bursts = joined(f => f, 1536);
+  assert.equal(gaps(bursts, 2400, q => { bursts.line.late = 11 - q % 12; }), 0);
+});
+
+test('a stall is one gap, after which the delay is no longer than the reserve', () => {
+  const p = joined(f => f);
+  const state = p as unknown as { queued: number; target: number };
+  const count = gaps(p, 2000, q => { p.line.late = q >= 500 && q < 540 ? 540 - q : 1; });
+  assert.ok(count >= 1 && count <= 2, `${count} gaps`);
+  assert.ok(state.queued <= state.target + 480, `${state.queued} samples wait`);
+});
+
+test('a model that never answers leaves the microphone unfiltered, until resumed', () => {
+  const p = joined(f => f.map(v => v / 2));
+  p.line.late = 1e9;
+  gaps(p, 400);
+  assert.deepEqual(p.port.posted, [{ overloaded: true }]);
+  const o = new Float32Array(128);
+  p.process([[new Float32Array(128).fill(0.5)]], [[o]]);
+  assert.equal(o[0], 0.5);
+});
+
+test('after a pause nothing from before it is heard', () => {
+  const p = joined(f => f);
+  const run = (v: number, calls: number) => {
+    const out: number[] = [];
+    for (let q = 0; q < calls; q++) { const o = new Float32Array(128); p.process([[new Float32Array(128).fill(v)]], [[o]]); out.push(...o); }
+    return out;
+  };
+  p.line.late = 5;
+  run(0.9, 200);
+  p.port.onmessage!({ data: { paused: true } });
+  assert.ok(run(0.2, 1).every(v => Math.abs(v - 0.2) < 1e-6), 'passes at once');
+  p.port.onmessage!({ data: { paused: false } });
+  const out = run(0.1, 200);
+  assert.ok(out.every(v => v < 0.11), 'no old frame');
+  assert.ok(Math.abs(out.at(-1)! - 0.1) < 1e-6);
 });

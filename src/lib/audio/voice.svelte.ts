@@ -5,6 +5,8 @@ import captureUrl from './capture.worklet.ts?worker&url';
 import playbackUrl from './playback.worklet.ts?worker&url';
 import denoiseUrl from './denoise.worklet.ts?worker&url';
 import { loadDeepFilter } from './denoise-load.ts';
+import { Denoiser } from './denoiser.ts';
+import type { NoiseReport } from './denoise-model.ts';
 import { MicSilence } from './mic-silence.ts';
 import { encodeVoice, decodeVoice } from '../../core/voice-packet.ts';
 import { VoiceOrder, opusFrames, type Ordered } from '../../core/voice-order.ts';
@@ -144,7 +146,8 @@ class VoiceEngine {
   private outputGainNode: GainNode | null = null;
   private capture: AudioWorkletNode | null = null;
   private playback: AudioWorkletNode | null = null;
-  private denoiser: AudioWorkletNode | null = null;
+  private denoiser: Denoiser | null = null;
+  private loadingDenoiser: Denoiser | null = null;
   private wakeLock: WakeLockSentinel | null = null;
   // Phones, and another device in Firefox: voice plays through a media element, see startOutputElement
   private outputEl: HTMLAudioElement | null = null;
@@ -473,7 +476,7 @@ class VoiceEngine {
     try { this.encoder?.close(); } catch { /* closed */ }
     this.encoder = null;
     this.denoiseRun++;
-    this.denoiser = null;
+    this.endDenoiser();
     // A device that was too slow stays on the browser's filter until the setting changes
     if (this.denoise !== 'overloaded') this.denoise = 'off';
     this.stopOutputElement();
@@ -688,7 +691,7 @@ class VoiceEngine {
     // The microphone gain comes first, so the model sees the level the user set
     if (!this.inputGainNode || !this.capture) return;
     this.inputGainNode.disconnect();
-    this.inputGainNode.connect(this.denoiser ?? this.capture);
+    this.inputGainNode.connect(this.denoiser?.node ?? this.capture);
   }
 
   private async syncDenoise(): Promise<void> {
@@ -708,32 +711,29 @@ class VoiceEngine {
       if (run !== this.denoiseRun) return;
       await ctx.audioWorklet.addModule(denoiseUrl);
       if (run !== this.denoiseRun) return;
-      const node = new AudioWorkletNode(ctx, 'mumh5-denoise', {
-        numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1],
-        channelCount: 1, channelCountMode: 'explicit', processorOptions: { module, model }
-      });
-      node.port.onmessage = e => this.onDenoiser(node, run, e.data);
-      node.onprocessorerror = () => this.onDenoiser(node, run, { failed: 'Processor error' });
+      const made: Denoiser = new Denoiser(ctx, { module, model }, msg => this.onDenoiser(made, run, msg));
+      // Until it is ready, so stopping meanwhile ends its worker too
+      this.loadingDenoiser = made;
     } catch (e) {
       console.warn('DeepFilterNet could not load:', e);
       if (run === this.denoiseRun) this.denoise = 'failed';
     }
   }
 
-  private onDenoiser(node: AudioWorkletNode, run: number, msg: { ready?: boolean; failed?: string; overloaded?: boolean; restarted?: string; slow?: boolean }): void {
-    if (run !== this.denoiseRun || !this.inputGainNode) return this.closeDenoiser(node);
+  private onDenoiser(made: Denoiser, run: number, msg: NoiseReport): void {
+    if (run !== this.denoiseRun || !this.inputGainNode) return made.close();
     if (msg.restarted) return connLog.add(`noise model restarted: ${msg.restarted}`);
-    if (msg.slow) {
+    if (msg.overloaded && this.background) {
       // The browser's filter would need the microphone opened anew, which Android does not answer now
-      if (!this.background || this.modelRests) return;
+      if (this.modelRests) return;
       this.modelRests = true;
       connLog.add('noise model too slow in the background, off until the app is back');
       return this.syncDenoisePause();
     }
     if (msg.ready) {
-      if (this.capture) node.connect(this.capture);
-      this.denoiser = node;
-      if (this.background) node.port.postMessage({ background: true });
+      if (this.capture) made.node.connect(this.capture);
+      this.denoiser = made;
+      this.loadingDenoiser = null;
       this.denoise = 'on';
       this.denoisePaused = false;
       this.syncDenoisePause();
@@ -743,7 +743,6 @@ class VoiceEngine {
     }
     if (msg.failed) console.warn('DeepFilterNet could not start:', msg.failed);
     connLog.add(msg.overloaded ? 'noise model too slow, using the browser filter' : `noise model failed (${msg.failed ?? 'unknown'})`);
-    this.closeDenoiser(node);
     this.dropDenoiser();
     this.denoise = msg.overloaded ? 'overloaded' : 'failed';
   }
@@ -762,23 +761,20 @@ class VoiceEngine {
     const paused = this.micNoise || this.modelRests || (!this.testing && silent && !reminder);
     if (!this.denoiser || paused === this.denoisePaused) return;
     this.denoisePaused = paused;
-    this.denoiser.port.postMessage({ paused });
+    this.denoiser.pause(paused);
   }
 
   private dropDenoiser(): void {
     this.denoiseRun++;
-    const node = this.denoiser;
-    this.denoiser = null;
+    this.endDenoiser();
     this.routeMic();
-    if (node) this.closeDenoiser(node);
     this.applyMicNoise();
   }
 
-  private closeDenoiser(node: AudioWorkletNode): void {
-    node.port.onmessage = null;
-    node.onprocessorerror = null;
-    node.disconnect();
-    node.port.postMessage({ close: true });
+  private endDenoiser(): void {
+    this.denoiser?.close();
+    this.loadingDenoiser?.close();
+    this.denoiser = this.loadingDenoiser = null;
   }
 
   // Android stops a page in the background unless it plays media it knows about, which shows as a
@@ -1371,7 +1367,6 @@ class VoiceEngine {
     this.background = background;
     this.playback?.port.postMessage({ jitterMs: this.bufferMs });
     const model = this.noiseState();
-    this.denoiser?.port.postMessage({ background });
     this.modelRests = false;
     this.syncDenoisePause();
     const from = this.away, now = this.away = this.snapshot();

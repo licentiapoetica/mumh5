@@ -531,7 +531,7 @@ await Promise.all([
       port.postMessage = (m: any, t: any) => { if (m.jitterMs !== undefined) buffers.push(m.jitterMs); real(m, t ?? []); };
       w.toPage({ background: true }); w.toPage({ background: true }); await w.sleep(300);
       const model = [v.denoisePaused];
-      v.denoiser.port.onmessage({ data: { slow: true } }); model.push(v.denoisePaused);
+      v.denoiser.node.port.onmessage({ data: { overloaded: true } }); model.push(v.denoisePaused);
       w.toPage({ background: false }); model.push(v.denoisePaused);
       return { model, buffers, hint: w.hint, log: connLog.entries.map((e: { text: string }) => e.text).filter((l: string) => l.startsWith('voice in the background')) };
     });
@@ -548,6 +548,28 @@ await Promise.all([
     };
     const Real = AudioContext;
     w.AudioContext = class extends Real { constructor(o?: AudioContextOptions) { super(o); w.hint ??= o?.latencyHint; } };
+  }),
+  step('the noise model runs beside the audio thread, and its loss does not stop the microphone', async page => {
+    const seen = await page.evaluate(async () => {
+      const w = window as any, v = w.voice, c = w.client();
+      const mic = w.gated(); mic.sound(true);
+      v.update({ noiseSuppression: true, noiseEngine: 'deepfilter' });
+      v.attach(c);
+      for (let i = 0; i < 150 && (v.denoise !== 'on' || v.micNoise); i++) await w.sleep(100);
+      await w.sleep(1000);
+      let frames = 0, zeros = 0;
+      const real = v.capture.port.onmessage;
+      v.capture.port.onmessage = (e: MessageEvent) => { frames++; if (!e.data.rms) zeros++; real(e); };
+      await w.sleep(2000);
+      const running = { state: v.denoise, frames: frames > 150, gaps: zeros };
+      v.denoiser.worker.terminate();
+      await w.sleep(2000);
+      const n = c.sent; await w.sleep(600);
+      const lost = { state: v.denoise, sends: c.sent - n > 10, filter: v.micNoise };
+      await v.stop();
+      return { running, lost, left: v.denoiser };
+    });
+    assert.deepEqual(seen, { running: { state: 'on', frames: true, gaps: 0 }, lost: { state: 'overloaded', sends: true, filter: true }, left: null });
   }),
   step('two starts at once make one engine', async page => {
     await page.evaluate(async () => { const { voice, sleep } = window as any; voice.start(); voice.start(); await sleep(1500); });
