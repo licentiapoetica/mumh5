@@ -720,12 +720,20 @@ class VoiceEngine {
     }
   }
 
-  private onDenoiser(node: AudioWorkletNode, run: number, msg: { ready?: boolean; failed?: string; overloaded?: boolean; restarted?: string }): void {
+  private onDenoiser(node: AudioWorkletNode, run: number, msg: { ready?: boolean; failed?: string; overloaded?: boolean; restarted?: string; slow?: boolean }): void {
     if (run !== this.denoiseRun || !this.inputGainNode) return this.closeDenoiser(node);
     if (msg.restarted) return connLog.add(`noise model restarted: ${msg.restarted}`);
+    if (msg.slow) {
+      // The browser's filter would need the microphone opened anew, which Android does not answer now
+      if (!this.background || this.modelRests) return;
+      this.modelRests = true;
+      connLog.add('noise model too slow in the background, off until the app is back');
+      return this.syncDenoisePause();
+    }
     if (msg.ready) {
       if (this.capture) node.connect(this.capture);
       this.denoiser = node;
+      if (this.background) node.port.postMessage({ background: true });
       this.denoise = 'on';
       this.denoisePaused = false;
       this.syncDenoisePause();
@@ -741,6 +749,7 @@ class VoiceEngine {
   }
 
   private denoisePaused = false;
+  private modelRests = false;    // too slow in the background, see onDenoiser
 
   // The filter's output matters only while it can be sent, heard (testing) or trigger the reminder
   // for speaking while muted. Otherwise it passes the microphone unfiltered, which saves most of the
@@ -750,7 +759,7 @@ class VoiceEngine {
     const self = this.client?.self;
     const silent = this.silent();
     const reminder = this.settings.mode === 'vad' && !!self && (self.selfMute || self.mute) && !self.selfDeaf;
-    const paused = this.micNoise || (!this.testing && silent && !reminder);
+    const paused = this.micNoise || this.modelRests || (!this.testing && silent && !reminder);
     if (!this.denoiser || paused === this.denoisePaused) return;
     this.denoisePaused = paused;
     this.denoiser.port.postMessage({ paused });
@@ -1361,10 +1370,14 @@ class VoiceEngine {
     if (background === this.background) return;
     this.background = background;
     this.playback?.port.postMessage({ jitterMs: this.bufferMs });
+    const model = this.noiseState();
+    this.denoiser?.port.postMessage({ background });
+    this.modelRests = false;
+    this.syncDenoisePause();
     const from = this.away, now = this.away = this.snapshot();
     if (background || !this.running || !this.client) return;
     const output = now.output === undefined || from.output === undefined || now.ctx !== from.ctx ? 'unknown' : now.output - from.output;
-    connLog.add(`voice in the background for ${Math.round((now.at - from.at) / 1000)} s: ${now.received - from.received} packets received, ${now.lost - from.lost} gaps, buffer ran dry ${now.underruns - from.underruns} times, output underruns ${output}`);
+    connLog.add(`voice in the background for ${Math.round((now.at - from.at) / 1000)} s: ${now.received - from.received} packets received, ${now.lost - from.lost} gaps, buffer ran dry ${now.underruns - from.underruns} times, output underruns ${output}, ${model}`);
   }
 
   private incoming(session: number): Incoming {

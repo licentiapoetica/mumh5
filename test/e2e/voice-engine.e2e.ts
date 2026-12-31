@@ -521,18 +521,25 @@ await Promise.all([
   step('the Android app buffers more in the background and logs how voice did there', async page => {
     const seen = await page.evaluate(async () => {
       const w = window as any, v = w.voice, c = w.client();
-      v.attach(c); await w.sleep(1000);
+      v.update({ noiseSuppression: true, noiseEngine: 'deepfilter' });
+      v.attach(c);
+      for (let i = 0; i < 150 && v.denoise !== 'on'; i++) await w.sleep(100);
+      // The switch from the browser's filter waits for a touch in the app
+      v.micNoise = false; v.syncDenoisePause();
       const { connLog } = await import('/src/lib/conn-log.svelte.ts' as string);
       const buffers: number[] = [], port = v.playback.port, real = port.postMessage.bind(port);
       port.postMessage = (m: any, t: any) => { if (m.jitterMs !== undefined) buffers.push(m.jitterMs); real(m, t ?? []); };
       w.toPage({ background: true }); w.toPage({ background: true }); await w.sleep(300);
-      w.toPage({ background: false });
-      return { buffers, hint: w.hint, log: connLog.entries.map((e: { text: string }) => e.text).filter((l: string) => l.startsWith('voice in the background')) };
+      const model = [v.denoisePaused];
+      v.denoiser.port.onmessage({ data: { slow: true } }); model.push(v.denoisePaused);
+      w.toPage({ background: false }); model.push(v.denoisePaused);
+      return { model, buffers, hint: w.hint, log: connLog.entries.map((e: { text: string }) => e.text).filter((l: string) => l.startsWith('voice in the background')) };
     });
+    assert.deepEqual(seen.model, [false, true, false], 'a slow noise model rests until the app is back');
     assert.deepEqual(seen.buffers, [190, 90]);
     assert.equal(seen.hint, 0.03);
     assert.equal(seen.log.length, 1);
-    assert.match(seen.log[0], /0 packets received, 0 gaps, buffer ran dry 0 times, output underruns (unknown|\d+)$/);
+    assert.match(seen.log[0], /0 packets received, 0 gaps, buffer ran dry 0 times, output underruns (unknown|\d+), noise model on \(paused\)$/);
   }, () => {
     const w = window as any;
     w.Capacitor = {

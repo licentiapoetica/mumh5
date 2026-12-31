@@ -11,6 +11,9 @@ const START = FRAME + 128;
 const WINDOW_FRAMES = 100;
 const MAX_BUSY_MS = 700;
 const MAX_SLOW_WINDOWS = 3;
+// This thread also plays everyone's voice, so in the background of a phone, where it gets less of the
+// processor, one second over 50% is enough for the engine to rest the model until the app is back
+const MAX_BUSY_BACKGROUND_MS = 500;
 // Output lags input by this many frames (look-ahead and window overlap, measured). After a pause
 // these frames still hold audio from before it, so they are dropped.
 const DELAY_FRAMES = 4;
@@ -166,6 +169,7 @@ class DenoiseProcessor extends AudioWorkletProcessor {
   // While nothing of the microphone is sent (muted or deafened), the model is the largest idle cost
   // of a connection; the signal then passes unfiltered
   private paused = false;
+  private background = false;
   private stale = 0;
   private options: { module: WebAssembly.Module; model: ArrayBuffer };
   private lastRestart = -Infinity;
@@ -176,6 +180,10 @@ class DenoiseProcessor extends AudioWorkletProcessor {
     this.options = options.processorOptions;
     this.port.onmessage = e => {
       if (e.data?.close) this.close();
+      else if (e.data?.background !== undefined) {
+        this.background = e.data.background;
+        this.frames = this.busyMs = this.slowWindows = 0;
+      }
       else if (e.data?.paused !== undefined && e.data.paused !== this.paused) {
         this.paused = e.data.paused;
         this.reset();
@@ -230,6 +238,11 @@ class DenoiseProcessor extends AudioWorkletProcessor {
     }
     this.queued += out.length;
     if (++this.frames < WINDOW_FRAMES) return;
+    if (this.background) {
+      if (this.busyMs > MAX_BUSY_BACKGROUND_MS) this.port.postMessage({ slow: true });
+      this.frames = this.busyMs = 0;
+      return;
+    }
     this.slowWindows = this.busyMs > MAX_BUSY_MS ? this.slowWindows + 1 : 0;
     this.frames = this.busyMs = 0;
     if (this.slowWindows >= MAX_SLOW_WINDOWS) {

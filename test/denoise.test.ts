@@ -213,3 +213,21 @@ test('a model that gives exact silence for sound is made anew, but not for a sil
   assert.deepEqual(p.port.posted.at(-1), { restarted: 'silence for sound' });
   assert.ok(rms(out.slice(-4800)) > 0, 'the new model gives audio');
 });
+
+test('in the background one slow second is reported, and the model stays', () => {
+  const p = withoutWindowApis(() => new Denoise({ processorOptions: { module, model } }));
+  const state = p as unknown as { df: { process(f: Float32Array): Float32Array } | null };
+  const real = Date.now;
+  let clock = 0;
+  Date.now = () => clock;
+  try {
+    // 6 ms for each 10 ms of audio
+    state.df!.process = f => { clock += 6; return new Float32Array(f.length).fill(0.1); };
+    feed(p, 1600);
+    assert.deepEqual(p.port.posted, [{ ready: true }], 'fast enough in the foreground');
+    p.port.onmessage!({ data: { background: true } });
+    feed(p, 400);
+    assert.deepEqual(p.port.posted.at(-1), { slow: true });
+    assert.ok(state.df, 'kept for when the app is back');
+  } finally { Date.now = real; }
+});
