@@ -92,6 +92,72 @@ test('a module it cannot start reports the failure and passes audio through', ()
   assert.deepEqual(o, i);
 });
 
+// Two seconds of a room's noise, then two of a voice over it, 10 dB louder: a buzz with three
+// formants, in syllables. Returns by how many dB the voice comes out quieter than it went in.
+function lost(dbfs: number): number {
+  const p = withoutWindowApis(() => new Denoise({ processorOptions: { module, model } }));
+  const start = 2 * 48000, voice: number[] = [], out: number[] = [];
+  let phase = 0, seed = 4242, low = 0;
+  for (let i = 0; i < start; i++) {
+    const t = i / 48000, syllable = t % 0.31, pitch = 130 * (1 + 0.03 * Math.sin(2 * Math.PI * 5 * t));
+    phase += pitch / 48000;
+    let v = 0;
+    for (let h = 1; h < 25 && syllable < 0.25; h++) {
+      const near = (formant: number) => 1 / (1 + ((h * pitch - formant) / 120) ** 2);
+      v += (near(500) + 0.4 * near(1500) + 0.2 * near(2500)) * Math.sin(2 * Math.PI * h * phase);
+    }
+    voice.push(v * Math.sqrt(Math.max(0, Math.sin(Math.PI * syllable / 0.25))));
+  }
+  const level = 10 ** (dbfs / 20), gain = level / rms(voice);
+  for (let i = 0; i < 2 * start; i += 128) {
+    const block = Float32Array.from({ length: 128 }, (_, k) => {
+      seed = (Math.imul(seed, 1103515245) + 12345) & 0x7fffffff;
+      const white = seed / 0x3fffffff - 1;
+      low = 0.97 * low + 0.03 * white;
+      return (voice[i + k - start] ?? 0) * gain + (low + white * 0.006) * 4.4 * level;
+    });
+    const o = new Float32Array(128);
+    p.process([[block]], [[o]]);
+    out.push(...o);
+  }
+  return 20 * Math.log10(level / rms(out.slice(start)));
+}
+
+test('the voice of a quiet microphone is not taken for noise', () => {
+  for (const dbfs of [-25, -40, -45]) {
+    const db = lost(dbfs);
+    assert.ok(db < 3, `a voice of ${dbfs} dBFS comes out ${db.toFixed(1)} dB quieter`);
+  }
+});
+
+// A loud voice comes out worse when raised, and so does speech after a gain that moves between words
+test('the model hears a quiet voice louder and a loud one as it is', () => {
+  const Real = WebAssembly.Instance;
+  let heard = 0;
+  WebAssembly.Instance = function (m: WebAssembly.Module, imports: WebAssembly.Imports) {
+    const w = new Real(m, imports).exports as Record<string, any>;
+    return { exports: { ...w, df_process_frame(handle: number, ptr: number, length: number) {
+      heard = rms([...new Float32Array(w.memory.buffer, ptr, length)]);
+      return w.df_process_frame(handle, ptr, length);
+    } } };
+  } as unknown as typeof Real;
+  try {
+    const p = withoutWindowApis(() => new Denoise({ processorOptions: { module, model } }));
+    // A tone of this level for so many seconds; by how much the model heard its end raised
+    const raised = (level: number, seconds: number) => {
+      for (let i = 0; i < seconds * 48000; i += 128) {
+        p.process([[Float32Array.from({ length: 128 }, (_, k) => level * Math.SQRT2 * Math.sin(2 * Math.PI * (i + k) / 48))]], [[new Float32Array(128)]]);
+      }
+      return Math.round(heard / level * 10) / 10;
+    };
+    assert.equal(raised(0.005, 0.5), 4);
+    assert.equal(raised(0.4, 0.5), 1);
+    assert.ok(raised(0.005, 1) < 1.2, 'the gain holds after a loud word');
+    assert.equal(raised(0.1, 14), 3.2);
+    assert.equal(raised(0.005, 3), 4);
+  } finally { WebAssembly.Instance = Real; }
+});
+
 // Steady noise in blocks of 128, with a sample that is not a number where `bad` says
 function feed(p: Processor, blocks: number, bad: (q: number) => boolean = () => false): number[] {
   const out: number[] = [];
