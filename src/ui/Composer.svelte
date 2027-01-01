@@ -12,22 +12,23 @@
   import CodeDialog from './CodeDialog.svelte';
   import EmojiPicker from './EmojiPicker.svelte';
   import { session } from '../lib/session.svelte.ts';
-  import { ui } from '../lib/ui.svelte.ts';
+  import { ui, type SentFiles } from '../lib/ui.svelte.ts';
   import { toMumbleHtml } from '../lib/html.ts';
   import { inOpenFence } from '../core/code.ts';
   import { SKIN_TONES, closedShortcode, findShortcode, matchShortcodes, openShortcode, withTone, type Emoji, type EmojiGroup } from '../core/emoji.ts';
   import { loadEmoji, savedTone } from '../lib/emoji-data.ts';
 
   // target: the chat this composer sends to ("ch:<id>", "dm:<session>" or "tree:<id>", a channel with its subchannels)
-  // onsent: after something went out (a dialog around the composer closes then)
-  // onproblem: shows why nothing was sent; a note in the chat otherwise
+  // onsent: after something went out (a dialog around the composer closes then); for files, which can take
+  // a while to read, with what came of them
+  // onproblem: shows why something was not sent, or returns false for a note in the chat
   let { target, placeholder, autofocus = true, onsent, onproblem }:
-    { target: string; placeholder: string; autofocus?: boolean; onsent?: () => void; onproblem?: (text: string) => void } = $props();
+    { target: string; placeholder: string; autofocus?: boolean; onsent?: (files?: SentFiles) => void; onproblem?: (text: string) => boolean } = $props();
   // Asks first; the field gets the focus back afterwards
   function askFiles(files: File[]) {
     if (!files.length) return;
     input.focus();
-    ui.sendFiles = { files, key: target, server: session.server?.id, onsent };
+    ui.sendFiles = { files, key: target, server: session.server?.id, onsent, onproblem };
   }
 
   let input: HTMLDivElement;

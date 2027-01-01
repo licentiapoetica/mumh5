@@ -2283,6 +2283,72 @@ try {
       await within(fetched, 'file pieces in a subchannel', 20000);
       assert.ok(Buffer.concat(pieces).equals(payload), 'the file arrives in the subchannel as it was');
 
+      // A file that takes long to read: nothing may happen to what you do meanwhile
+      const big = path.join(userData, 'slow.bin');
+      const slowly = async () => page.evaluate(() => {
+        const w = window as any, real = w.__arrayBuffer ??= Blob.prototype.arrayBuffer;
+        const gate = new Promise<void>(res => { w.__readOn = () => { Blob.prototype.arrayBuffer = real; res(); }; });
+        Blob.prototype.arrayBuffer = async function () { await gate; return real.call(this); };
+      });
+      const readOn = () => page.evaluate(() => (window as any).__readOn());
+      const sentNotes = page.locator('.chat .system', { hasText: 'Message sent to' });
+      const pick = async (d: Locator) => attach(d.locator('.composer input[type=file]').first(), big);
+      // To a tree, with the dialog closed and a private chat open: the chat stays, and so does its text
+      writeFileSync(big, randomBytes(50_000));
+      await slowly();
+      dialog = await open(games, entry);
+      await include.check();
+      await pick(dialog);
+      await dialog.locator('.preparing li').waitFor();
+      await page.keyboard.press('Escape');
+      await dialog.waitFor({ state: 'detached' });
+      await page.locator('.row.user', { hasText: 'bob' }).first().click({ button: 'right' });
+      await page.getByRole('menuitem', { name: 'Send message', exact: true }).click();
+      const box = page.locator('.chat .composer [contenteditable]');
+      await page.locator('.chat h1', { hasText: 'bob' }).waitFor();
+      await box.fill('only for bob');
+      await readOn();
+      for (let i = 0; i < 100 && !texts.some(x => x.html.includes('slow.bin')); i++) await page.waitForTimeout(100);
+      assert.ok(texts.some(x => x.who === 'admin' && x.html.includes('slow.bin') && x.trees[0] === games), 'the file went out');
+      await page.waitForTimeout(300);
+      assert.equal(await page.locator('.chat h1').textContent().then(x => x!.includes('bob')), true, 'the private chat stays open');
+      assert.equal(await box.textContent(), 'only for bob');
+      await box.fill('');
+      // To one channel, closed, and another channel's dialog opened: that one stays, and the note names the right channel
+      await slowly();
+      dialog = await open(games, entry);
+      await pick(dialog);
+      await dialog.locator('.preparing li').waitFor();
+      await page.keyboard.press('Escape');
+      await dialog.waitFor({ state: 'detached' });
+      dialog = await open(0, entry);
+      await field(dialog).fill('still writing');
+      const notes = await sentNotes.count();
+      await readOn();
+      await sentNotes.nth(notes).waitFor();
+      assert.match((await sentNotes.nth(notes).textContent())!, /Message sent to Games/);
+      assert.equal(await field(dialog).textContent(), 'still writing', 'the other dialog is left alone');
+      await page.keyboard.press('Escape');
+      await dialog.waitFor({ state: 'detached' });
+      // A file that cannot be sent: the dialog stays and says why, for a channel and for a tree
+      writeFileSync(big, '');
+      for (const tree of [false, true]) {
+        dialog = await open(games, entry);
+        if (tree) await include.check();
+        const before = await sentNotes.count(), reached = texts.length;
+        const second = path.join(userData, 'second.bin');
+        writeFileSync(second, '');
+        await attach(dialog.locator('.composer input[type=file]').first(), [big, second]);
+        await dialog.getByRole('alert').filter({ hasText: /slow\.bin[^]*second\.bin/ }).waitFor();
+        await page.waitForTimeout(200);
+        assert.equal(texts.length, reached, 'nothing was sent');
+        // A tree opens the chat of your channel, which has notes from before
+        if (!tree) assert.equal(await sentNotes.count(), before, 'no note that it was sent');
+        await page.keyboard.press('Escape');
+        await dialog.waitFor({ state: 'detached' });
+      }
+      console.log('ok: slow and failed files leave other chats and dialogs alone');
+
       // From someone else: in the chat of the channel you are in, with where it went
       admin.sendText({ trees: [0] }, 'maintenance tonight');
       const incoming = page.locator('.chat .msg', { hasText: 'maintenance tonight' });

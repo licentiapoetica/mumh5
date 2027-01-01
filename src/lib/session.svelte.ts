@@ -65,6 +65,9 @@ async function isDigest(hash: Uint8Array | null | undefined, bytes: Uint8Array):
 // A chat view is a channel ("ch:<id>") or a direct conversation with a user ("dm:<session>").
 export type ViewKey = `ch:${number}` | `dm:${number}`;
 
+// Takes the reason why something was not sent; false when it cannot show it any more
+export type OnProblem = (text: string) => boolean;
+
 // Where a message to a channel and its subchannels went. The name as it was then; all: the whole server
 export interface SentTree { all: boolean; name: string }
 
@@ -1420,7 +1423,8 @@ export class Session {
     const id = nextId++;
     log.splice(at, 0, { ...entry, reactions: opts.reactions ?? [], id, time, historyId: opts.historyId });
     if (opts.raw !== undefined && !opts.quiet) chatHistory.record(this, key, opts.raw, log[at]);
-    if (!opts.quiet && (sessions.active !== this || key !== this.view)) this.unread[key] = (this.unread[key] ?? 0) + 1;
+    // Your own can land in a chat not on screen: a file that took long to read
+    if (!opts.quiet && !entry.self && (sessions.active !== this || key !== this.view)) this.unread[key] = (this.unread[key] ?? 0) + 1;
     // Files announced just now; ones from earlier wait for a click
     if (!opts.quiet && !entry.self) for (const e of entry.embeds) if (e.file) files.offered(this, e.file, entry.authorSession);
     return id;
@@ -1546,7 +1550,8 @@ export class Session {
   // After writing to a voice channel you are not in: Murmur delivers it to the people inside and
   // nothing comes back, so there is no chat for it; the answer is a note in the chat on screen.
   sentToChannel(id: number): void {
-    this.system(this.view, t('system.sentTo', { channel: escapeHtml(this.channel(id)?.name || t('userBar.root')) }));
+    const c = this.channel(id);
+    this.system(this.view, t('system.sentTo', { channel: escapeHtml(c ? c.name || t('userBar.root') : `#${id}`) }));
   }
 
   // Closes the tab of a text channel
@@ -1813,9 +1818,19 @@ export class Session {
     return key.startsWith('tree:') ? `ch:${this.client?.self?.channelId ?? 0}` : key as ViewKey;
   }
 
+  // Says why something was not sent: to whoever asked, if it can still show it, else as a note. A tree and
+  // a voice channel you are not in have no chat of their own, so that note goes to the chat on screen.
+  private notSent(key: string, text: string, onproblem?: OnProblem): void {
+    if (onproblem?.(text)) return;
+    const [kind, id] = key.split(':');
+    const noChat = kind === 'tree' || (kind === 'ch' && !this.isText(Number(id)) && Number(id) !== this.client?.self?.channelId);
+    this.system(noChat ? this.view : key, escapeHtml(text));
+  }
+
   // Send HTML to a view or a tree and echo it locally (the server does not echo our messages).
-  // onproblem: takes the reason when it is too long, instead of a note in the chat
-  sendHtml(html: string, key: string = this.view, onproblem?: (text: string) => void): boolean {
+  // follow: opens the chat a message to a tree shows in, so it and a refusal are seen. Only right at the
+  // click: later you may be writing elsewhere, and the message box keeps its text when the chat changes
+  sendHtml(html: string, key: string = this.view, onproblem?: OnProblem, follow = true): boolean {
     const client = this.client;
     if (!client || this.status !== 'connected') return false;
     if (key.startsWith('dm:') && !this.user(Number(key.slice(3)))) return false;
@@ -1832,14 +1847,12 @@ export class Session {
     const limit = /<img/i.test(html) ? client.config.imageMessageLength : client.config.messageLength;
     if (limit && html.length > limit) {
       const text = t('system.tooLongServer', { n: html.length, limit });
-      if (onproblem) onproblem(text);
-      else this.system(this.logOf(key), text);
+      this.notSent(key, text, onproblem);
       return false;
     }
     const tree = key.startsWith('tree:') ? this.sentTree([Number(key.slice(5))]) : undefined;
     const log = this.logOf(key);
-    // Opened, so the message and a refusal are seen
-    if (tree && this.view !== log) this.selectView(log, false);
+    if (tree && follow && this.view !== log) this.selectView(log, false);
     const entryId = nextId;
     client.sendText(this.target(key), html);
     sounds.play('messageSent');
@@ -1879,7 +1892,7 @@ export class Session {
     return this.client?.config.messageLength ?? 0;
   }
 
-  sendText(text: string, key: string = this.view, onproblem?: (text: string) => void): boolean {
+  sendText(text: string, key: string = this.view, onproblem?: OnProblem): boolean {
     const trimmed = text.trim();
     return trimmed ? this.sendHtml(textToHtml(trimmed), key, onproblem) : false;
   }
@@ -1888,9 +1901,12 @@ export class Session {
   // everyone sees them. Everything else is announced in the chat and sent to mumh5 users who
   // ask for it, through the server (see files.svelte.ts); other clients get a preview picture.
   // The caption (plain text) goes above the first file that is sent, in the same message.
-  async sendFiles(list: File[], key: string = this.view, caption = ''): Promise<void> {
+  // Returns how many were sent; onproblem takes the reason for each that was not.
+  async sendFiles(list: File[], key: string = this.view, caption = '', onproblem?: OnProblem): Promise<number> {
     const client = this.client;
-    if (!client || (key.startsWith('dm:') && !this.user(Number(key.slice(3))))) return;
+    if (!client || (key.startsWith('dm:') && !this.user(Number(key.slice(3))))) return 0;
+    if (key.startsWith('tree:') && this.view !== this.logOf(key)) this.selectView(this.logOf(key), false);
+    let sent = 0;
     const textKey = key.startsWith('ch:') && this.isText(Number(key.slice(3)));
     const cfg = client.config;
     // 0 means no limit; stay reasonable anyway
@@ -1903,16 +1919,16 @@ export class Session {
       || renderIncoming(lead, []).embeds.some(e => e.kind === 'image' || e.kind === 'video' || e.kind === 'audio');
     if (lead && !apart) lead += '<br/>';
     const post = (html: string) => {
-      if (lead && apart) this.sendHtml(lead, key);
-      this.sendHtml(apart ? html : lead + html, key);
+      if (lead && apart) this.sendHtml(lead, key, onproblem, false);
+      if (this.sendHtml(apart ? html : lead + html, key, onproblem, false)) sent++;
       lead = '';
     };
     for (const file of list) {
       const room = limit - 64 - (apart ? 0 : lead.length);
       const alt = escapeHtml(file.name);
       if (!textKey && cfg.allowHtml === false) {
-        this.system(this.logOf(key), t('system.noFiles'));
-        return;
+        this.notSent(key, t('system.noFiles'), onproblem);
+        return sent;
       }
       if (file.type.startsWith('image/')) {
         const uri = await originalImage(file, room - alt.length);
@@ -1922,7 +1938,7 @@ export class Session {
         // Old servers: no requests between clients, so pictures go scaled and other files not at all
         const uri = file.type.startsWith('image/') ? await makeInlineImage(file, room - alt.length) : null;
         if (uri) post(`<img src="${uri}" alt="${alt}"/>`);
-        else this.system(this.logOf(key), t('system.oldServer', { name: escapeHtml(file.name) }));
+        else this.notSent(key, t('system.oldServer', { name: file.name }), onproblem);
         continue;
       }
       const job: FileJob = { id: nextId++, key, name: file.name, progress: 0 };
@@ -1933,7 +1949,7 @@ export class Session {
       });
       this.preparing = this.preparing.filter(j => j.id !== job.id);
       if (typeof meta === 'string') {
-        this.system(this.logOf(key), escapeHtml(meta));
+        this.notSent(key, meta, onproblem);
         sounds.play('uploadFailed');
         continue;
       }
@@ -1950,6 +1966,7 @@ export class Session {
       if (preview) this.lastImageSend = { key, fallback: apart ? plain : lead + plain, at: Date.now() };
       post(html);
     }
+    return sent;
   }
 
   // ─── Voice state and moderation ─────────────────────────────────────────────

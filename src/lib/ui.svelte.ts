@@ -17,13 +17,18 @@ export interface PromptRequest {
   oncancel?: () => void;
 }
 
+// What came of files sent to the chat `key`
+export interface SentFiles { key: string; sent: number; all: boolean }
+
 // Files on their way into a chat, waiting for a confirmation (SendFilesDialog.svelte)
 export interface SendFilesRequest {
   files: File[];
   // The chat ("ch:<id>", "dm:<session>" or "tree:<id>", a channel with its subchannels) and the saved server it is on
   key: string;
   server: string | undefined;
-  onsent?: () => void;
+  // After the files: where they went and how many of them did
+  onsent?: (files: SentFiles) => void;
+  onproblem?: (text: string) => boolean;
 }
 
 export interface CertRequest {

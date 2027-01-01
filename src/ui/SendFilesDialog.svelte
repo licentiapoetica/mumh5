@@ -52,8 +52,12 @@
 
   function send() {
     if (over || !items.length) return;
-    const { key, onsent } = req;
-    session.sendFiles(items.map(i => i.file), key, caption).then(() => onsent?.());
+    const { key, onsent, onproblem } = req;
+    const files = items.map(i => i.file);
+    // Each file can fail for a reason of its own
+    const reasons: string[] = [];
+    const failed = (text: string) => { reasons.push(text); return onproblem?.(reasons.join('\n')) ?? false; };
+    session.sendFiles(files, key, caption, failed).then(sent => onsent?.({ key, sent, all: sent === files.length }));
     close();
   }
 
