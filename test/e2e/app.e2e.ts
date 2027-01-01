@@ -866,6 +866,14 @@ try {
   await page.locator('.media-player:fullscreen').getByRole('menuitem', { name: 'Loop' }).click();
   assert.equal(await video.evaluate((v: HTMLVideoElement) => v.loop), false);
   await page.evaluate(() => document.exitFullscreen());
+  await page.waitForFunction(() => !document.fullscreenElement);
+  // F does the same for the video under the pointer
+  await videoMsg.locator('.surface').hover();
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await page.keyboard.press('f');
+  await page.waitForFunction(() => document.fullscreenElement?.classList.contains('media-player'));
+  await page.keyboard.press('f');
+  await page.waitForFunction(() => !document.fullscreenElement);
   mediaServer.close();
   console.log('ok: media players share a volume, loop from the menu and toggle on a click');
 

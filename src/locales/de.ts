@@ -68,6 +68,7 @@ export const de: Partial<Record<Key, string>> = {
   'shortcuts.showShortcuts': 'Diese Liste zeigen',
   'shortcuts.prevChatTab': 'Vorheriger Chat-Tab',
   'shortcuts.nextChatTab': 'Nächster Chat-Tab',
+  'shortcuts.fullScreen': 'Vollbild für Stream oder Video',
   'shortcuts.press': 'Tasten drücken...',
   'shortcuts.unbound': 'Nicht belegt',
   'shortcuts.default': 'Standard',
@@ -885,6 +886,7 @@ export const de: Partial<Record<Key, string>> = {
   'stage.resetZoom': 'Zoom zurücksetzen',
   'stage.popOut': 'In eigenem Fenster öffnen',
   'common.fullScreen': 'Vollbild',
+  'common.fullScreenKey': 'Vollbild (F)',
   'stage.stats': 'Statistik für Neugierige',
   'stage.popFailed': 'Der Stream konnte nicht in einem eigenen Fenster geöffnet werden.',
   'stage.popBlocked': 'Der Stream konnte nicht in einem eigenen Fenster geöffnet werden. Falls dein Browser ein Pop-up blockiert hat, erlaube es für diese Seite und versuche es erneut.',
@@ -2289,7 +2291,6 @@ export const de: Partial<Record<Key, string>> = {
   'share.yourScreen': 'Du teilst deinen Bildschirm',
   'editor.link': 'Link',
   'public.unknownCountry': 'Unbekannt',
-  'media.fullscreen': 'Vollbild',
   'transfer.check': 'Prüfsumme',
   // Media player of a channel (media server)
   'cm.title': 'Medienplayer',

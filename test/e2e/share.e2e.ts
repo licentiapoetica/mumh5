@@ -349,6 +349,28 @@ try {
   for (let i = 0; i < 6 && await popPanel.count(); i++) await popPanel.getByRole('button', { name: 'Zoom out' }).click();
   await popPanel.waitFor({ state: 'detached' });
   console.log('ok: the separate window zooms with the same panel');
+  // F for full screen, where the pointer and the zoom controls go away until something moves
+  const popFull = (on: boolean) => streamWindow.waitForFunction(on => !!document.fullscreenElement === on, on, { timeout: 5000 });
+  const popIdle = (on: boolean) => streamWindow.waitForFunction(on => {
+    const cursor = getComputedStyle(document.querySelector('video')!).cursor, shown = getComputedStyle(document.querySelector('.zoom-btn, .zoom')!).opacity;
+    return on ? cursor === 'none' && shown === '0' : cursor !== 'none' && shown === '1';
+  }, on, { timeout: 6000 });
+  await streamWindow.keyboard.press('f');
+  await popFull(true);
+  await popIdle(true);
+  await streamWindow.mouse.move(300, 200, { steps: 3 });
+  await popIdle(false);
+  // Zoomed, with the button that was clicked still focused
+  await streamWindow.getByRole('button', { name: 'Zoom in' }).click();
+  await popPanel.waitFor();
+  await popIdle(true);
+  await streamWindow.mouse.move(320, 220, { steps: 3 });
+  await popIdle(false);
+  await streamWindow.keyboard.press('f');
+  await popFull(false);
+  await streamWindow.waitForTimeout(3000);
+  await popIdle(false);
+  console.log('ok: F toggles full screen in the separate window, and the controls hide there');
   await streamWindow.close();
   await view.getByRole('button', { name: 'Open in a separate window' }).waitFor();
   await bob.page.waitForFunction(() => (document.querySelector('.spot .pic > video') as HTMLVideoElement | null)?.videoWidth! > 0);
@@ -359,7 +381,31 @@ try {
   await bob.page.waitForFunction(() => document.fullscreenElement?.classList.contains('spot'), null, { timeout: 5000 });
   await bob.page.evaluate(() => document.exitFullscreen());
   await bob.page.waitForFunction(() => !document.fullscreenElement);
-  console.log('ok: full screen');
+  await bob.page.locator('.composer .input[contenteditable="true"]').focus();
+  await bob.page.keyboard.press('f');
+  assert.equal(await bob.page.evaluate(() => !!document.fullscreenElement), false, 'F types in the message box');
+  await bob.page.keyboard.press('Backspace');
+  await bob.page.evaluate(() => (document.activeElement as HTMLElement).blur());
+  await bob.page.keyboard.press('f');
+  await bob.page.waitForFunction(() => document.fullscreenElement?.classList.contains('spot'), null, { timeout: 5000 });
+  await bob.page.keyboard.press('f');
+  await bob.page.waitForFunction(() => !document.fullscreenElement);
+  // A layout without Latin letters
+  const cyrillicF = () => bob.page.evaluate(() => { document.body.dispatchEvent(new KeyboardEvent('keydown', { key: '\u0430', code: 'KeyF', bubbles: true, cancelable: true })); });
+  await cyrillicF();
+  await bob.page.waitForFunction(() => document.fullscreenElement?.classList.contains('spot'), null, { timeout: 5000 });
+  await cyrillicF();
+  await bob.page.waitForFunction(() => !document.fullscreenElement);
+  // Behind the start screen the picture is out of sight, and F leaves it there
+  await bob.page.evaluate(() => {
+    document.querySelector('.spot')!.parentElement!.inert = true;
+    (window as any).asked = 0;
+    const real = Element.prototype.requestFullscreen;
+    Element.prototype.requestFullscreen = function (o) { (window as any).asked++; return real.call(this, o); };
+  });
+  await bob.page.keyboard.press('f');
+  assert.equal(await bob.page.evaluate(() => { document.querySelector<HTMLElement>('.spot')!.parentElement!.inert = false; return (window as any).asked; }), 0, 'F ignores a picture that is out of reach');
+  console.log('ok: full screen, by button and by F');
 
   // Back to tiles hides the picture; the sharer's tile brings it back
   await view.getByRole('button', { name: 'Back to tiles' }).click();

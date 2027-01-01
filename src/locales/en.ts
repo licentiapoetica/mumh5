@@ -63,6 +63,7 @@ export const en = {
   'shortcuts.showShortcuts': 'Show this list',
   'shortcuts.prevChatTab': 'Previous chat tab',
   'shortcuts.nextChatTab': 'Next chat tab',
+  'shortcuts.fullScreen': 'Full screen for a stream or video',
   'shortcuts.press': 'Press keys...',
   'shortcuts.unbound': 'Not set',
   'shortcuts.default': 'Default',
@@ -883,6 +884,7 @@ export const en = {
   'stage.resetZoom': 'Reset zoom',
   'stage.popOut': 'Open in a separate window',
   'common.fullScreen': 'Full screen',
+  'common.fullScreenKey': 'Full screen (F)',
   'stage.stats': 'Stats for nerds',
   'stage.popFailed': 'The stream could not be opened in a separate window.',
   'stage.popBlocked': 'The stream could not be opened in a separate window. If your browser blocked a pop-up, allow it for this page and try again.',
@@ -2287,7 +2289,6 @@ export const en = {
   'share.yourScreen': 'You are sharing your screen',
   'editor.link': 'Link',
   'public.unknownCountry': 'Unknown',
-  'media.fullscreen': 'Fullscreen',
   'transfer.check': 'Check',
   // Media player of a channel (media server)
   'cm.title': 'Media player',

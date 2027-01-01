@@ -15,6 +15,7 @@
   import { session, sessions, type Session } from '../lib/session.svelte.ts';
   import { store } from '../lib/settings.svelte.ts';
   import { ui } from '../lib/ui.svelte.ts';
+  import { fullscreenKey } from '../lib/fullscreen-key.ts';
   import { spare } from '../lib/spare.ts';
   import { tabsBelow } from '../lib/tabs-below.ts';
 
@@ -168,7 +169,7 @@
 {:else if player}
   <section class="channel-player" class:windowed aria-label={t('cm.title')} data-media-status={player.status} style:min-height={windowed ? undefined : `${minHeight}px`} bind:this={section}>
     {#if showsPicture}
-      <div class="media-stage" class:over-tabs={tabsUnder > 0} role="group" aria-label={t('cm.picture')} bind:this={frame} style:height={windowed ? undefined : `${Math.max(height, pictureMin)}px`} style:min-height={windowed ? undefined : `${pictureMin}px`} style:--to-chat="{barHeight + 1 + tabsUnder}px">
+      <div class="media-stage" class:over-tabs={tabsUnder > 0} role="group" aria-label={t('cm.picture')} bind:this={frame} use:fullscreenKey={{ toggle: fullscreen, cover: () => addon ? ui.addonBox : null }} style:height={windowed ? undefined : `${Math.max(height, pictureMin)}px`} style:min-height={windowed ? undefined : `${pictureMin}px`} style:--to-chat="{barHeight + 1 + tabsUnder}px">
         {#if addon}<div class="pic" use:slot>{#if windowed && !playerWindow.awake}<button class="btn primary wake">{t('cm.playHere')}</button>{/if}</div>
         {:else}<div class="pic"><ZoomView stream={media.picture} bind:video ondblclick={fullscreen} /></div>{/if}
         {#if !windowed}<ResizeHandle bind:width={height} edge="bottom" min={pictureMin} max={() => window.innerHeight} {room} initial={300} storageKey="mumh5.mediaHeight" label={t('cm.resize')} />{/if}
@@ -212,7 +213,7 @@
         <div class="view">
           {#if hasPicture}
             {#if visible && document.pictureInPictureEnabled}<button class="icon-btn" title={t('media.pip')} aria-label={t('media.pip')} onclick={pip}><Icon name="pip" size={16} /></button>{/if}
-            {#if showsPicture}<button class="icon-btn" title={t('common.fullScreen')} aria-label={t('common.fullScreen')} onclick={fullscreen}><Icon name="expand" size={16} /></button>{/if}
+            {#if showsPicture}<button class="icon-btn" title={t('common.fullScreenKey')} aria-label={t('common.fullScreen')} onclick={fullscreen}><Icon name="expand" size={16} /></button>{/if}
             {#if mayHide}<button class="icon-btn" title={media.hidden ? t('cm.showPicture') : t('cm.hidePicture')} aria-label={media.hidden ? t('cm.showPicture') : t('cm.hidePicture')} onclick={() => media.showPicture(media.hidden)}><Icon name={media.hidden ? 'eye-off' : 'eye'} size={16} /></button>{/if}
           {/if}
           {#if canPop}<button class="icon-btn" title={t('stage.popOut')} aria-label={t('stage.popOut')} onclick={popOut}><Icon name="popout" size={16} /></button>{/if}

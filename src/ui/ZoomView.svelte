@@ -93,6 +93,31 @@
     return { destroy: () => node.removeEventListener('wheel', onWheel) };
   }
 
+  // In full screen the pointer and the zoom controls go away while nothing moves
+  const IDLE_MS = 2500;
+  let idle = $state(false);
+  function watchIdle(node: HTMLElement) {
+    const doc = node.ownerDocument, view = doc.defaultView ?? window;
+    let timer = 0, x = -1, y = -1;
+    const wake = () => {
+      idle = false;
+      view.clearTimeout(timer);
+      if (doc.fullscreenElement?.contains(node)) timer = view.setTimeout(() => (idle = true), IDLE_MS);
+    };
+    // Browsers also report a move when only what is under the pointer changed
+    const moved = (e: PointerEvent) => {
+      if (e.screenX === x && e.screenY === y) return;
+      x = e.screenX; y = e.screenY;
+      wake();
+    };
+    const stop = new AbortController();
+    const options = { capture: true, passive: true, signal: stop.signal };
+    doc.addEventListener('pointermove', moved, options);
+    for (const type of ['pointerdown', 'wheel', 'keydown', 'fullscreenchange']) doc.addEventListener(type, wake, options);
+    wake();
+    return { destroy: () => { stop.abort(); view.clearTimeout(timer); } };
+  }
+
   const pointers = new Map<number, { x: number; y: number }>();
   function pointerDown(e: PointerEvent) {
     if (e.pointerType === 'mouse' && e.button !== 0) return;
@@ -146,8 +171,8 @@
 </script>
 
 <!-- svelte-ignore a11y_media_has_caption -->
-<video class="main" bind:this={video} use:media={stream} use:wheelZoom use:measure autoplay playsinline muted {ondblclick}
-  class:zoomed={zoom > 1} class:dragging onloadedmetadata={readSource} onresize={readSource}
+<video class="main" bind:this={video} use:media={stream} use:wheelZoom use:measure use:watchIdle autoplay playsinline muted {ondblclick}
+  class:zoomed={zoom > 1} class:dragging class:idle onloadedmetadata={readSource} onresize={readSource}
   onpointerdown={pointerDown} onpointermove={pointerMove} onpointerup={pointerUp} onpointercancel={pointerUp}
   style:transform={[zoom > 1 ? `translate(${view[0] * 100}%, ${view[1] * 100}%) scale(${zoom})` : '', mirror ? 'translateX(100%) scaleX(-1)' : ''].join(' ').trim() || undefined}></video>
 {#if zoom > 1}
@@ -175,6 +200,7 @@
     transform-origin: 0 0; touch-action: none; }
   .main.zoomed { cursor: grab; }
   .main.dragging { cursor: grabbing; }
+  .main.idle { cursor: none; }
   /* Over the picture, so its colours are fixed dark ones */
   .zoom { position: absolute; right: 8px; bottom: 8px; z-index: 1; width: min(220px, 45%); padding: 6px; display: flex; flex-direction: column; gap: 4px;
     background: rgb(0 0 0 / 0.75); border: 1px solid rgb(255 255 255 / 0.15);
@@ -193,6 +219,7 @@
   .zoom-btn:hover { color: #fff; background: rgb(0 0 0 / 0.9); }
   :global(div:hover) > .zoom-btn, .zoom-btn:focus-visible { opacity: 1; visibility: visible; }
   @media (hover: none) { .zoom-btn { opacity: 1; visibility: visible; } }
+  .main.idle ~ .zoom, .main.idle ~ .zoom-btn { opacity: 0; pointer-events: none; }
   .zoom-row { display: flex; align-items: center; gap: 4px; }
   .zoom-row input { flex: 1; min-width: 0; padding: 0; }
   .zoom-row .icon-btn { flex: none; color: #ddd; }
