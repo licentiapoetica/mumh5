@@ -87,11 +87,12 @@ export const userKey = (u: { hash: string; name: string }) => u.hash || `name:${
 // How long a packet may wait for one that is missing before it. Short, since most missing packets
 // are lost and waiting drains the playback buffer; longer, with a buffer to match, once packets
 // turn out to arrive late.
+const WAIT_MS = 10, MAX_WAIT_MS = 40, WAIT_CALM_MS = 60000;
+
 // In the Android app: "interactive" is a single hardware buffer there (often under 10 ms), which a
 // process in the background misses. The context then renders this much at once, so the voice buffer
 // holds as much more. In the background Wi-Fi power save delivers packets in bursts on top.
 const SHELL_LATENCY_MS = 30, BACKGROUND_MS = 100;
-const WAIT_MS = 10, MAX_WAIT_MS = 40, WAIT_CALM_MS = 60000;
 
 // How long an open microphone is kept for an automatic reconnect
 const KEEP_MS = 5 * 60000;
