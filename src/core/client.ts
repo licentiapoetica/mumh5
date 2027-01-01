@@ -250,6 +250,8 @@ export class MumbleClient extends Emitter<ClientEvents> {
   readonly permissions = new Map<number, number>();
   // Registered user names by id, learned from QueryUsers
   readonly registeredNames = new Map<number, string>();
+  // When registered people left while we were connected, which last_seen does not say
+  private readonly leftAt = new Map<number, number>();
   session: number | null = null;
   synced = false;
   welcomeText = '';
@@ -616,8 +618,13 @@ export class MumbleClient extends Emitter<ClientEvents> {
   // Deletes a registration: a UserList entry without a name (needs Register on root). Murmur also
   // drops the id from every group and rule, and hands it to the next person who registers.
   removeRegistration(id: number): void {
-    this.registeredNames.delete(id);
-    this.send('UserList', { users: [{ user_id: id }] });
+    this.removeRegistrations([id]);
+  }
+
+  // Several go in one message, which Murmur neither limits nor answers (measured on 1.5.915)
+  removeRegistrations(ids: number[]): void {
+    for (const id of ids) this.registeredNames.delete(id);
+    this.send('UserList', { users: ids.map(id => ({ user_id: id })) });
   }
 
   // Gives a registration another account name (needs Register on root). Never without a name, which
@@ -858,6 +865,7 @@ export class MumbleClient extends Emitter<ClientEvents> {
         const user = this.users.get(msg.session);
         if (user) {
           this.users.delete(msg.session);
+          if (user.userId != null) this.leftAt.set(user.userId, Date.now());
           labelNames(this.users.values());
           this.emit('userRemove', user, msg.actor ?? null, msg.reason ?? '', !!msg.ban);
         }
@@ -926,7 +934,7 @@ export class MumbleClient extends Emitter<ClientEvents> {
       }
       case 'UserList': {
         const users: RegisteredUser[] = (msg.users ?? []).filter((u: any) => u.name)
-          .map((u: any) => ({ id: u.user_id, name: u.name, lastSeen: parseLastSeen(u.last_seen), lastChannel: u.last_channel ?? null }));
+          .map((u: any) => ({ id: u.user_id, name: u.name, lastSeen: Math.max(parseLastSeen(u.last_seen) ?? 0, this.leftAt.get(u.user_id) ?? 0) || null, lastChannel: u.last_channel ?? null }));
         for (const u of users) this.registeredNames.set(u.id, u.name);
         this.emit('userList', users);
         break;

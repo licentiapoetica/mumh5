@@ -17,6 +17,7 @@ All notable changes to mumh5. Versions follow the `version` in `package.json`.
 - Roles and members shows when a registered person was last seen and in which channel, or that they are online. Unknown values say so, and a deleted channel is not named.
 - Roles and members can rename a registration, online or not. The name shown afterwards is the server's, so a taken or invalid name is reported instead of looking successful.
 - Roles and members opens for people who may register others but have no Write on the root channel: they see the members only, and can register, rename and remove people.
+- Roles and members can show only people not seen for 30 days to 2 years, and remove several registrations at once after one question that lists the names. The list is read again first, so nobody who came back meanwhile is removed as inactive, and afterwards, to name whoever the server did not remove.
 - When a server refuses the login over a password, mumh5 asks for the password and connects again. It is saved in the server entry only once the server has accepted it. Cancel leaves the notice, and nothing is tried again by itself.
 - Passwords and keys, in a server's right-click menu: the channel passwords and access keys saved for that server, hidden until you show one, and each can be removed. Removing one applies at once, also while connected.
 - Send message to channel and subchannels, in a channel's menu; on the root it goes to everyone on the server. Such messages, also from other clients, are marked with where they went.
