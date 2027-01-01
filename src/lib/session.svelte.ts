@@ -1,5 +1,5 @@
 import { createCodec } from '../core/proto.ts';
-import type { RegisteredUser } from '../core/registered.ts';
+import { removeSeveral, type RegisteredUser, type Registration, type RemovalResult } from '../core/registered.ts';
 import { denialText } from './error-text.ts';
 import { MumbleClient, PERM, type Channel, type ChannelAcl, type User, type TextMessage } from '../core/client.ts';
 import { native, desktop, openTransport, relayTransport } from './native.ts';
@@ -1231,6 +1231,15 @@ export class Session {
     this.client?.queryUserList();
     // Takes the id out of the published roles and admins before someone else is given it
     this.refreshAdmins();
+  }
+
+  /** Removes several; with `before`, only those not seen since then. */
+  async removeRegistrations(people: Registration[], before: number | null): Promise<RemovalResult | null> {
+    const client = this.client;
+    if (!client) return null;
+    const result = await removeSeveral(client, people, before);
+    if (this.client === client) this.refreshAdmins();
+    return result;
   }
 
   /** Renames a registration and reads the list again to see which name the server kept. */

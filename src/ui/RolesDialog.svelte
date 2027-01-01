@@ -9,7 +9,7 @@
   import { ui } from '../lib/ui.svelte.ts';
   import { makeRoleIcon } from '../lib/images.ts';
   import { PERM, type Channel, type ChannelAcl, type User } from '../core/client.ts';
-  import { lastChannelName, lastChannelOf, type RegisteredUser } from '../core/registered.ts';
+  import { isInactive, lastChannelName, lastChannelOf, type RegisteredUser, type Registration } from '../core/registered.ts';
   import { PERMISSION_GROUPS, VOICE_BITS, adminsSilenced, cellValue, keepAdminVoice, setCell, type Cell } from '../core/access.ts';
   import { MAX_ROLES, MAX_ROLE_NAME, ROLE_COLORS, ROLE_ICONS, accessKeys, addKey, canHaveKeys, createRole, deleteRole, docFromRoles, forgetUser, isBuiltinRole, isFixedRole, newKeyCode, prepareRoles, removeKey, roleMembers, rolesFromAcl, roleTarget, roleTint, setMember, type RoleInfo } from '../core/roles.ts';
   import { dateLocale, t, tn } from '../lib/i18n.svelte.ts';
@@ -43,6 +43,15 @@
   // The registration being asked about, and the one sent to the server
   let confirming = $state<number | null>(null);
   let removing: number | null = null;
+  // Only people last seen this many days ago; 0 is everyone
+  let idleDays = $state(0);
+  let seenBefore = $state<number | null>(null);
+  // Ticked people by id, with the name, since an id can go to someone else
+  let ticked = $state.raw<ReadonlyMap<number, string>>(new Map());
+  // The people a removal is being asked about, as listed in the question
+  let asking = $state.raw<Registration[] | null>(null);
+  let bulkBusy = $state(false);
+  let bulkReport = $state.raw<string[]>([]);
   let copied = $state('');
   let picker = $state<HTMLInputElement>();
   let body = $state<HTMLDivElement>();
@@ -54,7 +63,7 @@
   $effect(() => {
     if (!jump) return;
     tab = jump.tab ?? 'roles';
-    if (jump.userId != null) person = jump.userId;
+    if (jump.userId != null) { person = jump.userId; asking = null; }
   });
 
   const offs: (() => void)[] = [];
@@ -68,8 +77,8 @@
       if (!list.some(u => u.id === removing)) forget(removing);
       removing = null;
     }));
-    // The server notes the time of leaving a moment later (measured: over 0.3 s, under 1.5 s)
-    offs.push(client.on('userRemove', u => { if (u.userId != null) refreshSoon(1500); }));
+    // The client notes the time of leaving and puts it into the next list
+    offs.push(client.on('userRemove', u => { if (u.userId != null) refreshSoon(300); }));
     offs.push(client.on('permissions', updateAccess));
     updateAccess();
   }
@@ -92,7 +101,7 @@
     }
     // Stay with the members if Write arrives later
     if (now === 'register') tab = 'members';
-    if (now === 'none') { registered = []; confirming = null; }
+    if (now === 'none') { registered = []; confirming = asking = null; }
     else if (!listed) client.queryUserList();
   }
 
@@ -196,7 +205,6 @@
     addName = '';
   }
 
-  const shownPeople = $derived(registered.filter(u => u.name.toLowerCase().includes(query.trim().toLowerCase())));
   const guests = $derived(session.allUsers().filter(u => u.userId == null && u.name.toLowerCase().includes(query.trim().toLowerCase())));
   const personRoles = (id: number) => custom.filter(r => r.m.includes(id));
   const chosen = $derived(person != null ? registered.find(u => u.id === person) ?? null : null);
@@ -207,6 +215,8 @@
 
   // Being online takes the place of the last seen time
   const online = $derived(new Map(session.allUsers().filter(u => u.userId != null).map(u => [u.userId!, u])));
+  const shownPeople = $derived(registered.filter(u => u.name.toLowerCase().includes(query.trim().toLowerCase())
+    && (seenBefore == null || isInactive(u, online, seenBefore))));
   const chosenSeen = $derived.by(() => {
     if (!chosen) return '';
     const here = online.get(chosen.id);
@@ -225,6 +235,49 @@
     void session.tick;
     return canRegister && !!chosen && chosen.id !== client?.self?.userId;
   });
+
+  const IDLE_DAYS = [30, 90, 180, 365, 730];
+  const ownId = $derived.by(() => { void session.tick; return client?.self?.userId ?? null; });
+  const tickable = $derived(shownPeople.filter(u => u.id !== ownId));
+  // Whoever the search or the filter hides is not part of it
+  const picked = $derived(tickable.filter(u => ticked.get(u.id) === u.name));
+
+  function showIdle(days: number) {
+    idleDays = days;
+    seenBefore = days ? Date.now() - days * 86_400_000 : null;
+    ticked = new Map();
+    asking = null;
+  }
+
+  function tick(people: Registration[], on: boolean) {
+    const next = new Map(ticked);
+    for (const u of people) if (on) next.set(u.id, u.name); else next.delete(u.id);
+    ticked = next;
+    asking = null;
+    bulkReport = [];
+  }
+
+  async function unregisterAll(people: Registration[]) {
+    asking = null;
+    // Another server may be shown by now, or the permission gone
+    if (bulkBusy || session.client !== client || !canRegister) return;
+    bulkBusy = true;
+    bulkReport = [];
+    const outcome = await session.removeRegistrations(people, seenBefore);
+    bulkBusy = false;
+    if (!outcome) return;
+    const { result, removed, kept, refused } = outcome;
+    for (const p of removed) forget(p.id);
+    const names = (list: Registration[]) => new Intl.ListFormat(dateLocale()).format(list.map(p => p.name));
+    const report: string[] = [];
+    if (result === 'unread') report.push(t('roles.bulkUnread'));
+    if (removed.length) report.push(tn('roles.bulkRemoved', removed.length));
+    if (kept.length) report.push(t('roles.bulkKept', { names: names(kept) }));
+    if (refused.length) report.push(t('roles.bulkRefused', { names: names(refused) }));
+    if (result === 'unconfirmed') report.push(t('roles.bulkUnconfirmed'));
+    bulkReport = report;
+    if (result !== 'unread') ticked = new Map();
+  }
 
   function rename(u: RegisteredUser) {
     ui.prompt = {
@@ -416,10 +469,23 @@
   {:else if shownTab === 'members'}
     <div class="split wide">
       <div class="list">
-        <input bind:value={query} placeholder={t('roles.search')} aria-label={t('roles.search')} />
+        <input bind:value={query} placeholder={t('roles.search')} aria-label={t('roles.search')} disabled={bulkBusy} oninput={() => (asking = null)} />
+        <select value={idleDays} title={t('roles.idleHelp')} aria-label={t('roles.idle')} disabled={bulkBusy} onchange={e => showIdle(Number(e.currentTarget.value))}>
+          <option value={0}>{t('roles.idleAny')}</option>
+          {#each IDLE_DAYS as n (n)}<option value={n}>{t('roles.idleDays', { n })}</option>{/each}
+        </select>
+        {#if tickable.length}
+          <label class="all">
+            <input type="checkbox" disabled={bulkBusy} checked={picked.length === tickable.length} indeterminate={picked.length > 0 && picked.length < tickable.length}
+              onchange={e => tick(tickable, e.currentTarget.checked)} />
+            {t('roles.selectAll', { n: tickable.length })}
+          </label>
+        {/if}
         <ul aria-label={t('roles.members')}>
           {#each shownPeople as u (u.id)}
             <li class:sel={u.id === person}>
+              <input class="tick" type="checkbox" aria-label={t('roles.selectNamed', { name: u.name })} title={u.id === ownId ? t('roles.notYourself') : undefined}
+                disabled={bulkBusy || u.id === ownId} checked={u.id !== ownId && ticked.get(u.id) === u.name} onchange={e => tick([u], e.currentTarget.checked)} />
               <button class="pick" aria-pressed={u.id === person} onclick={() => { person = u.id; confirming = null; }}>
                 <span class="rn">{u.name}</span>
                 {#if online.has(u.id)}<span class="count">{t('roles.online')}</span>{:else if u.lastSeen != null}<span class="count">{seenDay(u.lastSeen)}</span>{/if}
@@ -440,7 +506,31 @@
         {/if}
       </div>
       <div class="detail">
-        {#if chosen}
+        {#if bulkReport.length}
+          <div class="report" role="status">{#each bulkReport as line, i (i)}<p>{line}</p>{/each}</div>
+        {/if}
+        {#if bulkBusy}
+          <p class="dim">{t('roles.bulkRemoving')}</p>
+        {:else if asking}
+          {@const people = asking}
+          <h3>{tn('roles.bulkTitle', people.length)}</h3>
+          <ul class="people names" aria-label={t('roles.bulkNames')}>{#each people as p (p.id)}<li>{p.name}</li>{/each}</ul>
+          <p class="small">{access === 'write' ? t('roles.bulkQuestion') : t('roles.bulkQuestionOnly')}</p>
+          {#if seenBefore != null}<p class="small">{t('roles.idleLimits')}</p>{/if}
+          <div class="row ask">
+            <button class="btn" onclick={() => (asking = null)}>{t('common.keep')}</button>
+            <button class="btn danger" onclick={() => unregisterAll(people)}>{tn('roles.bulkConfirm', people.length)}</button>
+          </div>
+        {:else if picked.length}
+          <div class="bulk">
+            <span>{tn('roles.selected', picked.length)}</span>
+            <button class="btn" onclick={() => tick(picked, false)}>{t('roles.clearSelection')}</button>
+            <button class="btn danger" onclick={() => { asking = picked.map(({ id, name }) => ({ id, name })); confirming = null; bulkReport = []; }}>{t('roles.bulkUnregister')}</button>
+          </div>
+        {/if}
+        {#if bulkBusy || asking}
+          <!-- One thing at a time -->
+        {:else if chosen}
           <h3>{chosen.name}</h3>
           <p class="small seen">{chosenSeen}</p>
           {#if acl}
@@ -471,7 +561,7 @@
               {/if}
             </div>
           {/if}
-        {:else}
+        {:else if !picked.length}
           <p class="dim">{t('roles.select')}</p>
         {/if}
       </div>
@@ -538,6 +628,15 @@
   .mv { flex: none; width: 24px; height: 28px; display: inline-flex; align-items: center; justify-content: center; color: var(--text-dim); }
   .mv:hover:not(:disabled) { color: var(--text); background: var(--bg-3); }
   .mv:disabled { opacity: 0.25; }
+  .all { display: flex; align-items: center; gap: 8px; margin: 0; padding: 0 9px; font-size: 13px; font-weight: 400; color: var(--text-dim); }
+  .tick { flex: none; margin: 0 0 0 8px; }
+  .bulk { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 14px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+  .bulk span { flex: 1; font-size: 14px; }
+  .ask, .names + .small + .small { margin-top: 10px; }
+  .names { max-height: 300px; margin-bottom: 10px; overflow-y: auto; }
+  .names li { min-height: 32px; overflow-wrap: anywhere; }
+  .report { margin-bottom: 14px; font-size: 13px; overflow-wrap: anywhere; }
+  .report p { margin: 0 0 4px; }
   .row { display: flex; gap: 6px; }
   .row input, .row select { flex: 1; min-width: 0; }
   .detail { min-width: 0; }

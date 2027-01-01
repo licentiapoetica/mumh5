@@ -10,7 +10,7 @@ import { parseAdmins, withAdmins } from '../src/core/admins.ts';
 import { withDisplayName } from '../src/core/display-name.ts';
 import { ROOT_ONLY, effectivePermissions, explain, setCell, type AccessLevel, type Person } from '../src/core/access.ts';
 import { addKey, createRole, docFromRoles, forgetUser, parseRoles, prepareRoles, roleMembers, rolesFromAcl, roleTarget, setMember, withRoles } from '../src/core/roles.ts';
-import { lastChannelName, lastChannelOf, type RegisteredUser } from '../src/core/registered.ts';
+import { lastChannelName, lastChannelOf, removeSeveral, type RegisteredUser } from '../src/core/registered.ts';
 import { banFromDraft, changeBans, draftOf, readBans, type Ban, type BanDraft } from '../src/core/bans.ts';
 import type { Transport } from '../src/core/transport.ts';
 import { openTls } from '../electron/tls-transport.ts';
@@ -931,6 +931,59 @@ test('Register without Write: the list arrives, and registering, renaming and re
     su.saveAcl(baseAcl);
     await aclOf();
     for (const c of [helper, guest, su]) c.disconnect();
+  }
+});
+
+test('removing several registrations with Register only: whoever is online or seen since stays', { skip: !target || !superPw, timeout: 60000 }, async () => {
+  const tag = Date.now() % 100000;
+  const su = await connect('SuperUser', superPw);
+  const helper = await connect(`manyh${tag}`);
+  const guests = await Promise.all([0, 1, 2, 3].map(i => connect(`many${i}x${tag}`)));
+  const poll = (ok: () => boolean) => until<void>(res => {
+    const t = setInterval(() => { if (ok()) { clearInterval(t); res(); } }, 25);
+  }, 8000);
+  const aclOf = () => until<ChannelAcl>(res => {
+    const off = su.on('acl', x => { if (x.channelId === 0) { off(); res(x); } });
+    su.queryAcl(0);
+  }, 15000);
+  const listed = () => until<number[]>(res => {
+    const off = su.on('userList', list => { off(); res(list.map(u => u.id)); });
+    su.queryUserList();
+  });
+  const baseAcl = await aclOf();
+  let ids: number[] = [];
+  try {
+    for (const g of guests) su.register(g.self!.session);
+    await poll(() => guests.every(g => g.self?.userId != null));
+    ids = guests.map(g => g.self!.userId!);
+    const people = guests.map(g => ({ id: g.self!.userId!, name: g.self!.name }));
+    for (const g of guests.slice(1)) g.disconnect();
+    await poll(() => guests.slice(1).every(g => !su.users.has(g.session!)));
+
+    // Without Register nothing is sent
+    assert.equal((await removeSeveral(helper, people, null)).result, 'unread');
+    const still = await listed();
+    assert.ok(ids.every(id => still.includes(id)));
+    su.saveAcl({ ...baseAcl, acls: [...baseAcl.acls,
+      { applyHere: true, applySubs: true, inherited: false, userId: null, group: `$${helper.self!.hash}`, grant: PERM.Register, deny: 0 }] });
+    await aclOf();
+
+    // All were seen just now
+    const recent = await removeSeveral(helper, people, Date.now() - 3_600_000);
+    assert.deepEqual([recent.removed, recent.kept], [[], people]);
+    const before = await listed();
+    assert.ok(ids.every(id => before.includes(id)));
+
+    // A time later than all of them: only the one online stays, and the one not named
+    const r = await removeSeveral(helper, people.slice(0, 3), Date.now() + 3_600_000);
+    assert.deepEqual(r, { result: 'done', removed: people.slice(1, 3), kept: [people[0]], refused: [] });
+    const after = await listed();
+    assert.deepEqual(ids.filter(id => after.includes(id)), [ids[0], ids[3]]);
+  } finally {
+    if (ids.length) su.removeRegistrations(ids);
+    su.saveAcl(baseAcl);
+    await aclOf();
+    for (const c of [helper, guests[0], su]) c.disconnect();
   }
 });
 
