@@ -512,7 +512,9 @@ export class Session {
 
   viewTitle(key: string = this.view): string {
     const [kind, id] = key.split(':');
-    if (kind === 'ch') return this.channel(Number(id))?.name || t('userBar.root');
+    const channel = () => this.channel(Number(id))?.name || t('userBar.root');
+    if (kind === 'ch') return channel();
+    if (kind === 'tree') return Number(id) === 0 ? t('tree.everyone') : t('tree.withSubchannels', { name: channel() });
     const user = this.user(Number(id));
     return user ? store.displayName(user) : this.dmNames[key] ?? t('chat.offlineUser');
   }
@@ -1042,7 +1044,7 @@ export class Session {
       const img = this.lastImageSend;
       if (d.type === 4 && img && Date.now() - img.at < 5000) {
         this.lastImageSend = null;
-        this.system(img.key, t('system.previewRefused'));
+        this.system(this.logOf(img.key), t('system.previewRefused'));
         client.sendText(this.target(img.key), img.fallback);
         return;
       }
@@ -1799,13 +1801,21 @@ export class Session {
     return ready;
   }
 
-  private target(key: string): { channels?: number[]; users?: number[] } {
+  private target(key: string): { channels?: number[]; users?: number[]; trees?: number[] } {
     const [kind, id] = key.split(':');
+    if (kind === 'tree') return { trees: [Number(id)] };
     return kind === 'ch' ? { channels: [Number(id)] } : { users: [Number(id)] };
   }
 
-  // Send HTML to a view and echo it locally (the server does not echo our messages).
-  sendHtml(html: string, key: string = this.view): boolean {
+  // Where a message to `key` and notes about it show. One to a channel with its subchannels ("tree:<id>")
+  // shows in the chat of the channel you are in, as it does for its readers.
+  private logOf(key: string): ViewKey {
+    return key.startsWith('tree:') ? `ch:${this.client?.self?.channelId ?? 0}` : key as ViewKey;
+  }
+
+  // Send HTML to a view or a tree and echo it locally (the server does not echo our messages).
+  // onproblem: takes the reason when it is too long, instead of a note in the chat
+  sendHtml(html: string, key: string = this.view, onproblem?: (text: string) => void): boolean {
     const client = this.client;
     if (!client || this.status !== 'connected') return false;
     if (key.startsWith('dm:') && !this.user(Number(key.slice(3)))) return false;
@@ -1821,36 +1831,28 @@ export class Session {
     }
     const limit = /<img/i.test(html) ? client.config.imageMessageLength : client.config.messageLength;
     if (limit && html.length > limit) {
-      this.system(key, t('system.tooLongServer', { n: html.length, limit }));
+      const text = t('system.tooLongServer', { n: html.length, limit });
+      if (onproblem) onproblem(text);
+      else this.system(this.logOf(key), text);
       return false;
     }
+    const tree = key.startsWith('tree:') ? this.sentTree([Number(key.slice(5))]) : undefined;
+    const log = this.logOf(key);
+    // Opened, so the message and a refusal are seen
+    if (tree && this.view !== log) this.selectView(log, false);
     const entryId = nextId;
     client.sendText(this.target(key), html);
     sounds.play('messageSent');
     const rendered = renderIncoming(html, store.trustedHosts, true);
-    this.push(key, { kind: 'text', author: client.self ? store.displayName(client.self) : '', authorSession: client.session, self: true, ref: messageRef(html), ...rendered });
-    chatHistory.record(this, key, html, this.logs[key].find(e => e.id === entryId));
+    // No reactions in a tree: they go to the people of one channel
+    this.push(log, { kind: 'text', author: client.self ? store.displayName(client.self) : '', authorSession: client.session, self: true,
+      ...(tree ? { tree } : { ref: messageRef(html) }), ...rendered });
+    chatHistory.record(this, log, html, this.logs[log].find(e => e.id === entryId));
     return true;
   }
 
   private sentTree(ids: number[]): SentTree {
     return { all: ids.includes(0), name: ids.map(id => this.channel(id)?.name ?? `#${id}`).join(', ') };
-  }
-
-  // Sends HTML to a channel and everything below it. It shows in the chat of the channel you are in,
-  // as it does for the readers, and that chat is opened so a refusal shows there too. No reactions:
-  // they go to the people of one channel. Murmur leaves out subchannels where you lack Text message,
-  // with all below them, and does not say so.
-  sendTree(id: number, html: string): boolean {
-    const client = this.client, self = client?.self;
-    if (!client || !self || this.status !== 'connected') return false;
-    client.sendText({ trees: [id] }, html);
-    sounds.play('messageSent');
-    const key: ViewKey = `ch:${self.channelId}`;
-    if (this.view !== key) this.selectView(key);
-    this.push(key, { kind: 'text', author: store.displayName(self), authorSession: client.session, self: true, tree: this.sentTree([id]),
-      ...renderIncoming(html, store.trustedHosts, true) }, { raw: html });
-    return true;
   }
 
   // The reactions of a message changed: keep them with the saved history
@@ -1877,9 +1879,9 @@ export class Session {
     return this.client?.config.messageLength ?? 0;
   }
 
-  sendText(text: string, key: string = this.view): boolean {
+  sendText(text: string, key: string = this.view, onproblem?: (text: string) => void): boolean {
     const trimmed = text.trim();
-    return trimmed ? this.sendHtml(textToHtml(trimmed), key) : false;
+    return trimmed ? this.sendHtml(textToHtml(trimmed), key, onproblem) : false;
   }
 
   // Pictures that fit as they are go inline, like a pasted picture in the desktop client, and
@@ -1909,7 +1911,7 @@ export class Session {
       const room = limit - 64 - (apart ? 0 : lead.length);
       const alt = escapeHtml(file.name);
       if (!textKey && cfg.allowHtml === false) {
-        this.system(key, t('system.noFiles'));
+        this.system(this.logOf(key), t('system.noFiles'));
         return;
       }
       if (file.type.startsWith('image/')) {
@@ -1920,7 +1922,7 @@ export class Session {
         // Old servers: no requests between clients, so pictures go scaled and other files not at all
         const uri = file.type.startsWith('image/') ? await makeInlineImage(file, room - alt.length) : null;
         if (uri) post(`<img src="${uri}" alt="${alt}"/>`);
-        else this.system(key, t('system.oldServer', { name: escapeHtml(file.name) }));
+        else this.system(this.logOf(key), t('system.oldServer', { name: escapeHtml(file.name) }));
         continue;
       }
       const job: FileJob = { id: nextId++, key, name: file.name, progress: 0 };
@@ -1931,7 +1933,7 @@ export class Session {
       });
       this.preparing = this.preparing.filter(j => j.id !== job.id);
       if (typeof meta === 'string') {
-        this.system(key, escapeHtml(meta));
+        this.system(this.logOf(key), escapeHtml(meta));
         sounds.play('uploadFailed');
         continue;
       }

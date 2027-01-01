@@ -14,7 +14,6 @@
   import TokensDialog from './ui/TokensDialog.svelte';
   import BansDialog from './ui/BansDialog.svelte';
   import ChannelMessageDialog from './ui/ChannelMessageDialog.svelte';
-  import TreeMessageDialog from './ui/TreeMessageDialog.svelte';
   import SendFilesDialog from './ui/SendFilesDialog.svelte';
   import PokeDialog from './ui/PokeDialog.svelte';
   import ShortcutHelp from './ui/ShortcutHelp.svelte';
@@ -450,8 +449,7 @@
 {#if share.dialog}<ShareDialog onclose={() => (share.dialog = null)} />{/if}
 {#if ui.pokes.length}<PokeDialog />{/if}
 {#if ui.shortcutHelp}<ShortcutHelp onclose={() => (ui.shortcutHelp = false)} />{/if}
-{#if ui.channelMessage}<ChannelMessageDialog />{/if}
-{#if ui.treeMessage}{#key ui.treeMessage}<TreeMessageDialog {...ui.treeMessage} />{/key}{/if}
+{#if ui.channelMessage}{#key ui.channelMessage}<ChannelMessageDialog {...ui.channelMessage} />{/key}{/if}
 {#if ui.sendFiles}{#key ui.sendFiles}<SendFilesDialog req={ui.sendFiles} />{/key}{/if}
 <Prompt />
 <ProfileCard />

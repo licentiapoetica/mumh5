@@ -155,14 +155,11 @@ export function channelMenu(c: Channel): MenuItem[] {
     session.isText(c.id)
       ? { label: t('panel.openChat'), action: () => session.selectView(`ch:${c.id}`) }
       : { label: here ? t('menu.youAreHere') : c.canEnter ? t('panel.join') : t('menu.joinPassword'), action: () => session.joinChannel(c.id), disabled: here },
-    ...(session.isText(c.id) || here ? [] : [{
-      label: t('menu.sendToChannel'), disabled: no(PERM.TextMessage),
+    // Your own channel has its chat; from here it is for its subchannels too
+    ...(session.isText(c.id) || (here && c.id !== 0 && !session.childrenOf(c.id).length) ? [] : [{
+      label: c.id === 0 ? t('menu.sendToAll') : t('menu.sendToChannel'), disabled: no(PERM.TextMessage),
+      title: no(PERM.TextMessage) ? t('menu.sendToChannelDenied') : undefined,
       action: () => (ui.channelMessage = { id: c.id, server: session.server?.id ?? '' })
-    }]),
-    ...(session.isText(c.id) ? [] : [{
-      label: c.id === 0 ? t('menu.sendToAll') : t('menu.sendToTree'), disabled: no(PERM.TextMessage),
-      title: no(PERM.TextMessage) ? t('menu.sendToTreeDenied') : undefined,
-      action: () => (ui.treeMessage = { id: c.id, server: session.server?.id ?? '' })
     }]),
   ];
   return [

@@ -2213,31 +2213,73 @@ try {
         await page.getByRole('menuitem', { name: entry }).click();
         return page.getByRole('dialog');
       };
-      const treeEntry = 'Send message to channel and subchannels...';
-      let dialog = await open(games, treeEntry);
+      const entry = 'Send message to channel...';
+      const field = (d: Locator) => d.locator('.composer [contenteditable]');
+      let dialog = await open(games, entry);
+      const include = dialog.getByRole('checkbox', { name: 'Include subchannels' });
+      assert.equal(await include.isChecked(), false, 'off for a channel you are not in');
+      await field(dialog).fill('never sent');
+      await include.check();
       await dialog.getByText('Message to Games and its subchannels').waitFor();
-      await dialog.getByLabel('Message').fill('never sent');
-      await dialog.getByRole('button', { name: 'Cancel' }).click();
+      assert.equal(await field(dialog).textContent(), 'never sent', 'the text stays when the target changes');
+      await page.keyboard.press('Escape');
       await dialog.waitFor({ state: 'detached' });
-      dialog = await open(games, treeEntry);
+      dialog = await open(games, entry);
+      await include.check();
       // Over the server's limit it stays in the dialog, which says so
-      await dialog.getByLabel('Message').fill('x'.repeat(5001));
+      await field(dialog).fill('x'.repeat(5001));
+      await field(dialog).press('Enter');
       await dialog.getByRole('alert').filter({ hasText: 'Message too long for this server (5001 / 5000 characters)' }).waitFor();
-      assert.ok(await dialog.getByRole('button', { name: 'Send' }).isDisabled());
-      await dialog.getByLabel('Message').fill('dinner <now>');
-      await page.keyboard.press('Enter');
+      await field(dialog).fill('dinner <now>');
+      await field(dialog).press('ControlOrMeta+a');
+      await field(dialog).press('ControlOrMeta+b');
+      await field(dialog).press('Enter');
       await dialog.waitFor({ state: 'detached' });
       const sent = page.locator('.chat .msg', { hasText: 'dinner <now>' });
       await sent.locator('.tree', { hasText: 'To Games and its subchannels' }).waitFor();
       dialog = await open(0, 'Send message to everyone on the server...');
       await dialog.getByText('Message to everyone on the server').waitFor();
-      await dialog.getByLabel('Message').fill('server restarts soon');
-      await dialog.getByRole('button', { name: 'Send' }).click();
+      assert.ok(await include.isChecked(), 'on from the root');
+      await field(dialog).fill('server restarts soon');
+      await field(dialog).press('Enter');
       await page.locator('.chat .msg', { hasText: 'server restarts soon' }).locator('.tree', { hasText: 'To everyone on the server' }).waitFor();
       for (let i = 0; i < 50 && texts.filter(x => x.html === 'server restarts soon').length < 2; i++) await page.waitForTimeout(100);
       assert.deepEqual(texts.filter(x => x.html === 'server restarts soon').map(x => x.who).sort(), ['admin', 'bob'], 'the root reaches everyone');
-      assert.deepEqual(texts.filter(x => x.html !== 'server restarts soon'), [{ who: 'admin', html: 'dinner &lt;now&gt;', trees: [games] }], 'only people in the tree, and nothing cancelled');
+      const others = texts.filter(x => x.html !== 'server restarts soon');
+      assert.deepEqual(others.map(x => [x.who, x.trees]), [['admin', [games]]], 'only people in the tree, and nothing cancelled');
+      assert.match(others[0].html, /(<b>|font-weight:bold).*dinner &lt;now&gt;/, `formatting arrives: ${others[0].html}`);
       assert.equal(await sent.count(), 1, 'once in the own log');
+
+      // Code and files go the same way, and someone in a subchannel can fetch the file
+      dialog = await open(games, entry);
+      await include.check();
+      await dialog.getByTitle('Code snippet').click();
+      await page.locator('#code-text').fill('const nested = true;');
+      await page.locator('#code-text').press('ControlOrMeta+Enter');
+      await page.getByRole('dialog').first().waitFor({ state: 'detached' });
+      const payload = randomBytes(200_000), treeFile = path.join(userData, 'tree.bin');
+      writeFileSync(treeFile, payload);
+      dialog = await open(games, entry);
+      await include.check();
+      await attach(dialog.locator('.composer input[type=file]').first(), treeFile);
+      await dialog.waitFor({ state: 'detached' });
+      const card = page.locator('.chat .msg', { hasText: 'tree.bin' });
+      await card.locator('.tree', { hasText: 'To Games and its subchannels' }).waitFor();
+      for (let i = 0; i < 100 && !texts.some(x => x.html.includes('tree.bin')); i++) await page.waitForTimeout(100);
+      assert.ok(texts.some(x => x.who === 'admin' && x.html.includes('<pre') && x.trees[0] === games), 'code reaches the subchannel');
+      assert.ok(!texts.some(x => x.who === 'bob' && /<pre|tree\.bin/.test(x.html)), 'and nobody outside');
+      const { meta } = takeFiles(texts.find(x => x.html.includes('tree.bin'))!.html).files[0];
+      const pieces: Buffer[] = [];
+      const fetched = new Promise<void>(res => offs.push(admin.on('text', m => {
+        const p = isPiece(m.html) ? parsePiece(m.html) : null;
+        if (!p) return;
+        pieces[p.index] = Buffer.from(decode15(p.payload, pieceSize(meta, p.index))!);
+        if (pieces.filter(Boolean).length === pieceCount(meta)) res();
+      })));
+      const aliceId = [...admin.users.values()].find(u => u.name === 'alice')!.session;
+      for (const packet of await encodeFileSignal(FILE.want, { i: meta.i, r: [[0, pieceCount(meta)]] })) admin.sendPluginData([aliceId], FILE_DATA_ID, packet);
+      await within(fetched, 'file pieces in a subchannel', 20000);
+      assert.ok(Buffer.concat(pieces).equals(payload), 'the file arrives in the subchannel as it was');
 
       // From someone else: in the chat of the channel you are in, with where it went
       admin.sendText({ trees: [0] }, 'maintenance tonight');
@@ -2246,8 +2288,9 @@ try {
       assert.equal(await incoming.locator('.react').count(), 0, 'no reactions: they would reach only this channel');
 
       // Refused by the server after the dialog was opened, then greyed out in the menu
-      dialog = await open(games, treeEntry);
-      await dialog.getByLabel('Message').fill('too late');
+      dialog = await open(games, entry);
+      await include.check();
+      await field(dialog).fill('too late');
       const rules = new Promise<ChannelAcl>(res => { const off = admin.on('acl', a => { if (a.channelId === games) { off(); res(a); } }); });
       admin.queryAcl(games);
       const before = await within(rules, 'ACL of Games');
@@ -2257,7 +2300,7 @@ try {
       await page.locator('.chat .system', { hasText: 'You do not have permission for Text message in Games' }).waitFor();
       await page.locator('.row.channel[data-channel="0"] .name').click();
       await page.locator(`.row.channel[data-channel="${games}"] .name`).click({ button: 'right' });
-      const greyed = page.getByRole('menuitem', { name: treeEntry });
+      const greyed = page.getByRole('menuitem', { name: entry });
       await greyed.waitFor();
       for (let i = 0; i < 30 && !(await greyed.isDisabled()); i++) await page.waitForTimeout(100);
       assert.ok(await greyed.isDisabled());

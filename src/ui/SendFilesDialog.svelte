@@ -20,7 +20,8 @@
   let sendButton = $state<HTMLButtonElement>();
 
   const dm = $derived(req.key.startsWith('dm:'));
-  const id = $derived(Number(req.key.slice(3)));
+  const id = $derived(Number(req.key.split(':')[1]));
+  const sigil = $derived(dm ? '@' : req.key.startsWith('ch:') ? '#' : '');
   const html = $derived(caption.trim() ? textToHtml(caption.trim()) : '');
   const limit = $derived(session.messageLimit(req.key));
   const over = $derived(limit > 0 && html.length > limit);
@@ -70,7 +71,7 @@
   }
 </script>
 
-<Modal title={t('sendFiles.title', { target: `${dm ? '@' : '#'}${session.viewTitle(req.key)}` })} onclose={close} width={520}>
+<Modal title={t('sendFiles.title', { target: `${sigil}${session.viewTitle(req.key)}` })} onclose={close} width={520}>
   <ul class:single={items.length === 1}>
     {#each items as i (i.id)}
       <li>

@@ -20,7 +20,7 @@ export interface PromptRequest {
 // Files on their way into a chat, waiting for a confirmation (SendFilesDialog.svelte)
 export interface SendFilesRequest {
   files: File[];
-  // The chat ("ch:<id>" or "dm:<session>") and the saved server it is on
+  // The chat ("ch:<id>", "dm:<session>" or "tree:<id>", a channel with its subchannels) and the saved server it is on
   key: string;
   server: string | undefined;
   onsent?: () => void;
@@ -52,10 +52,8 @@ class Ui {
   // Whether chats open as tabs above the log, so the channel tree need not mark the open text channel
   chatTabs = $state(false);
   prompt = $state<PromptRequest | null>(null);
-  // Write to a voice channel you are not in (it has no chat of its own)
+  // Write to a voice channel you are not in (it has no chat of its own), or to one with its subchannels
   channelMessage = $state<{ id: number; server: string } | null>(null);
-  // Write to a channel including its subchannels; the root means everyone
-  treeMessage = $state<{ id: number; server: string } | null>(null);
   sendFiles = $state.raw<SendFilesRequest | null>(null);
   cert = $state<CertRequest | null>(null);
   settingsOpen = $state(false);

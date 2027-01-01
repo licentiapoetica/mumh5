@@ -18,9 +18,11 @@
   import { SKIN_TONES, closedShortcode, findShortcode, matchShortcodes, openShortcode, withTone, type Emoji, type EmojiGroup } from '../core/emoji.ts';
   import { loadEmoji, savedTone } from '../lib/emoji-data.ts';
 
-  // target: the chat this composer sends to ("ch:<id>" or "dm:<session>")
+  // target: the chat this composer sends to ("ch:<id>", "dm:<session>" or "tree:<id>", a channel with its subchannels)
   // onsent: after something went out (a dialog around the composer closes then)
-  let { target, placeholder, autofocus = true, onsent }: { target: string; placeholder: string; autofocus?: boolean; onsent?: () => void } = $props();
+  // onproblem: shows why nothing was sent; a note in the chat otherwise
+  let { target, placeholder, autofocus = true, onsent, onproblem }:
+    { target: string; placeholder: string; autofocus?: boolean; onsent?: () => void; onproblem?: (text: string) => void } = $props();
   // Asks first; the field gets the focus back afterwards
   function askFiles(files: File[]) {
     if (!files.length) return;
@@ -60,8 +62,8 @@
     // Plain text goes out the usual way; anything formatted as sanitized XHTML
     const formatted = !!input.querySelector('b, strong, i, em, u, s, strike, span[style], font, ul, ol, a, img');
     const ok = formatted
-      ? session.sendHtml(toMumbleHtml(html, { linkify: true }), target)
-      : session.sendText(input.innerText, target);
+      ? session.sendHtml(toMumbleHtml(html, { linkify: true }), target, onproblem)
+      : session.sendText(input.innerText, target, onproblem);
     if (!ok) return;
     onsent?.();
     if (history.at(-1) !== html) history.push(html);
@@ -371,7 +373,7 @@
 <svelte:window onresize={() => { if (suggest) suggestRoom = roomAbove(); }} />
 <svelte:document onselectionchange={() => { if (document.activeElement === input) updateSuggest(); }} />
 
-{#if snippet}<CodeDialog {target} onclose={() => { snippet = false; input.focus(); }} />{/if}
+{#if snippet}<CodeDialog {target} {onsent} onclose={() => { snippet = false; input.focus(); }} />{/if}
 {#if emojiOpen && !disabled && emojiButton}<EmojiPicker anchor={emojiButton} onpick={insertEmoji} onclose={closeEmoji} />{/if}
 
 <style>
