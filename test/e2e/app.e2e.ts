@@ -26,6 +26,7 @@ import { openTls } from '../../electron/tls-transport.ts';
 import { generateIdentity } from '../../electron/identity.ts';
 import { byOrder } from '../../src/core/channel-order.ts';
 import { encodePoke, decodePoke } from '../../src/core/poke.ts';
+import { MUMCORD_HELLO, MUMCORD_PEER } from '../../src/core/mumpeer-signal.ts';
 import { REACT_DATA_ID, decodeReact, encodeReact, messageRef, type ReactSignal } from '../../src/core/reactions.ts';
 import { TEXT, TEXT_DATA_ID, TEXT_MARK, TextAssembler, encodeText, parseMsg, parseHistory } from '../../src/core/text-signal.ts';
 import { attach } from './attach.ts';
@@ -1905,6 +1906,47 @@ try {
   await srvInfo.getByRole('button', { name: 'Close', exact: true }).last().click();
   await srvInfo.waitFor({ state: 'detached' });
   console.log('ok: server information dialog');
+
+  // Anyone registered can announce a mumpeer relay: the one trusted first stays in use beside another
+  if (admin) {
+    const relayBot = async (name: string, tcp: number, fp: string) => {
+      const bot = await headless(name);
+      const greeted = new Promise<number>(r => bot.on('pluginData', (from, id) => { if (id === MUMCORD_HELLO && from === aliceSession()) r(from); }));
+      admin.register(bot.session!);
+      const alice = await within(greeted, `the app's hello to ${name}`);
+      let seq = 0;
+      const announce = (state: string) => bot.sendPluginData([alice], MUMCORD_PEER,
+        new TextEncoder().encode(JSON.stringify({ v: 1, t: 'relay', host, tcp, fp: fp.repeat(64), state, seq: ++seq, u: ['scr'] })));
+      return { bot, announce };
+    };
+    const relayTag = Date.now() % 100000;
+    const trusted = await relayBot(`relay${relayTag}`, 443, 'a');
+    await page.locator('.me').getByRole('button', { name: 'Server information' }).click();
+    trusted.announce('up');
+    await srvInfo.getByText(`Available · ${host}`).waitFor();
+    const second = await relayBot(`second${relayTag}`, 444, 'b');
+    second.announce('up');
+    // Time for it to arrive; that it did shows below, where both count once the trust is gone
+    await page.waitForTimeout(500);
+    await srvInfo.getByText(`Available · ${host}`).waitFor();
+    trusted.announce('down');
+    await srvInfo.getByText('Relay unavailable').waitFor();
+    trusted.announce('up');
+    await srvInfo.getByText(`Available · ${host}`).waitFor();
+    // Without the trust neither is used, and neither can be picked
+    await srvInfo.getByRole('button', { name: 'Forget relay' }).click();
+    await srvInfo.getByText('Multiple relay bots announced').waitFor();
+    assert.equal(await srvInfo.getByRole('button', { name: 'Trust relay' }).count(), 0);
+    second.bot.disconnect();
+    await srvInfo.getByText('Relay trust required').waitFor();
+    await srvInfo.getByRole('button', { name: 'Trust relay' }).click();
+    await srvInfo.getByText(`Available · ${host}`).waitFor();
+    await srvInfo.getByRole('button', { name: 'Forget relay' }).click();
+    trusted.bot.disconnect();
+    await srvInfo.getByRole('button', { name: 'Close', exact: true }).last().click();
+    await srvInfo.waitFor({ state: 'detached' });
+    console.log('ok: the trusted mumpeer relay stays in use beside another announcer');
+  }
 
   // Toolbar: the profile editor is a dialog, and unsaved text survives a stray Escape
   await page.locator('.me').getByRole('button', { name: 'Edit your profile' }).click();

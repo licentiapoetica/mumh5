@@ -79,9 +79,11 @@ export class MumpeerSession {
     return this.announcements.filter(bot => sameRelayHost(host, bot.message.host));
   }
 
+  // The trusted bot, whoever else announces; without it, only a bot that announces alone
   private get candidate(): Announcer | null {
     const active = this.eligible.filter(bot => !bot.departed);
-    return active.length === 1 ? active[0] : null;
+    const key = this.key, trusted = key && store.mumpeerPins[key];
+    return active.find(bot => pin(bot) === trusted) ?? (active.length === 1 ? active[0] : null);
   }
 
   get hasPin(): boolean { const key = this.key; return !!key && !!store.mumpeerPins[key]; }
@@ -101,10 +103,10 @@ export class MumpeerSession {
     if (!this.enabled) return 'Discovery is off';
     if (!this.uses[use]) return use === 'scr' ? 'Not used for screen sharing' : 'Not used for files';
     const eligible = this.eligible;
-    if (eligible.filter(bot => !bot.departed).length > 1) return 'Multiple relay bots announced';
     if (this.changed) return 'The relay identity changed';
     const bot = this.candidate;
     if (!bot) {
+      if (eligible.filter(bot => !bot.departed).length > 1) return 'Multiple relay bots announced';
       if (eligible.length) return 'Waiting for relay bot to reconnect';
       if (this.announcements.some(bot => !bot.departed)) return 'Relay announced on a different host';
       return 'No relay announced';
