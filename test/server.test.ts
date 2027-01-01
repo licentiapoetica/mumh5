@@ -11,6 +11,7 @@ import { withDisplayName } from '../src/core/display-name.ts';
 import { ROOT_ONLY, effectivePermissions, explain, setCell, type AccessLevel, type Person } from '../src/core/access.ts';
 import { addKey, createRole, docFromRoles, forgetUser, parseRoles, prepareRoles, roleMembers, rolesFromAcl, roleTarget, setMember, withRoles } from '../src/core/roles.ts';
 import { lastChannelName, lastChannelOf, type RegisteredUser } from '../src/core/registered.ts';
+import { banFromDraft, changeBans, draftOf, readBans, type Ban, type BanDraft } from '../src/core/bans.ts';
 import type { Transport } from '../src/core/transport.ts';
 import { openTls } from '../electron/tls-transport.ts';
 import { generateIdentity } from '../electron/identity.ts';
@@ -880,6 +881,134 @@ test('renaming a registration: at once, by id, and a taken name is not kept', { 
   }
 });
 
+test('bans: read, added, edited and removed one at a time, and what Murmur makes of them', { skip: !target || !superPw, timeout: 60000 }, async () => {
+  const tag = Date.now() % 100000;
+  const su = await connect('SuperUser', superPw);
+  const identity = generateIdentity(`banned${tag}`);
+  const draft = (d: Partial<BanDraft>, old: Ban | null = null) => {
+    const r = banFromDraft({ ...draftOf(old), ...d }, old);
+    assert.ok('ban' in r);
+    return r.ban;
+  };
+  const listed = async () => { const l = await readBans(su); assert.ok(l); return l; };
+  const refused = (name: string, id?: ReturnType<typeof generateIdentity>) =>
+    until<boolean>(res => { void connect(name, '', id).then(c => { c.disconnect(); res(false); }, () => res(true)); });
+  const before = await listed();
+  const mine = async () => (await listed()).filter(b => !before.some(x => JSON.stringify(x) === JSON.stringify(b)));
+  let guest: MumbleClient | undefined;
+  try {
+    // The exact bytes come back, for both families
+    const v4 = draft({ address: '203.0.113.0', mask: '24', name: `v4 ${tag}`, reason: 'net <b>', unit: 'day', amount: '7' });
+    const v6 = draft({ address: '2001:db8::1', mask: '64', reason: `v6 ${tag}` });
+    for (const add of [v4, v6]) assert.equal((await changeBans(su, { add })).result, 'done');
+    const [four, six] = await mine();
+    assert.match(four.start!, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/, 'the server sets the start');
+    assert.deepEqual({ ...four, start: null }, v4);
+    assert.deepEqual({ ...six, start: null }, v6);
+
+    // Only the edited entry changes
+    const edited = draft({ reason: 'edited', unit: 'permanent' }, four);
+    assert.equal((await changeBans(su, { remove: four, add: edited })).result, 'done');
+    assert.deepEqual(await mine(), [edited, six]);
+    assert.equal((await changeBans(su, { remove: four })).result, 'gone');
+    assert.deepEqual(await mine(), [edited, six]);
+
+    // What Murmur drops without a word counts as refused
+    assert.equal((await changeBans(su, { add: { ...v6, mask: 4 } })).result, 'refused');
+
+    // By certificate alone: that person is kept out once they left, others are not
+    guest = await connect(`banned${tag}`, '', identity);
+    await until<void>(res => { const t = setInterval(() => { if (su.users.get(guest!.session!)?.hash) { clearInterval(t); res(); } }, 25); });
+    const hash = su.users.get(guest.session!)!.hash;
+    assert.equal((await changeBans(su, { add: draft({ hash: hash.toUpperCase() }) })).result, 'done');
+    assert.ok(su.users.has(guest.session!), 'still connected');
+
+    // Without Ban nothing is read, so nothing is written
+    assert.deepEqual(await changeBans(guest, { add: v4 }), { result: 'unread', bans: null });
+    guest.disconnect();
+    await until<void>(res => { const t = setInterval(() => { if (!su.users.has(guest!.session!)) { clearInterval(t); res(); } }, 25); });
+    assert.equal(await refused(`banned${tag}`, identity), true);
+    assert.equal(await refused(`free${tag}`), false);
+    const byHash = (await mine()).find(b => b.hash === hash)!;
+    assert.equal((await changeBans(su, { remove: byHash })).result, 'done');
+    assert.equal(await refused(`banned${tag}`, identity), false);
+
+    // As the user menu bans: by address and certificate
+    guest = await connect(`banned${tag}`, '', identity);
+    su.kick(guest.session!, 'from the menu', true);
+    await until<void>(res => guest!.on('close', () => res()));
+    const kicked = (await mine()).find(b => b.reason === 'from the menu')!;
+    assert.deepEqual([kicked.name, kicked.hash, kicked.duration], [`banned${tag}`, hash, 0]);
+    assert.equal(await refused(`banned${tag}`, identity), true);
+    assert.equal((await changeBans(su, { remove: kicked })).result, 'done');
+    assert.equal(await refused(`banned${tag}`, identity), false);
+    assert.deepEqual(await mine(), [edited, six]);
+  } finally {
+    for (const b of await mine()) await changeBans(su, { remove: b });
+    guest?.disconnect();
+    su.disconnect();
+  }
+});
+
+test('Register without Write: the list arrives, and registering, renaming and removing work', { skip: !target || !superPw, timeout: 60000 }, async () => {
+  const tag = Date.now() % 100000;
+  const su = await connect('SuperUser', superPw);
+  const [helper, guest] = await Promise.all([connect(`regh${tag}`), connect(`regg${tag}`)]);
+  const poll = (ok: () => boolean) => until<void>(res => {
+    const t = setInterval(() => { if (ok()) { clearInterval(t); res(); } }, 25);
+  }, 8000);
+  const aclOf = () => until<ChannelAcl>(res => {
+    const off = su.on('acl', x => { if (x.channelId === 0) { off(); res(x); } });
+    su.queryAcl(0);
+  }, 15000);
+  const listFor = (c: MumbleClient) => until<RegisteredUser[]>(res => {
+    const off = c.on('userList', list => { off(); res(list); });
+    c.queryUserList();
+  });
+  const denialOf = (ask: () => void) => {
+    const denied = until<number>(res => { const off = helper.on('permissionDenied', d => { off(); res(d.permission); }); });
+    ask();
+    return denied;
+  };
+  const baseAcl = await aclOf();
+  let id: number | null = null;
+  try {
+    // With neither permission the list is refused
+    assert.equal(await denialOf(() => helper.queryUserList()), PERM.Register);
+
+    su.saveAcl({ ...baseAcl, acls: [...baseAcl.acls,
+      { applyHere: true, applySubs: true, inherited: false, userId: null, group: `$${helper.self!.hash}`, grant: PERM.Register, deny: 0 }] });
+    await aclOf();
+    helper.requestPermissions(0);
+    await poll(() => helper.can(0, PERM.Register) === true);
+    assert.equal(helper.can(0, PERM.Write), false);
+
+    const denials: number[] = [];
+    const off = helper.on('permissionDenied', d => denials.push(d.permission));
+    helper.register(guest.self!.session);
+    await poll(() => guest.self?.userId != null);
+    id = guest.self!.userId!;
+    const entry = (await listFor(helper)).find(u => u.id === id);
+    assert.equal(entry?.name, `regg${tag}`);
+    assert.ok(entry.lastSeen != null, 'with the time');
+    helper.renameRegistration(id, `regr${tag}`);
+    assert.equal((await listFor(helper)).find(u => u.id === id)?.name, `regr${tag}`);
+    helper.removeRegistration(id);
+    assert.ok(!(await listFor(helper)).some(u => u.id === id));
+    id = null;
+    off();
+    assert.deepEqual(denials, []);
+
+    // The root rules stay closed, which is why the dialog does not ask for them
+    assert.equal(await denialOf(() => helper.queryAcl(0)), PERM.Write);
+  } finally {
+    if (id != null) su.removeRegistration(id);
+    su.saveAcl(baseAcl);
+    await aclOf();
+    for (const c of [helper, guest, su]) c.disconnect();
+  }
+});
+
 test('last seen and last channel: UTC, kept after leaving, a deleted channel becomes 0', { skip: !target || !superPw, timeout: 60000 }, async () => {
   const tag = Date.now() % 100000;
   const su = await connect('SuperUser', superPw);
@@ -936,6 +1065,49 @@ test('last seen and last channel: UTC, kept after leaving, a deleted channel bec
     if (channel) su.removeChannel(channel.id);
     await su.flushed();
     for (const c of [person, su]) c.disconnect();
+  }
+});
+
+test('listening to channels: told to people who were there and who come later, forgotten with the channel', { skip: !target || !superPw, timeout: 60000 }, async () => {
+  const tag = Date.now() % 100000;
+  const su = await connect('SuperUser', superPw);
+  const listener = await connect(`ear${tag}`);
+  let late: MumbleClient | undefined;
+  const poll = (ok: () => boolean) => until<void>(res => {
+    const t = setInterval(() => { if (ok()) { clearInterval(t); res(); } }, 25);
+  }, 8000);
+  const names = [`ear-a${tag}`, `ear-b${tag}`];
+  const byName = (name: string) => [...su.channels.values()].find(c => c.name === name);
+  const heard = (c: MumbleClient) => [...c.users.get(listener.session!)?.listening ?? []].sort((x, y) => x - y);
+  const same = (c: MumbleClient, ids: number[]) => heard(c).join() === ids.join();
+  try {
+    for (const name of names) su.createChannel(0, name);
+    await poll(() => names.every(n => byName(n) && listener.channels.has(byName(n)!.id)));
+    const ids = names.map(n => byName(n)!.id).sort((x, y) => x - y);
+    listener.send('UserState', { session: listener.session, listening_channel_add: ids });
+    await poll(() => same(su, ids));
+    assert.equal(su.users.get(listener.session!)!.channelId, listener.self!.channelId, 'still where they were');
+
+    // Someone who connects afterwards hears about it as well
+    late = await connect(`late${tag}`);
+    await poll(() => same(late!, ids));
+
+    listener.send('UserState', { session: listener.session, listening_channel_remove: [ids[0]] });
+    await poll(() => same(su, [ids[1]]) && same(late!, [ids[1]]));
+
+    su.removeChannel(ids[1]);
+    await poll(() => !su.channels.has(ids[1]) && !late!.channels.has(ids[1]));
+    assert.deepEqual([heard(su), heard(late)], [[], []]);
+
+    listener.send('UserState', { session: listener.session, listening_channel_add: [ids[0]] });
+    await poll(() => same(su, [ids[0]]));
+    const session = listener.session!;
+    listener.disconnect();
+    await poll(() => !su.users.has(session));
+  } finally {
+    for (const name of names) { const c = byName(name); if (c) su.removeChannel(c.id); }
+    await su.flushed();
+    for (const c of [listener, late, su]) c?.disconnect();
   }
 });
 

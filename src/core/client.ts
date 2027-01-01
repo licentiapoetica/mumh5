@@ -1,5 +1,6 @@
 import { Emitter } from './emitter.ts';
 import { parseLastSeen, type RegisteredUser } from './registered.ts';
+import { banFromWire, banToWire, type Ban } from './bans.ts';
 import { FrameReader, frame, type Codec, type MessageName } from './proto.ts';
 import type { Transport } from './transport.ts';
 import { LinkMeter } from './link-quality.ts';
@@ -81,6 +82,8 @@ export interface User {
   texture: Uint8Array | null;
   textureHash: Uint8Array | null;
   hash: string;
+  // Channels listened to without being in them; replaced on every change, so copies of a user can share it
+  listening: ReadonlySet<number>;
 }
 
 export interface TextMessage {
@@ -224,11 +227,21 @@ type ClientEvents = {
   acl: (acl: ChannelAcl) => void;
   userNames: (names: Map<number, string>) => void;
   userList: (users: RegisteredUser[]) => void;
+  banList: (bans: Ban[]) => void;
   permissions: (channelId: number | null, bits: number) => void;
   ping: (rttMs: number) => void;
   close: (reason: string) => void;
   message: (name: MessageName, msg: any) => void;
 };
+
+function setListening(user: User, add: number[], remove: number[]): boolean {
+  const next = new Set(user.listening);
+  for (const id of add) next.add(id);
+  for (const id of remove) next.delete(id);
+  if (next.size === user.listening.size && [...next].every(id => user.listening.has(id))) return false;
+  user.listening = next;
+  return true;
+}
 
 export class MumbleClient extends Emitter<ClientEvents> {
   readonly channels = new Map<number, Channel>();
@@ -617,6 +630,16 @@ export class MumbleClient extends Emitter<ClientEvents> {
     return true;
   }
 
+  // The server's bans, for people with Ban on root
+  queryBans(): void {
+    this.send('BanList', { query: true });
+  }
+
+  // Replaces the server's whole list. Only changeBans (bans.ts) may call it: anything missing here is lifted.
+  saveBans(bans: Ban[]): void {
+    this.send('BanList', { bans: bans.map(banToWire), query: false });
+  }
+
   // Connection details of a user; the server decides how much we may see
   requestUserStats(session: number, statsOnly = false): void {
     this.send('UserStats', { session, stats_only: statsOnly });
@@ -824,6 +847,8 @@ export class MumbleClient extends Emitter<ClientEvents> {
       case 'ChannelRemove':
         this.channels.delete(msg.channel_id);
         for (const ch of this.channels.values()) ch.links.delete(msg.channel_id);
+        // The server does not say that they stopped, and the next new channel can get this id
+        for (const u of this.users.values()) setListening(u, [], [msg.channel_id]);
         this.emit('channelRemove', msg.channel_id);
         break;
       case 'UserState':
@@ -906,6 +931,9 @@ export class MumbleClient extends Emitter<ClientEvents> {
         this.emit('userList', users);
         break;
       }
+      case 'BanList':
+        this.emit('banList', (msg.bans ?? []).map(banFromWire));
+        break;
       case 'PermissionQuery':
         if (msg.flush) this.permissions.clear();
         if (msg.channel_id != null && msg.permissions != null) this.permissions.set(msg.channel_id, msg.permissions);
@@ -966,7 +994,7 @@ export class MumbleClient extends Emitter<ClientEvents> {
       user = {
         session, name: '', userId: null, channelId: 0, mute: false, deaf: false, suppress: false,
         selfMute: false, selfDeaf: false, prioritySpeaker: false, recording: false,
-        comment: '', commentHash: null, chosenName: '', displayName: '', texture: null, textureHash: null, hash: ''
+        comment: '', commentHash: null, chosenName: '', displayName: '', texture: null, textureHash: null, hash: '', listening: new Set()
       };
       this.users.set(session, user);
     }
@@ -992,6 +1020,7 @@ export class MumbleClient extends Emitter<ClientEvents> {
         changed.push(dst);
       }
     }
+    if (setListening(user, msg.listening_channel_add ?? [], msg.listening_channel_remove ?? [])) changed.push('listening');
     // Someone connected whose registration was removed arrives as -1 in an unsigned field
     if (msg.user_id === NO_USER_ID) {
       if (registeredAs != null) this.registeredNames.delete(registeredAs);

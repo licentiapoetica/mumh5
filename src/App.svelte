@@ -12,6 +12,7 @@
   import CertViewer from './ui/CertViewer.svelte';
   import Prompt from './ui/Prompt.svelte';
   import TokensDialog from './ui/TokensDialog.svelte';
+  import BansDialog from './ui/BansDialog.svelte';
   import ChannelMessageDialog from './ui/ChannelMessageDialog.svelte';
   import TreeMessageDialog from './ui/TreeMessageDialog.svelte';
   import SendFilesDialog from './ui/SendFilesDialog.svelte';
@@ -207,6 +208,8 @@
   // Private chats: tabs above the chat where the channel list is not always beside it, a list in it otherwise
   const chatTabs = $derived(arrangement === 'stacked' || layout === 'narrow');
   $effect(() => { ui.chatTabs = chatTabs; });
+  // The shown server wants a password; another question goes first
+  $effect(() => { if (session.passwordNeeded && !ui.prompt) untrack(() => session.askLoginPassword()); });
   $effect(() => { ui.appWidth = width; });
   // The phone drawer holds the server list and the channels together, hidden or not
   const inDrawer = $derived(layout === 'narrow' && arrangement === 'side' && !home);
@@ -440,6 +443,9 @@
 {/if}
 {#if ui.rolesDialog && session.status === 'connected'}
   {#key ui.rolesDialog}<RolesDialog {...ui.rolesDialog} onclose={() => (ui.rolesDialog = null)} />{/key}
+{/if}
+{#if ui.bans && session.status === 'connected'}
+  {#key sessions.activeId}<BansDialog onclose={() => (ui.bans = false)} />{/key}
 {/if}
 {#if share.dialog}<ShareDialog onclose={() => (share.dialog = null)} />{/if}
 {#if ui.pokes.length}<PokeDialog />{/if}

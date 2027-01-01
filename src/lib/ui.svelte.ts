@@ -91,6 +91,8 @@ class Ui {
   addonBox = $state.raw<HTMLElement | null>(null);
   // Roles, members and access keys of the current server; userId: the person to open on
   rolesDialog = $state<{ tab?: 'roles' | 'members' | 'keys'; userId?: number | null } | null>(null);
+  // The ban list of the current server
+  bans = $state(false);
   // Session whose connection information is shown
   userInfo = $state<number | null>(null);
   // Profile card of a person, opened next to the area that was clicked

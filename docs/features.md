@@ -21,15 +21,18 @@
 - Channel tree that starts collapsed; channels with people in them open up
 - Single click selects a voice channel, double click or Enter joins it, arrow keys move (a voice channel has no chat while you are outside, as the server only delivers its messages to the people in it, but its menu has Send message to channel..., a small window with the usual message box (pictures, files, formatting, code) that writes to it without joining and shows no replies). A channel with a description has a yellow marker: resting on the row shows the description, and the marker, Space or the menu's Show description pin it beside the list until you click elsewhere or press Escape. A text channel opens its chat on a click
 - Send a text to a channel and all its subchannels from its menu, or from the root's to everyone on the server. It shows in the chat of the channel each reader is in, marked with where it went. The server silently leaves out subchannels where you may not send text messages, with everything below them
+- People who listen to a channel from another one (other Mumble clients can do that) show under it with an ear and a paler name. They do not count as people in the channel. mumh5 itself cannot listen to channels yet
 - Text channel chats are tabs next to the one of the channel you are in (with the channels above the chat and on narrow windows; elsewhere the channel list marks the one open), and stay when you are moved
 - Profile cards next to the person you click, with their picture, channel and formatted description; local nicknames and registration status
 - Profile pictures (Mumble avatars), cut square and sized for the server; the desktop Mumble client has them too
 - Change your name (mumh5 reconnects for you) and register on a server
 - Connection information: ping, packet loss, client version and, for admins, the certificate chain
 - Moderation from the right-click menu: move, server mute and deafen, priority speaker, kick, ban, register (asks first, since it fixes the account name)
+- Ban list (right-click a channel, Ban list): see, add, edit and remove the server's bans, by address and mask, certificate hash or both, for good or for a time
 - Create, edit, delete and link channels. Drag a channel into another, or in front of or behind it; drag people between channels
 - Saved channel passwords and access keys per server (right-click the server, Passwords and keys): hidden until shown, removable one by one
 - Permission editor: rules per channel with inheritance, groups and members
+- If a server refuses the password, mumh5 asks for it and connects again; the entry keeps it once the server accepted it
 - If you are kicked, you see who did it and why, with a Reconnect button
 - Optional connect at start per server (Add/Edit server): the server connects when mumh5 starts; with several, the first in the list is shown
 - Optional automatic reconnect per server (Add/Edit server): retries connection loss, kicks and failed connections after 5 seconds, backing off to 30 seconds. Cancel a pending retry at any time; manual disconnects, bans, login rejections and certificate changes stop retries.

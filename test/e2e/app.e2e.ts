@@ -8,14 +8,16 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { createHash, randomBytes } from 'node:crypto';
 import http from 'node:http';
+import tls from 'node:tls';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { zipSync } from 'fflate';
 import { readAudioPack } from '../../src/core/audio-pack.ts';
-import { createCodec } from '../../src/core/proto.ts';
+import { createCodec, FrameReader } from '../../src/core/proto.ts';
 import { encodeVoice, decodeVoice, type VoicePacket } from '../../src/core/voice-packet.ts';
 import { MumbleClient, PERM, type ChannelAcl } from '../../src/core/client.ts';
+import { banFromDraft, changeBans, draftOf, readBans } from '../../src/core/bans.ts';
 import { bannerMark, parseBanner } from '../../src/core/banner.ts';
 import { encodeGif } from '../../src/lib/animated.ts';
 import { channelPassword, withPassword } from '../../src/core/channel-password.ts';
@@ -51,6 +53,32 @@ function headless(username: string, password = ''): Promise<MumbleClient> {
   });
   client.connect(t, { username, password, os: 'test' });
   return new Promise((res, rej) => { client.on('synced', () => res(client)); client.on('close', rej); });
+}
+
+// Just enough of a Mumble server with a password: the test server has none, and here every login is counted
+async function passwordServer(right: string) {
+  const codec = createCodec(), id = generateIdentity('Locked');
+  const tried: string[] = [];
+  const sockets = new Set<tls.TLSSocket>();
+  const server = tls.createServer({ cert: id.certPem, key: id.keyPem }, socket => {
+    sockets.add(socket);
+    const reader = new FrameReader();
+    socket.on('error', () => {});
+    socket.on('close', () => sockets.delete(socket));
+    socket.on('data', (chunk: Buffer) => reader.push(chunk, (type, body) => {
+      const m = codec.decode(type, body);
+      if (m?.name === 'Ping') return void socket.write(codec.encode('Ping', { timestamp: m.msg.timestamp }));
+      if (m?.name !== 'Authenticate') return;
+      const password = m.msg.password ?? '';
+      tried.push(password);
+      if (password !== right) return void socket.end(codec.encode('Reject', { type: 4, reason: 'Invalid server password' }));
+      socket.write(codec.encode('ChannelState', { channel_id: 0, name: 'Locked' }));
+      socket.write(codec.encode('UserState', { session: 1, name: m.msg.username, channel_id: 0 }));
+      socket.write(codec.encode('ServerSync', { session: 1, max_bandwidth: 72000 }));
+    }));
+  }).listen(0, '127.0.0.1');
+  await new Promise<void>(r => server.once('listening', r));
+  return { port: (server.address() as { port: number }).port, tried, close: () => { for (const s of sockets) s.destroy(); server.close(); } };
 }
 
 // Noisy PNG, no image library needed. Noise keeps the JPEG preview big enough (over the
@@ -1618,6 +1646,14 @@ try {
   await page.getByRole('dialog', { name: /^Profile of / }).waitFor({ state: 'detached' });
   console.log('ok: own description edited');
 
+  // The ban list needs Ban on root, and the entry says so
+  await page.locator('.sidebar .row.channel').first().click({ button: 'right' });
+  const banItem = page.getByRole('menuitem', { name: 'Ban list...' });
+  await banItem.waitFor();
+  assert.equal(await banItem.isDisabled(), true, 'ban list disabled without permission');
+  await page.locator('.menu [title="Needs the Ban permission on the root channel"]').waitFor();
+  await page.keyboard.press('Escape');
+
   // Other user's profile and context menu
   await page.locator('.sidebar .user', { hasText: 'bob' }).click({ button: 'right' });
   for (const item of ['View profile', 'Send message', 'Server mute', 'Kick...', 'Ban...']) {
@@ -2399,6 +2435,53 @@ try {
     await bobSees('linked room removed', () => !chByName('Linked Room'));
     console.log('ok: channel links');
 
+    // Listeners: shown at every channel they listen to, apart from the people in it and not counted
+    for (const name of ['Heard One', 'Heard Two']) admin.createChannel(0, name);
+    await bobSees('channels to listen to', () => !!chByName('Heard One') && !!chByName('Heard Two'));
+    const heardOne = chByName('Heard One')!.id, heardTwo = chByName('Heard Two')!.id;
+    const nodeOf = (id: number) => page.locator('li', { has: page.locator(`:scope > .channel[data-channel="${id}"]`) });
+    const listenerAt = (id: number) => nodeOf(id).locator('.user.listener');
+    const listen = (add: number[], remove: number[] = []) =>
+      bob.send('UserState', { session: bob.session, listening_channel_add: add, listening_channel_remove: remove });
+    listen([heardOne, heardTwo]);
+    for (const id of [heardOne, heardTwo]) {
+      await listenerAt(id).waitFor();
+      assert.equal(await listenerAt(id).getAttribute('title'), 'bob listens to this channel without being in it');
+      assert.equal(await nodeOf(id).locator('.user:not(.listener)').count(), 0, 'nobody is in the channel');
+    }
+    if (shots) await page.screenshot({ path: path.join(shots, 'listeners.png') });
+    // Also in the channel alice is in; the voice tiles (shown on narrower windows) stay the people inside
+    const own = aliceChannel();
+    listen([own]);
+    await listenerAt(own).waitFor();
+    const inside = [...bob.users.values()].filter(u => u.channelId === own).length;
+    await page.setViewportSize({ width: 900, height: 800 });
+    await page.locator('.stage .tile', { hasText: 'alice' }).waitFor();
+    assert.equal(await page.locator('.stage .tile').count(), inside, 'a tile for each person inside');
+    assert.equal(await page.locator('.stage .tile', { hasText: 'bob' }).count(), 0, 'no voice tile for a listener');
+    await page.setViewportSize({ width: 1280, height: 800 });
+    listen([], [own]);
+    await listenerAt(own).waitFor({ state: 'detached' });
+    // Closed, the channel shows how many people are inside: none
+    await nodeOf(heardOne).getByRole('button', { name: 'Collapse' }).click();
+    await listenerAt(heardOne).waitFor({ state: 'detached' });
+    assert.equal(await nodeOf(heardOne).locator('.count').count(), 0, 'listeners are not counted');
+    await nodeOf(heardOne).getByRole('button', { name: 'Expand' }).click();
+    await listenerAt(heardOne).waitFor();
+    listen([], [heardOne]);
+    await listenerAt(heardOne).waitFor({ state: 'detached' });
+    assert.equal(await listenerAt(heardTwo).count(), 1, 'the other one stays');
+    // Someone who listens and leaves the server is gone from the list
+    const ear = await headless('ear');
+    ear.send('UserState', { session: ear.session, listening_channel_add: [heardOne] });
+    await listenerAt(heardOne).waitFor();
+    ear.disconnect();
+    await listenerAt(heardOne).waitFor({ state: 'detached' });
+    for (const id of [heardOne, heardTwo]) admin.removeChannel(id);
+    await bobSees('channels removed', () => !chByName('Heard One') && !chByName('Heard Two'));
+    await page.locator('.user.listener').waitFor({ state: 'detached' });
+    console.log('ok: listeners in the channel list');
+
     // Roles: permission, look, member and access key in one dialog, enforced by the server
     const carol = await headless('carol');
     // Registering asks first, and only the confirmation sends it
@@ -2729,6 +2812,98 @@ try {
     await page.getByText('carol is no longer registered on this server').first().waitFor();
     carol.disconnect();
     console.log('ok: registration removed from roles and members');
+
+    // With Register but not Write the dialog is the members list alone; it follows the rights while open
+    {
+      const base = await aclSaved(0, () => true, 'root rules');
+      const rights = async (grant: number, label: string) => {
+        const acls = base.acls.filter(r => r.group !== `$${aliceHash}`);
+        if (grant) acls.push({ applyHere: true, applySubs: true, inherited: false, userId: null, group: `$${aliceHash}`, grant, deny: 0 });
+        admin.saveAcl({ ...base, acls });
+        await aclSaved(0, a => (a.acls.find(r => r.group === `$${aliceHash}`)?.grant ?? 0) === grant, label);
+      };
+      const denials = page.getByText(/^You do not have permission for/);
+      const fred = await headless('fred');
+      const dlg = page.getByRole('dialog', { name: 'Roles and members' });
+      const only = dlg.getByText('Roles and access keys need Write on the root channel.');
+      const topTabs = dlg.locator('.top').getByRole('tab');
+      const people = dlg.getByRole('list', { name: 'Members' });
+      const menuItem = async () => {
+        await page.locator('.channel .name', { hasText: 'Team Room' }).click({ button: 'right' });
+        return page.getByRole('menuitem', { name: 'Roles and members...' });
+      };
+      const close = async () => {
+        await dlg.getByRole('button', { name: 'Close', exact: true }).last().click();
+        await dlg.waitFor({ state: 'detached' });
+      };
+
+      // Losing Write with an unsaved role
+      await openRoles();
+      await dlg.getByLabel('New role name').fill('Draft');
+      await dlg.getByRole('button', { name: 'Add', exact: true }).click();
+      await rights(PERM.Register, 'Register only');
+      await only.waitFor();
+      await dlg.getByText('Your unsaved changes were discarded.').waitFor();
+      assert.equal(await topTabs.count(), 0);
+      await close();
+      // Rules asked for while alice still had Write may wait in the paced queue, a second each, and be refused now
+      let deniedBefore = -1;
+      for (let n = await denials.count(); n !== deniedBefore; n = await denials.count()) {
+        deniedBefore = n;
+        await page.waitForTimeout(3000);
+      }
+
+      await (await menuItem()).click();
+      await only.waitFor();
+      assert.equal(await topTabs.count(), 0, 'no roles or keys');
+      assert.equal(await dlg.getByRole('button', { name: 'Save', exact: true }).count(), 0, 'nothing to save');
+      await dlg.getByRole('list', { name: 'Online guests' }).locator('li', { hasText: 'fred' }).getByRole('button', { name: 'Register' }).click();
+      await page.getByRole('dialog', { name: 'Register fred?' }).getByRole('button', { name: 'Register', exact: true }).click();
+      await people.getByRole('button', { name: /^fred\b/ }).waitFor();
+      await close();
+
+      // From the user menu, on that person
+      await page.locator('.sidebar .user', { hasText: 'fred' }).click({ button: 'right' });
+      await page.getByRole('menuitem', { name: 'Roles and members...' }).click();
+      await dlg.getByRole('heading', { name: 'fred' }).waitFor();
+      await dlg.getByText(/^Online now, in /).waitFor();
+      assert.equal(await dlg.getByRole('checkbox').count(), 0, 'no role to switch');
+      if (shots) await page.screenshot({ path: path.join(shots, 'members-register-only.png') });
+      await dlg.getByRole('button', { name: 'Rename...' }).click();
+      const ask = page.getByRole('dialog', { name: 'Rename fred', exact: true });
+      await ask.getByLabel('Account name').fill('frederic');
+      await ask.getByRole('button', { name: 'Rename', exact: true }).click();
+      await people.getByRole('button', { name: /^frederic\b/ }).waitFor();
+      await dlg.getByRole('button', { name: 'Remove registration...' }).click();
+      await dlg.getByRole('button', { name: 'Remove', exact: true }).click();
+      await people.getByRole('button', { name: /^frederic\b/ }).waitFor({ state: 'detached' });
+      await within((async () => { while (fred.self?.userId != null) await page.waitForTimeout(50); })(), 'fred unregistered');
+
+      // Losing Register too, then getting Write back
+      await rights(0, 'no rights');
+      await dlg.getByText('You do not have the permission to register others on this server').waitFor();
+      assert.equal(await people.count(), 0);
+      await close();
+      assert.equal(await (await menuItem()).isDisabled(), true, 'closed without either permission');
+      await page.keyboard.press('Escape');
+      await rights(PERM.Register, 'Register again');
+      await within((async () => {
+        while (await (await menuItem()).isDisabled()) { await page.keyboard.press('Escape'); await page.waitForTimeout(100); }
+      })(), 'the item is back');
+      await page.getByRole('menuitem', { name: 'Roles and members...' }).click();
+      await only.waitFor();
+      admin.saveAcl(base);
+      await aclSaved(0, a => !!((a.acls.find(r => r.group === `$${aliceHash}`)?.grant ?? 0) & PERM.Write), 'Write again');
+      await topTabs.first().waitFor();
+      assert.equal(await dlg.getByRole('tab', { name: 'Members' }).getAttribute('aria-selected'), 'true', 'still on the members');
+      await topTabs.first().click();
+      await dlg.getByLabel('New role name').waitFor();
+      assert.equal(await dlg.getByRole('list', { name: 'Roles' }).getByText('Draft').count(), 0);
+      await dlg.getByRole('button', { name: 'Cancel', exact: true }).click();
+      assert.equal(await denials.count(), deniedBefore, 'nothing was refused');
+      fred.disconnect();
+      console.log('ok: members list with Register only');
+    }
 
     // Drag the channel into Games, and bob into Lobby
     await page.locator('.channel .name', { hasText: 'Team Room' }).dragTo(page.locator('.channel .name', { hasText: 'Games' }));
@@ -3871,6 +4046,162 @@ try {
     await rest.getByRole('button', { name: 'Done', exact: true }).click();
     admin.removeChannel(roomId()!);
     console.log('ok: saved passwords and keys listed, shown one at a time and removed');
+  }
+  // The ban list: a ban from the user menu, by hand, edited, and beside someone else's new ban
+  if (admin) {
+    const wait = (label: string, cond: () => boolean) => within((async () => { while (!cond()) await page.waitForTimeout(50); })(), label);
+    const banned = async () => { const l = await readBans(admin); assert.ok(l, 'bans read'); return l; };
+    const troll = await headless('troll');
+    const trollSeen = () => [...admin.users.values()].some(u => u.name === 'troll');
+    await page.locator('.sidebar .user', { hasText: 'troll' }).click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Ban...' }).click();
+    await page.getByLabel('Reason (optional)').fill('trolling');
+    await page.getByRole('button', { name: 'Ban', exact: true }).click();
+    await wait('troll gone', () => !trollSeen());
+    troll.disconnect();
+    await assert.rejects(within(headless('troll'), 'refused'), 'kept out');
+    await page.locator('.sidebar .row.channel').first().click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Ban list...' }).click();
+    const bansDlg = page.getByRole('dialog', { name: 'Ban list', exact: true });
+    const rows = bansDlg.getByRole('list', { name: 'Bans' }).getByRole('listitem');
+    await rows.filter({ hasText: 'trolling' }).getByText('Permanent', { exact: true }).waitFor();
+    await bansDlg.getByRole('button', { name: 'Remove troll', exact: true }).click();
+    await page.getByRole('dialog', { name: 'Remove the ban of troll?' }).getByRole('button', { name: 'Remove', exact: true }).click();
+    await bansDlg.getByText('Nobody is banned.').waitFor();
+    (await headless('troll')).disconnect();
+
+    // By hand; nothing invalid can be submitted
+    await bansDlg.getByRole('button', { name: 'Add a ban' }).click();
+    const add = page.getByRole('dialog', { name: 'Add a ban', exact: true });
+    const submit = add.getByRole('button', { name: 'Ban', exact: true });
+    const address = add.getByLabel('Address', { exact: true }), mask = add.getByLabel('Mask', { exact: true }), hash = add.getByLabel('Certificate hash');
+    assert.equal(await submit.isDisabled(), true, 'nothing to ban yet');
+    for (const [a, m, h] of [['300.1.1.1', '', ''], ['203.0.113.0', '33', ''], ['2001:db8::', '4', ''], ['203.0.113.0', '24', 'abc']]) {
+      await address.fill(a);
+      await mask.fill(m);
+      await hash.fill(h);
+      assert.equal(await submit.isDisabled(), true, `${a}/${m} ${h}`);
+      await address.press('Enter');
+    }
+    assert.equal((await banned()).length, 0);
+    await address.fill('203.0.113.0');
+    await mask.fill('24');
+    await hash.fill('');
+    await add.getByLabel('Reason', { exact: true }).fill('bad network');
+    await add.getByLabel('Duration', { exact: true }).selectOption('day');
+    await add.getByLabel('Amount').fill('7');
+    if (shots) await page.screenshot({ path: path.join(shots, 'ban-form.png') });
+    await submit.click();
+    await add.waitFor({ state: 'detached' });
+    await rows.filter({ hasText: '203.0.113.0/24' }).getByText(/^7 days, until /).waitFor();
+    await bansDlg.getByRole('button', { name: 'Add a ban' }).click();
+    await address.fill('2001:db8::5');
+    await submit.click();
+    await rows.filter({ hasText: '2001:db8::5/128' }).waitFor();
+    await bansDlg.getByRole('button', { name: 'Add a ban' }).click();
+    await hash.fill('AB'.repeat(20));
+    await submit.click();
+    await rows.filter({ hasText: 'ab'.repeat(20) }).waitFor();
+    if (shots) await page.screenshot({ path: path.join(shots, 'ban-list.png') });
+
+    // Someone else bans meanwhile: an edit here leaves that ban and all others as they are
+    const shown = await banned();
+    const foreign = banFromDraft({ ...draftOf(null), address: '198.51.100.9', reason: 'by another admin' }, null);
+    assert.ok('ban' in foreign);
+    assert.equal((await changeBans(admin, { add: foreign.ban })).result, 'done');
+    const all = await banned();
+    assert.equal(await rows.count(), 3, 'the open list does not know it yet');
+    await bansDlg.getByRole('button', { name: 'Edit 203.0.113.0/24', exact: true }).click();
+    const edit = page.getByRole('dialog', { name: 'Edit ban', exact: true });
+    await edit.getByLabel('Reason', { exact: true }).fill('worse network');
+    await edit.getByRole('button', { name: 'Save', exact: true }).click();
+    await rows.filter({ hasText: 'worse network' }).waitFor();
+    await rows.filter({ hasText: 'by another admin' }).waitFor();
+    assert.deepEqual(await banned(), all.map(b => (b.reason === 'bad network' ? { ...b, reason: 'worse network' } : b)));
+
+    // An entry someone else removed is not written back
+    assert.equal((await changeBans(admin, { remove: shown[1] })).result, 'done');
+    await bansDlg.getByRole('button', { name: 'Edit 2001:db8::5/128', exact: true }).click();
+    await edit.getByLabel('Reason', { exact: true }).fill('too late');
+    await edit.getByRole('button', { name: 'Save', exact: true }).click();
+    await bansDlg.getByRole('alert').getByText(/changed or removed by someone else/).waitFor();
+    assert.equal(await rows.count(), 3);
+    assert.equal((await banned()).length, 3);
+    // On a phone it fits the width
+    await page.setViewportSize({ width: 390, height: 800 });
+    assert.ok(await bansDlg.locator('.body').evaluate(b => b.scrollWidth <= b.clientWidth), 'no sideways scrolling');
+    if (shots) await page.screenshot({ path: path.join(shots, 'ban-list-phone.png') });
+    await page.setViewportSize({ width: 1280, height: 800 });
+    for (const b of await banned()) await changeBans(admin, { remove: b });
+    await bansDlg.getByRole('button', { name: 'Refresh' }).click();
+    await bansDlg.getByText('Nobody is banned.').waitFor();
+    await bansDlg.getByRole('button', { name: 'Done', exact: true }).click();
+    console.log('ok: bans listed, added, edited and removed');
+  }
+
+  // ─── A server that refuses the password ──────────────────────────────────
+  {
+    const locked = await passwordServer('open sesame');
+    const saved = (label: string) => page.evaluate(l => (JSON.parse(localStorage.getItem('mumh5.servers') ?? '[]') as { label: string; password: string }[]).find(s => s.label === l)?.password, label);
+    const addServer = async (label: string, port: string | number, username: string) => {
+      await page.getByTitle('Add a server').click();
+      const d = page.getByRole('dialog', { name: 'Add a server' });
+      await d.getByLabel('Address').fill(label === 'Locked' ? '127.0.0.1' : host);
+      await d.getByLabel('Port').fill(String(port));
+      await d.getByLabel('Username').fill(username);
+      await d.getByLabel('Label').fill(label);
+      await d.getByRole('button', { name: 'Connect', exact: true }).click();
+    };
+    await addServer('Locked', locked.port, 'alice-l');
+    const ask = page.getByRole('dialog', { name: 'Password for Locked', exact: true });
+    await ask.getByText('This server needs a password.').waitFor();
+    // Escape leaves the start screen with the notice, and nothing connects by itself
+    await page.keyboard.press('Escape');
+    await ask.waitFor({ state: 'detached' });
+    await page.getByRole('heading', { name: 'The server refused the connection' }).waitFor();
+    await page.waitForTimeout(6000);
+    assert.deepEqual(locked.tried, ['']);
+    await page.getByRole('button', { name: 'Reconnect', exact: true }).click();
+    await ask.getByText('This server needs a password.').waitFor();
+    await ask.getByLabel('Password').fill('wrong one');
+    await ask.getByRole('button', { name: 'Connect', exact: true }).click();
+    await ask.getByText('The server did not accept the last password.').waitFor();
+    if (shots) await page.screenshot({ path: path.join(shots, 'login-password.png') });
+    assert.equal(await ask.getByLabel('Password').inputValue(), '');
+    assert.equal(await saved('Locked'), '', 'a wrong password is not saved');
+    await ask.getByLabel('Password').fill('open sesame');
+    await page.keyboard.press('Enter');
+    await page.locator('.rail .tile.live[aria-label^="Locked"]').waitFor();
+    assert.equal(await ask.count(), 0);
+    assert.deepEqual(locked.tried, ['', '', 'wrong one', 'open sesame']);
+    assert.equal(await saved('Locked'), 'open sesame');
+    // After a restart the saved one is used without asking
+    await page.locator('.rail .tile[aria-label^="Locked"]').click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Disconnect' }).click();
+    await page.reload();
+    await page.locator('.rail .tile[aria-label^="Locked"]').click();
+    await page.locator('.rail .tile.live[aria-label^="Locked"]').waitFor();
+    assert.deepEqual(locked.tried.slice(4), ['open sesame']);
+    await page.locator('.rail .tile[aria-label^="Locked"]').click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Disconnect' }).click();
+    locked.close();
+
+    // The real server refuses an account name instead; the text does not promise that a password helps
+    if (process.env.MUMBLE_SUPERUSER_PASSWORD) {
+      admin?.disconnect();
+      await addServer('Owner', port, 'SuperUser');
+      const own = page.getByRole('dialog', { name: 'Password for Owner', exact: true });
+      await own.getByText('may also belong to someone else').waitFor();
+      await own.getByLabel('Password').fill('not it');
+      await page.keyboard.press('Enter');
+      await own.getByText('The server did not accept the last password for the name SuperUser.').waitFor();
+      assert.equal(await saved('Owner'), '');
+      await own.getByLabel('Password').fill(process.env.MUMBLE_SUPERUSER_PASSWORD);
+      await page.keyboard.press('Enter');
+      await page.locator('.rail .tile.live[aria-label^="Owner"]').waitFor();
+      assert.equal(await saved('Owner'), process.env.MUMBLE_SUPERUSER_PASSWORD);
+    }
+    console.log('ok: a refused password is asked for again and saved once it works');
   }
   console.log('E2E PASSED');
 } catch (e) {
