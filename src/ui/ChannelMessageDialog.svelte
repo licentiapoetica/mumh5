@@ -7,15 +7,14 @@
 
   // A voice channel you are not in has no chat (Murmur delivers its messages to the people inside),
   // so this is the composer alone: pictures, files, formatting and code work as in a chat.
-  // With its subchannels it also writes to your own channel, and from the root to everyone.
+  // With its subchannels it also writes to your own channel, and from the root to everyone. Never
+  // ticked from the start: writing to that many people is a choice.
   let { id, server }: { id: number; server: string } = $props();
   const channel = $derived(session.channel(id));
   const own = $derived(session.self?.channelId === id);
   const nested = $derived(session.childrenOf(id).length > 0);
-  // Your own channel alone has its chat, and the root's entry says everyone
-  // svelte-ignore state_referenced_locally
-  let include = $state(id === 0 || own);
-  const tree = $derived(include && (nested || id === 0));
+  let include = $state(false);
+  const tree = $derived(include && nested);
   const target = $derived(`${tree ? 'tree' : 'ch'}:${id}`);
   let problem = $state('');
   const close = () => { ui.channelMessage = null; };

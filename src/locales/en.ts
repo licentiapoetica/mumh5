@@ -1935,7 +1935,6 @@ export const en = {
   'menu.sendToChannel': 'Send message to channel...',
   'menu.sendToChannelTitle': 'Message to {name}',
   'menu.sendToChannelText': 'Only the people in the channel get it. You will not see replies or anything else written there.',
-  'menu.sendToAll': 'Send message to everyone on the server...',
   'menu.sendToChannelDenied': 'You may not send text messages in this channel',
   'tree.include': 'Include subchannels',
   'tree.everyone': 'everyone on the server',

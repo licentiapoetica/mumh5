@@ -2237,9 +2237,11 @@ try {
       await dialog.waitFor({ state: 'detached' });
       const sent = page.locator('.chat .msg', { hasText: 'dinner <now>' });
       await sent.locator('.tree', { hasText: 'To Games and its subchannels' }).waitFor();
-      dialog = await open(0, 'Send message to everyone on the server...');
+      dialog = await open(0, entry);
+      await dialog.getByText('Message to Root', { exact: true }).waitFor();
+      assert.equal(await include.isChecked(), false, 'off on the root too');
+      await include.check();
       await dialog.getByText('Message to everyone on the server').waitFor();
-      assert.ok(await include.isChecked(), 'on from the root');
       await field(dialog).fill('server restarts soon');
       await field(dialog).press('Enter');
       await page.locator('.chat .msg', { hasText: 'server restarts soon' }).locator('.tree', { hasText: 'To everyone on the server' }).waitFor();

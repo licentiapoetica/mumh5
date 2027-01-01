@@ -1937,7 +1937,6 @@ export const de: Partial<Record<Key, string>> = {
   'menu.sendToChannel': 'Nachricht an den Kanal senden...',
   'menu.sendToChannelTitle': 'Nachricht an {name}',
   'menu.sendToChannelText': 'Nur die Personen im Kanal bekommen sie. Antworten oder andere Nachrichten dort siehst du nicht.',
-  'menu.sendToAll': 'Nachricht an alle auf dem Server senden...',
   'menu.sendToChannelDenied': 'Du darfst in diesem Kanal keine Textnachrichten senden',
   'tree.include': 'Unterkanäle einschließen',
   'tree.everyone': 'alle auf dem Server',
