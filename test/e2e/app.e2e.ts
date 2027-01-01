@@ -147,6 +147,16 @@ await app.context().route('https://api.github.com/**', async route => {
 const bob = await headless('bob');
 // SuperUser can create channels; needs MUMBLE_SUPERUSER_PASSWORD on the test server
 const admin = process.env.MUMBLE_SUPERUSER_PASSWORD ? await headless('SuperUser', process.env.MUMBLE_SUPERUSER_PASSWORD) : null;
+// Registered and gone before the app connects, so it did not see them leave; for the inactive people further down
+const idleTag = Date.now() % 100000;
+const idleNames = [1, 2, 3].map(n => `idle${n}x${idleTag}`);
+const idleIds: number[] = [];
+if (admin) {
+  const idle = await Promise.all(idleNames.map(n => headless(n)));
+  for (const c of idle) admin.register(c.session!);
+  await within((async () => { while (idle.some(c => c.self?.userId == null)) await new Promise(r => setTimeout(r, 50)); })(), 'idle people registered');
+  for (const c of idle) { idleIds.push(c.self!.userId!); c.disconnect(); }
+}
 // The text channel made further down; checked again after the app reconnects
 let notesId: number | null = null;
 try {
@@ -2797,7 +2807,7 @@ try {
       await page.getByRole('menuitem', { name: 'Roles and members...' }).click();
       await dlg.getByRole('heading', { name: 'fred' }).waitFor();
       await dlg.getByText(/^Online now, in /).waitFor();
-      assert.equal(await dlg.getByRole('checkbox').count(), 0, 'no role to switch');
+      assert.equal(await dlg.locator('.detail').getByRole('checkbox').count(), 0, 'no role to switch');
       if (shots) await page.screenshot({ path: path.join(shots, 'members-register-only.png') });
       await dlg.getByRole('button', { name: 'Rename...' }).click();
       const ask = page.getByRole('dialog', { name: 'Rename fred', exact: true });
@@ -2808,6 +2818,82 @@ try {
       await dlg.getByRole('button', { name: 'Remove', exact: true }).click();
       await people.getByRole('button', { name: /^frederic\b/ }).waitFor({ state: 'detached' });
       await within((async () => { while (fred.self?.userId != null) await page.waitForTimeout(50); })(), 'fred unregistered');
+
+      // Inactive people: the filter, a selection and its question, with Register only
+      const [idle1, idle2, idle3] = idleNames;
+      const online4 = `idle4x${idleTag}`, recent = `recent${idleTag}`;
+      const [here, left] = await Promise.all([headless(online4), headless(recent)]);
+      for (const c of [here, left]) admin.register(c.session!);
+      await within((async () => { while (here.self?.userId == null || left.self?.userId == null) await page.waitForTimeout(50); })(), 'two more registered');
+      // The server only knows times from this run, so the page reads them as 200 days older
+      await page.evaluate(() => {
+        const real = Date.parse;
+        (window as any).__realParse = real;
+        Date.parse = s => real(s) - (s.endsWith('T00:00:00Z') ? 0 : 200 * 86_400_000);
+      });
+      const row = (name: string) => people.getByRole('button', { name: new RegExp(`^${name}\\b`) });
+      const box = (name: string) => dlg.getByRole('checkbox', { name: `Select ${name}`, exact: true });
+      const registeredIds = () => within(new Promise<number[]>(res => {
+        const off = admin.on('userList', l => { off(); res(l.map(u => u.id)); });
+        admin.queryUserList();
+      }), 'registrations');
+      await close();
+      await (await menuItem()).click();
+      await row(recent).waitFor();
+      // The server does not note the leaving, the app saw it
+      left.disconnect();
+      await row(recent).getByText('online').waitFor({ state: 'detached' });
+      const filter = dlg.getByLabel('Last seen', { exact: true });
+      await filter.selectOption('180');
+      await row(recent).waitFor({ state: 'detached' });
+      for (const n of idleNames) await row(n).waitFor();
+      assert.equal(await row(online4).count(), 0, 'online counts as seen now');
+      await filter.selectOption('365');
+      await row(idle1).waitFor({ state: 'detached' });
+      await filter.selectOption('180');
+      // Together with the search; what it hides is not part of the selection
+      const search = dlg.getByLabel('Search members');
+      await search.fill(`x${idleTag}`);
+      await dlg.getByLabel('Select all shown (3)').check();
+      await dlg.getByText('3 selected', { exact: true }).waitFor();
+      await search.fill(idle1);
+      await dlg.getByText('1 selected', { exact: true }).waitFor();
+      await search.fill(`x${idleTag}`);
+      await box(idle3).uncheck();
+      const listedNames = dlg.getByRole('list', { name: 'Registrations to remove' }).locator('li');
+      const askAll = () => dlg.getByRole('button', { name: 'Remove registrations...' }).click();
+      await askAll();
+      await dlg.getByRole('heading', { name: 'Remove 2 registrations?' }).waitFor();
+      assert.deepEqual(await listedNames.allTextContents(), [idle1, idle2]);
+      if (shots) await page.screenshot({ path: path.join(shots, 'members-remove-several.png') });
+      await dlg.getByRole('button', { name: 'Keep', exact: true }).click();
+      const untouched = await registeredIds();
+      assert.ok(idleIds.every(id => untouched.includes(id)), 'nobody removed by cancelling');
+      // idle2 is renamed while the question is open, so the entry is not the one listed any more
+      await askAll();
+      admin.renameRegistration(idleIds[1], `${idle2}b`);
+      await dlg.getByRole('button', { name: 'Remove 2 registrations' }).click();
+      await dlg.getByText('1 registration removed.').waitFor();
+      await dlg.getByText(`Not removed, because they were seen again or changed meanwhile: ${idle2}`, { exact: true }).waitFor();
+      await row(idle1).waitFor({ state: 'detached' });
+      let still = await registeredIds();
+      assert.deepEqual(idleIds.filter(id => still.includes(id)), idleIds.slice(1), 'exactly the one');
+      // Without the filter people are chosen freely, also online
+      await filter.selectOption('0');
+      await search.fill('');
+      await box(recent).check();
+      await box(online4).check();
+      await askAll();
+      assert.deepEqual(await listedNames.allTextContents(), [online4, recent]);
+      await dlg.getByRole('button', { name: 'Remove 2 registrations' }).click();
+      await dlg.getByText('2 registrations removed.').waitFor();
+      still = await registeredIds();
+      assert.deepEqual(idleIds.filter(id => still.includes(id)), idleIds.slice(1));
+      assert.equal(here.self?.userId, null, 'also the one online');
+      admin.removeRegistrations(idleIds.slice(1));
+      await page.evaluate(() => { Date.parse = (window as any).__realParse; });
+      here.disconnect();
+      console.log('ok: inactive people found and removed together');
 
       // Losing Register too, then getting Write back
       await rights(0, 'no rights');
