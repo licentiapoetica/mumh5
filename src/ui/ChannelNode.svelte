@@ -5,6 +5,7 @@
   import RoleBadges from './RoleBadges.svelte';
   import ChannelNode from './ChannelNode.svelte';
   import LinkCard from './LinkCard.svelte';
+  import ListenerTip from './ListenerTip.svelte';
   import ChannelMedia from './ChannelMedia.svelte';
   import { session } from '../lib/session.svelte.ts';
   import { menu } from '../lib/menu.svelte.ts';
@@ -182,6 +183,12 @@
   });
   // A row that goes away (collapsed parent, channel removed, other server) takes its pin along
   $effect(() => () => { if (ui.pinnedChannel === channel.id) ui.pinnedChannel = null; });
+
+  // The listener whose tooltip shows, by session, and their row
+  let tipFor = $state<number | null>(null);
+  let tipEl = $state<HTMLElement>();
+  function showTip(el: HTMLElement, who: number) { tipEl = el; tipFor = who; }
+  function hideTip(who: number) { if (tipFor === who) tipFor = null; }
 
   // Under the body: inside the channel list, the chat next to it would paint over the preview
   function portal(node: HTMLElement) {
@@ -433,15 +440,19 @@
       <!-- They are in another channel, where they can be dragged and selected; here only the ear and a paler name -->
       {#each listeners as u, i (u.session)}
         {@const lastRow = i === listeners.length - 1 && !children.length}
+        {@const listening = t('tree.listening', { name: store.displayName(u) })}
         <li>
           <button class="row user listener" data-menu-row style:padding-left="{40 + depth * 14}px"
-            title={t('tree.listening', { name: store.displayName(u) })}
-            onclick={e => openProfile(u.session, e.currentTarget)}
-            oncontextmenu={e => menu.show(e, userMenu(u))}>
+            aria-label={listening}
+            onpointerenter={e => { if (e.pointerType !== 'touch') showTip(e.currentTarget, u.session); }} onpointerleave={() => hideTip(u.session)}
+            onfocus={e => { if (e.currentTarget.matches(':focus-visible')) showTip(e.currentTarget, u.session); }} onblur={() => hideTip(u.session)}
+            onclick={e => { hideTip(u.session); openProfile(u.session, e.currentTarget); }}
+            oncontextmenu={e => { hideTip(u.session); menu.show(e, userMenu(u)); }}>
             {#if lines}<span class="branch person" class:end={lastRow}></span>{/if}
             <span class="state ear"><Icon name="ear" size={16} /></span>
             <span class="label">{store.displayName(u)}</span>
           </button>
+          {#if tipFor === u.session && tipEl}<ListenerTip text={listening} anchor={tipEl} onclose={() => hideTip(u.session)} />{/if}
           {#if lines && !lastRow}<span class="trunk person"></span>{/if}
         </li>
       {/each}

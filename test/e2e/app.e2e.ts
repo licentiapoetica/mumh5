@@ -2376,10 +2376,21 @@ try {
     listen([heardOne, heardTwo]);
     for (const id of [heardOne, heardTwo]) {
       await listenerAt(id).waitFor();
-      assert.equal(await listenerAt(id).getAttribute('title'), 'bob listens to this channel without being in it');
       assert.equal(await nodeOf(id).locator('.user:not(.listener)').count(), 0, 'nobody is in the channel');
     }
+    // The tooltip explains the ear with the hints setting off (the default) as well
+    const earText = 'bob listens to this channel without being in it';
+    const earTip = page.getByRole('tooltip').filter({ hasText: earText });
+    assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('mumh5.settings') ?? '{}').hints ?? false), false, 'hints are off');
+    await listenerAt(heardOne).hover();
+    await earTip.waitFor();
+    assert.equal(await listenerAt(heardOne).getAttribute('title'), null, 'no native tooltip on top of it');
     if (shots) await page.screenshot({ path: path.join(shots, 'listeners.png') });
+    // The channel's own hint still follows the setting
+    const heardName = nodeOf(heardOne).locator(':scope > .channel .name');
+    await heardName.hover();
+    await earTip.waitFor({ state: 'detached' });
+    assert.equal(await heardName.getAttribute('title'), null, 'other hints stay off');
     // Also in the channel alice is in; the voice tiles (shown on narrower windows) stay the people inside
     const own = aliceChannel();
     listen([own]);
@@ -2398,8 +2409,12 @@ try {
     assert.equal(await nodeOf(heardOne).locator('.count').count(), 0, 'listeners are not counted');
     await nodeOf(heardOne).getByRole('button', { name: 'Expand' }).click();
     await listenerAt(heardOne).waitFor();
+    // The tooltip goes with the row when they stop while the pointer rests on it
+    await listenerAt(heardOne).hover();
+    await earTip.waitFor();
     listen([], [heardOne]);
     await listenerAt(heardOne).waitFor({ state: 'detached' });
+    await earTip.waitFor({ state: 'detached' });
     assert.equal(await listenerAt(heardTwo).count(), 1, 'the other one stays');
     // Someone who listens and leaves the server is gone from the list
     const ear = await headless('ear');
