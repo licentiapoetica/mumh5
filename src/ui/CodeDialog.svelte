@@ -5,7 +5,7 @@
   import { t } from '../lib/i18n.svelte.ts';
 
   // A code snippet for the chat at `target`: language, a highlighted editor, sent as <pre> (src/core/code.ts)
-  let { target, onclose }: { target: string; onclose: () => void } = $props();
+  let { target, onclose, onsent }: { target: string; onclose: () => void; onsent?: () => void } = $props();
 
   let code = $state('');
   // '' detects the language; the last choice is remembered
@@ -41,6 +41,7 @@
     if (blank || over || !session.sendHtml(codeBlockHtml(code, lang || detectLanguage(code), false), target)) return;
     try { localStorage.setItem('mumh5.codeLang', lang); } catch { /* storage unavailable */ }
     onclose();
+    onsent?.();
   }
 
   function onkeydown(e: KeyboardEvent) {

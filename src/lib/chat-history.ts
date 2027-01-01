@@ -1,12 +1,12 @@
 import type { User } from '../core/client.ts';
-import type { ChatEntry, Session, ViewKey } from './session.svelte.ts';
+import type { ChatEntry, SentTree, Session, ViewKey } from './session.svelte.ts';
 import { dataKeys, deleteBlob, getData, putData, updateData } from './blobstore.ts';
 import { currentChatMessage, historyHours } from '../core/chat-retention.ts';
 import { persistentChatAuthor } from '../core/chat-author.ts';
 import { store } from './settings.svelte.ts';
 import { copyReactions, readReactions, type Reaction } from '../core/reactions.ts';
 
-export interface SavedMessage { id: string; time: number; author: string; self: boolean; raw: string; reactions?: Reaction[]; authorIdentity?: string }
+export interface SavedMessage { id: string; time: number; author: string; self: boolean; raw: string; reactions?: Reaction[]; authorIdentity?: string; tree?: SentTree }
 interface Conversation { route: string; name: string; messages: SavedMessage[]; hidden?: boolean }
 interface State {
   client: Session['client']; key: string; epoch: string; loaded: boolean;
@@ -86,7 +86,8 @@ class ChatHistory {
             // Channel archives without metadata cannot safely be matched by display name.
             const authorIdentity = persistentChatAuthor(m.authorIdentity) ? m.authorIdentity
               : !m.self && persistentChatAuthor(c.route) ? c.route : undefined;
-            return { id: m.id, time: m.time, author: m.author, self: m.self, raw: m.raw, authorIdentity, ...(reactions.length ? { reactions } : {}) };
+            return { id: m.id, time: m.time, author: m.author, self: m.self, raw: m.raw, authorIdentity, ...(reactions.length ? { reactions } : {}),
+              ...(typeof m.tree?.name === 'string' ? { tree: { all: m.tree.all === true, name: m.tree.name } } : {}) };
           });
         st.data.set(c.route, { route: c.route, name: c.name, messages, hidden: c.hidden === true });
       }
@@ -128,7 +129,8 @@ class ChatHistory {
     const name = s.viewTitle(key);
     if (key.startsWith('dm:')) s.dmNames[key] = name;
     const message: SavedMessage | undefined = entry ? { id: entry.historyId ??= crypto.randomUUID(), time: entry.time, author: entry.author, self: entry.self, raw,
-      authorIdentity: persistentChatAuthor(entry.authorIdentity) ? entry.authorIdentity : undefined } : undefined;
+      authorIdentity: persistentChatAuthor(entry.authorIdentity) ? entry.authorIdentity : undefined,
+      ...(entry.tree ? { tree: { ...entry.tree } } : {}) } : undefined;
     this.change(st, () => {
       let c = st.data.get(route);
       if (!c) { c = { route, name, messages: [] }; st.data.set(route, c); }

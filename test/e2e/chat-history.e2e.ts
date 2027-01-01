@@ -106,6 +106,7 @@ try {
     session.sendText('saved channel message', 'ch:0');
     session.receive(session.client, { actor: 2, channels: [0], trees: [], sessions: [],
       html: 'saved channel reply<br>second line<br>third line<br>fourth line<br>fifth line', time: Date.now() });
+    session.receive(session.client, { actor: 2, channels: [], trees: [0], sessions: [], html: 'saved message to everyone', time: Date.now() });
     for (let i = 0; i < 205; i++) session.receive(session.client, { actor: 2, channels: [], trees: [], sessions: [1], html: `history batch ${i}`, time: Date.now() });
   });
   await flush();
@@ -128,6 +129,9 @@ try {
   await profile('saved channel reply', 'Bob', 22);
   await profile('saved channel reply', 'Bob', 22, '.face');
   await profile('saved channel reply', 'Bob', 22, '.face', true);
+  const toAll = page.locator('.msg', { hasText: 'saved message to everyone' });
+  await toAll.locator('.tree', { hasText: 'To everyone on the server' }).waitFor();
+  assert.equal(await toAll.locator('.react').count(), 0, 'a restored message to a tree takes no reactions either');
   console.log('ok: private and channel history survives reload; private chats follow identity, not session ID');
 
   // Reactions on saved messages: yours and someone else's, in a private chat and a channel

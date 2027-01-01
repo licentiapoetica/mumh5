@@ -175,6 +175,7 @@
           <time datetime={time.toISOString()} title={full}>{when}</time>
         </header>
       {/if}
+      {#if entry.tree}<div class="tree">{entry.tree.all ? t('message.toAll') : t('message.toTree', { name: entry.tree.name })}</div>{/if}
       {#if entry.html}<div class="html">{@html entry.html}</div>{/if}
       {#each entry.embeds as m (m.url)}
         {#if m.kind === 'file'}
@@ -254,6 +255,7 @@
   .face { display: flex; align-self: flex-start; }
   header strong.self { color: var(--accent-hover); }
   time, .time { font-size: 12px; color: var(--text-faint); font-variant-numeric: tabular-nums; }
+  .tree { font-size: 12px; color: var(--text-dim); overflow-wrap: anywhere; }
   .stamp { font-size: 11px; color: var(--text-dim); }
   .html { overflow-wrap: anywhere; user-select: text; }
   .html :global(p) { margin: 0; }

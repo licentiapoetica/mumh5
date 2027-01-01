@@ -20,7 +20,8 @@
   let sendButton = $state<HTMLButtonElement>();
 
   const dm = $derived(req.key.startsWith('dm:'));
-  const id = $derived(Number(req.key.slice(3)));
+  const id = $derived(Number(req.key.split(':')[1]));
+  const sigil = $derived(dm ? '@' : req.key.startsWith('ch:') ? '#' : '');
   const html = $derived(caption.trim() ? textToHtml(caption.trim()) : '');
   const limit = $derived(session.messageLimit(req.key));
   const over = $derived(limit > 0 && html.length > limit);
@@ -51,8 +52,12 @@
 
   function send() {
     if (over || !items.length) return;
-    const { key, onsent } = req;
-    session.sendFiles(items.map(i => i.file), key, caption).then(() => onsent?.());
+    const { key, onsent, onproblem } = req;
+    const files = items.map(i => i.file);
+    // Each file can fail for a reason of its own
+    const reasons: string[] = [];
+    const failed = (text: string) => { reasons.push(text); return onproblem?.(reasons.join('\n')) ?? false; };
+    session.sendFiles(files, key, caption, failed).then(sent => onsent?.({ key, sent, all: sent === files.length }));
     close();
   }
 
@@ -70,7 +75,7 @@
   }
 </script>
 
-<Modal title={t('sendFiles.title', { target: `${dm ? '@' : '#'}${session.viewTitle(req.key)}` })} onclose={close} width={520}>
+<Modal title={t('sendFiles.title', { target: `${sigil}${session.viewTitle(req.key)}` })} onclose={close} width={520}>
   <ul class:single={items.length === 1}>
     {#each items as i (i.id)}
       <li>

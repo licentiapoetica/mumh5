@@ -155,8 +155,10 @@ export function channelMenu(c: Channel): MenuItem[] {
     session.isText(c.id)
       ? { label: t('panel.openChat'), action: () => session.selectView(`ch:${c.id}`) }
       : { label: here ? t('menu.youAreHere') : c.canEnter ? t('panel.join') : t('menu.joinPassword'), action: () => session.joinChannel(c.id), disabled: here },
-    ...(session.isText(c.id) || here ? [] : [{
+    // Your own channel has its chat; from here it is for its subchannels too
+    ...(session.isText(c.id) || (here && !session.childrenOf(c.id).length) ? [] : [{
       label: t('menu.sendToChannel'), disabled: no(PERM.TextMessage),
+      title: no(PERM.TextMessage) ? t('menu.sendToChannelDenied') : undefined,
       action: () => (ui.channelMessage = { id: c.id, server: session.server?.id ?? '' })
     }]),
   ];

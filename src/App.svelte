@@ -449,7 +449,7 @@
 {#if share.dialog}<ShareDialog onclose={() => (share.dialog = null)} />{/if}
 {#if ui.pokes.length}<PokeDialog />{/if}
 {#if ui.shortcutHelp}<ShortcutHelp onclose={() => (ui.shortcutHelp = false)} />{/if}
-{#if ui.channelMessage}<ChannelMessageDialog />{/if}
+{#if ui.channelMessage}{#key ui.channelMessage}<ChannelMessageDialog {...ui.channelMessage} />{/key}{/if}
 {#if ui.sendFiles}{#key ui.sendFiles}<SendFilesDialog req={ui.sendFiles} />{/key}{/if}
 <Prompt />
 <ProfileCard />
