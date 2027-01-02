@@ -70,6 +70,8 @@ pub fn private(ip: IpAddr) -> bool {
 pub struct Options {
     pub bind: SocketAddr,
     pub relay: bool,
+    /// Serve mumpeer lanes only: no credential gets a normal relayed address.
+    pub lanes_only: bool,
     pub public_ip: Option<IpAddr>,
     pub min_port: u16,
     pub max_port: u16,
@@ -82,6 +84,7 @@ impl Default for Options {
         Self {
             bind: "0.0.0.0:3478".parse().unwrap(),
             relay: true,
+            lanes_only: false,
             public_ip: None,
             min_port: 49160,
             max_port: 49659,
@@ -213,6 +216,7 @@ type Allocated = Arc<StdMutex<std::collections::HashSet<SocketAddr>>>;
 struct Credentials {
     secret: String,
     relay: bool,
+    lanes_only: bool,
     lanes: Option<Arc<LaneRegistry>>,
     /// The user each client 5-tuple last authenticated as; allocation reads it to pick a lane.
     users: Users,
@@ -231,6 +235,10 @@ impl AuthHandler for Credentials {
         if !self.relay || expiry <= now || expiry > now + 12 * 3600 + 60 {
             tracing::debug!(client = %src, "relay: credentials refused, expired or relay off");
             return Err(turn::Error::Other("Expired TURN credentials".into()));
+        }
+        if self.lanes_only && !is_lane_user(user) {
+            tracing::debug!(client = %src, "relay: credentials refused, mumpeer lanes only");
+            return Err(turn::Error::Other("Mumpeer lanes only".into()));
         }
         // Without its registered lane a lane credential gets nothing at all.
         if is_lane_user(user) && !self.lanes.as_ref().is_some_and(|l| l.has(user)) {
@@ -527,6 +535,10 @@ impl Generator {
             let conn = virtual_conn(&bridge, cancel, lease, Some(claim));
             self.mark_allocated();
             return Ok((Arc::new(conn), bridge.local));
+        }
+        // Authentication already refuses these; no normal relay may come from a gap there.
+        if self.opts.lanes_only {
+            return Err(turn::Error::Other("Mumpeer lanes only".into()));
         }
         let lease = self.quota.reserve(self.client.ip(), &self.opts)?;
         if let Some(bridge) = &self.virtual_bridge {
@@ -913,6 +925,7 @@ impl TurnServer {
             auth: Arc::new(Credentials {
                 secret: secret.clone(),
                 relay: opts.relay,
+                lanes_only: opts.lanes_only,
                 lanes: lanes.clone(),
                 users: users.clone(),
             }),
@@ -1309,6 +1322,58 @@ mod integration_tests {
             assert!(late.allocate().await.is_err());
             late.close().await?;
             cancel.cancel();
+            server.close().await;
+            anyhow::Ok(())
+        })
+        .await??;
+        Ok(())
+    }
+    #[tokio::test]
+    async fn lanes_only_relay_serves_lanes_and_stun_but_no_normal_relay() -> Result<()> {
+        tokio::time::timeout(Duration::from_secs(20), async {
+            let mut server = TurnServer::start(
+                Options {
+                    bind: "127.0.0.1:0".parse()?,
+                    min_port: 0,
+                    max_port: 0,
+                    lanes_only: true,
+                    ..Default::default()
+                },
+                None,
+            )
+            .await?;
+            let issuer = server.lane_issuer().expect("relay serves lanes");
+            let (outgoing, mut out_rx) = mpsc::channel(64);
+            let (incoming, _) = broadcast::channel(64);
+            let local: SocketAddr = "192.0.2.1:40001".parse()?;
+            let remote: SocketAddr = "192.0.2.2:40001".parse()?;
+            let (user, password) = issuer.credentials()?;
+            let _handle = issuer.registry.register(
+                user.clone(),
+                VirtualBridge {
+                    local,
+                    remote,
+                    outgoing,
+                    incoming,
+                    cancel: CancellationToken::new(),
+                },
+            );
+            for tcp in [false, true] {
+                // Validly signed, but not for a lane
+                let normal = client(&server, tcp).await?;
+                if !tcp {
+                    assert!(normal.send_binding_request().await?.ip().is_loopback());
+                }
+                assert!(normal.allocate().await.is_err());
+                normal.close().await?;
+            }
+            let lane = client_as(&server, false, user, password).await?;
+            let relay = lane.allocate().await?;
+            assert_eq!(relay.local_addr()?, local);
+            relay.send_to(b"to-peer", remote).await?;
+            assert_eq!(out_rx.recv().await.as_deref(), Some(&b"to-peer"[..]));
+            relay.close().await?;
+            lane.close().await?;
             server.close().await;
             anyhow::Ok(())
         })

@@ -233,7 +233,7 @@ fn reqwest_url(s: &str) -> Option<String> {
 }
 async fn config(State(app): State<Shared>) -> Json<Value> {
     Json(
-        json!({"servers":app.config.servers,"default":app.config.default,"any":app.config.allow_any,"stun":app.turn.as_ref().map(|t|t.port),"turn":app.turn.is_some()&&app.config.turn.as_ref().is_some_and(|o|o.relay),"mumpeer":mumpeer_issuer(&app).is_some(),"addons":app.addons.as_ref().map(|a|a.describe()),"audioPackLimits":app.config.audio_limits}),
+        json!({"servers":app.config.servers,"default":app.config.default,"any":app.config.allow_any,"stun":app.turn.as_ref().map(|t|t.port),"turn":app.turn.is_some()&&app.config.open_relay(),"mumpeer":mumpeer_issuer(&app).is_some(),"addons":app.addons.as_ref().map(|a|a.describe()),"audioPackLimits":app.config.audio_limits}),
     )
 }
 /// The gateway keeps mumpeer links for browsers when its relay is on and relay ports are listed.
@@ -251,7 +251,8 @@ async fn relay(State(app): State<Shared>, Extension(client): Extension<SocketAdd
         )
             .into_response();
     };
-    if !app.config.turn.as_ref().is_some_and(|o| o.relay) {
+    // STUN alone; lane credentials come only with a mumpeer link
+    if !app.config.open_relay() {
         return Json(json!({"port":turn.port})).into_response();
     }
     match turn.credentials() {
