@@ -18,6 +18,12 @@ The desktop app and the browser build (through its proxy, see below) discover mu
 
 The Mumble server needs a registered [mumbot peer](https://github.com/Mumcord/mumbot/blob/v0.9.0/docs/peer.md) connected to [mumpeer](https://github.com/Mumcord/mumpeer/tree/v0.5.1). By default both participants must register on that Mumble server, and mumbot limits each certificate to four open pairs. An operator can adjust these policies. The app shows discovery and trust under **Server information → Mumpeer relay**. A new bot certificate or relay certificate requires approval after first use.
 
+### Which relay bot is trusted
+
+The first bot to announce a usable relay is trusted on first contact, without a question, for this server and your identity. Mumble does not say which bot belongs to the operator, and any registered user can announce a relay. So someone who announces before the operator's bot on your first connection becomes the trusted relay: they can see connection addresses and timing and can refuse to forward, but cannot read the streams or files, which stay encrypted between the participants. To check, compare the relay address under **Server information → Mumpeer relay** with the one the operator gives. **Forget relay** removes the trust; after that, nothing is trusted again in this connection until you press **Trust relay**.
+
+Once a bot is trusted (its certificate and the relay's fingerprint), it is used whenever it is present, and other bots that announce have no effect on it. When several announce and none of them is the trusted one, mumpeer is off ("Multiple relay bots announced") and the saved trust stays as it is. A single bot that is not the trusted one is used only after you press **Trust relay**.
+
 ## What it is
 
 Three parts, none of them touches the Mumble server:

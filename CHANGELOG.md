@@ -56,6 +56,7 @@ All notable changes to mumh5. Versions follow the `version` in `package.json`.
 - Connecting while muted, or voice coming back to a server, no longer plays the mute or undeafen sound; unmuting plays the unmute sound instead of undeafen.
 - Settings tabs no longer run off the edge, and the identity setup no longer ends in an empty bar.
 - Times of an hour or more read as hours in the player for audio and video in the chat and on YouTube cards (1:15:00 instead of 75:00).
+- Mumpeer stays usable when someone else on the server announces a relay too: the relay bot you already trust is used, whoever else announces. Before, a second one turned mumpeer off for everyone.
 
 ## 0.2.0 - 2026-10-17
 
