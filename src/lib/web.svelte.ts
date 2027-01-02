@@ -29,11 +29,11 @@ const base = (() => {
   return typeof location !== 'undefined' ? new URL('.', location.href).href : '';
 })();
 
-async function call<T>(route: string, body?: unknown): Promise<T> {
+async function call<T>(route: string, body?: unknown, signal?: AbortSignal): Promise<T> {
   let res: Response;
   try {
-    res = await fetch(`${base}api/${route}`, body === undefined ? undefined
-      : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    res = await fetch(`${base}api/${route}`, body === undefined ? { signal }
+      : { method: 'POST', signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   } catch {
     throw new Error(t('reason.noProxy'));
   }
@@ -134,8 +134,10 @@ export const webApi: PlatformApi = {
 
 export async function openWebTransport(host: string, port: number, identityId?: string): Promise<WebSocketTransport> {
   const identity = await identityFor(identityId);
-  // Whether the proxy keeps mumpeer links is part of its config; it is normally loaded by now
-  if (!proxyInfo.loaded) await proxyInfo.load();
+  // Asked on every connect: the proxy may have restarted with other settings since the page
+  // loaded (mumpeer on or off), and its old relay credentials ended with it
+  relays.clear();
+  await proxyInfo.load();
   const transport = new WebSocketTransport(`${base.replace(/^http/, 'ws')}api/connect`, { host, port }, identity);
   transport.relayAvailable = proxyInfo.mumpeer;
   return transport;
@@ -143,6 +145,8 @@ export async function openWebTransport(host: string, port: number, identityId?: 
 
 // Which servers the proxy connects to; the connect dialog offers these
 export interface ProxyServer { host: string; port: number; label: string }
+// Asking again must not hold up a reconnect; without an answer the last known config stands
+const REFRESH_MS = 3000;
 class ProxyInfo {
   servers = $state<ProxyServer[]>([]);
   // The server this site adds to the saved servers (MUMH5_DEFAULT_SERVER)
@@ -165,7 +169,7 @@ class ProxyInfo {
 
   private async fetchConfig(): Promise<void> {
     try {
-      const c = await call<{ servers: ProxyServer[]; default?: ProxyServer | null; any: boolean; stun?: number | null; turn?: boolean; mumpeer?: boolean; addons?: { url: string; list: unknown[] } | null; audioPackLimits?: unknown }>('config');
+      const c = await call<{ servers: ProxyServer[]; default?: ProxyServer | null; any: boolean; stun?: number | null; turn?: boolean; mumpeer?: boolean; addons?: { url: string; list: unknown[] } | null; audioPackLimits?: unknown }>('config', undefined, this.loaded ? AbortSignal.timeout(REFRESH_MS) : undefined);
       this.addons = c.addons ?? null;
       this.audioPackLimits = parseAudioPackLimits(c.audioPackLimits);
       this.servers = c.servers;
