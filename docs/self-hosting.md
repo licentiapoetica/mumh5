@@ -31,7 +31,7 @@ The container uses the host's network: the gateway listens on `127.0.0.1:8080` f
 
 ## Screen sharing and relay ports
 
-For screen sharing, open these in the firewall (and forward them on a router in front of the server): port 3478 for UDP and TCP, and UDP 49160-49659. They carry STUN and the relay, which the browser version uses without any setting. Relayed streams pass through your server and use its bandwidth, a few Mbit/s per viewer; anyone who knows the site's address can get credentials for it (the desktop app asks from outside the site), limited by connection quotas per address; there is no bandwidth cap yet.
+For screen sharing, open these in the firewall (and forward them on a router in front of the server): port 3478 for UDP and TCP, and UDP 49160-49659. They carry STUN and the relay, which the browser version uses without any setting. Relayed streams pass through your server and use its bandwidth, a few Mbit/s per viewer; anyone who knows the site's address can get credentials for it (the desktop app asks from outside the site), limited by connection quotas per address; there is no bandwidth cap yet. If your server has a mumpeer relay, `MUMH5_TURN=mumpeer` offers only that one: then port 3478 for UDP and TCP is enough.
 
 ## Configuration
 
@@ -47,7 +47,7 @@ Each variable can also be given as a flag: `MUMH5_TURN_PORTS` is `--turn-ports`.
 | `MUMH5_TRUST_PROXY` | off | Take client addresses from `X-Forwarded-For` (set this behind a reverse proxy) |
 | `MUMH5_SEND_PROXY` | off | Announce each visitor's address to the server with the PROXY protocol (see below). Breaks connections to a plain Mumble server |
 | `MUMH5_STUN_PORT`, `MUMH5_STUN_BIND` | `3478`, `::` (IPv4 and IPv6) | Port for screen sharing between browser users: STUN over UDP, and the relay over UDP and TCP. Browsers reach it directly, not through nginx. `0` turns both off |
-| `MUMH5_TURN` | on | The relay (TURN) for people who cannot connect directly: mobile networks, strict company networks, browsers that forbid direct UDP such as Vanadium. `0` leaves only STUN |
+| `MUMH5_TURN` | on | The relay (TURN) for people who cannot connect directly: mobile networks, strict company networks, browsers that forbid direct UDP such as Vanadium. `0` leaves only STUN. `mumpeer` keeps STUN and relays only the mumpeer links of browser users: nobody gets credentials for a general relay, and the UDP ports below stay unused (see [mumpeer-relay.md](mumpeer-relay.md)) |
 | `MUMH5_TURN_PORTS` | `49160-49659` | UDP ports the relayed streams use, one per relayed route |
 | `MUMH5_TURN_URLS` | none | Extra relay addresses handed to clients, comma-separated, for example `turns:turn.example.com:443?transport=tcp` when a TLS front forwards to port 3478. For networks that only let port 443 out |
 | `MUMH5_MUMPEER_PORTS` | `443` | TLS ports the proxy may dial for a mumpeer relay, comma-separated. Browsers name the port, so keep this to the relay's own port (see [mumpeer-relay.md](mumpeer-relay.md)) |

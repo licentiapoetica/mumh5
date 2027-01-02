@@ -62,9 +62,10 @@ pub struct Options {
     /// Address STUN and the relay listen on (:: is IPv4 and IPv6)
     #[arg(long, env = "MUMH5_STUN_BIND", default_value = "::")]
     pub stun_bind: IpAddr,
-    /// Relay streams for browsers that cannot connect directly (off: STUN only)
-    #[arg(long, env = "MUMH5_TURN", action = ArgAction::Set, num_args = 0..=1, default_value_t = true, default_missing_value = "true", value_parser = BoolishValueParser::new())]
-    pub turn: bool,
+    /// Relay streams for browsers that cannot connect directly (off: STUN only; mumpeer: STUN and
+    /// the streams of mumpeer links, no open relay)
+    #[arg(long, env = "MUMH5_TURN", action = ArgAction::Set, num_args = 0..=1, default_value = "on", default_missing_value = "on", value_parser = relay_mode)]
+    pub turn: RelayMode,
     /// Public address announced for relayed streams (behind a 1:1 NAT); found when unset
     #[arg(long, env = "MUMH5_TURN_IP")]
     pub turn_ip: Option<IpAddr>,
@@ -104,6 +105,22 @@ pub struct Options {
     /// Log relay and connection events; RUST_LOG overrides what is logged
     #[arg(long, env = "MUMH5_DEBUG", action = ArgAction::Set, num_args = 0..=1, default_value_t = false, default_missing_value = "true", value_parser = BoolishValueParser::new())]
     pub debug: bool,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RelayMode {
+    Off,
+    /// Only for the mumpeer links this gateway keeps
+    Mumpeer,
+    On,
+}
+fn relay_mode(s: &str) -> std::result::Result<RelayMode, String> {
+    // The words the other switches take, and mumpeer
+    match s.trim().to_ascii_lowercase().as_str() {
+        "1" | "true" | "t" | "yes" | "y" | "on" => Ok(RelayMode::On),
+        "0" | "false" | "f" | "no" | "n" | "off" => Ok(RelayMode::Off),
+        "mumpeer" => Ok(RelayMode::Mumpeer),
+        _ => Err("must be on, off or mumpeer".into()),
+    }
 }
 fn positive(s: &str) -> std::result::Result<usize, String> {
     match s.trim().parse::<usize>() {
@@ -204,9 +221,20 @@ impl Config {
             n.checked_mul(1048576)
                 .with_context(|| format!("{what} limit overflow"))
         };
+        // Entries that are no port are skipped, as before
+        let mumpeer_ports: Vec<u16> = o
+            .mumpeer_ports
+            .split(',')
+            .filter_map(|p| p.trim().parse::<u16>().ok())
+            .filter(|p| *p > 0)
+            .collect();
+        if o.turn == RelayMode::Mumpeer && (o.stun_port == 0 || mumpeer_ports.is_empty()) {
+            bail!("MUMH5_TURN=mumpeer needs a port in MUMH5_STUN_PORT and in MUMH5_MUMPEER_PORTS");
+        }
         let turn = (o.stun_port != 0).then(|| turn::Options {
             bind: SocketAddr::new(o.stun_bind, o.stun_port),
-            relay: o.turn,
+            relay: o.turn != RelayMode::Off,
+            lanes_only: o.turn == RelayMode::Mumpeer,
             public_ip: o.turn_ip,
             min_port: o.turn_ports.0,
             max_port: o.turn_ports.1,
@@ -235,16 +263,14 @@ impl Config {
                 "pack": mib(o.max_audio_pack_mb, "Audio pack")?,
                 "unpacked": mib(o.max_audio_unpacked_mb, "Audio unpacked")?,
             }),
-            // Entries that are no port are skipped, as before
-            mumpeer_ports: o
-                .mumpeer_ports
-                .split(',')
-                .filter_map(|p| p.trim().parse::<u16>().ok())
-                .filter(|p| *p > 0)
-                .collect(),
+            mumpeer_ports,
             threads: o.threads,
             debug: o.debug,
         })
+    }
+    /// The relay serves anyone with credentials, not only mumpeer links.
+    pub fn open_relay(&self) -> bool {
+        self.turn.as_ref().is_some_and(|t| t.relay && !t.lanes_only)
     }
     pub fn listed(&self, host: &str, port: u16) -> bool {
         self.servers
@@ -340,6 +366,14 @@ mod tests {
         let c = parse(&[&s[..], &["--turn", "off", "--trust-proxy", "yes"]].concat()).unwrap();
         assert!(!c.turn.unwrap().relay);
         assert!(c.trust_proxy);
+        let mumpeer = [&s[..], &["--turn", "mumpeer"]].concat();
+        let c = parse(&mumpeer).unwrap();
+        assert!(!c.open_relay());
+        assert!(c.turn.is_some_and(|t| t.relay && t.lanes_only));
+        assert!(parse(&[&mumpeer[..], &["--stun-port", "0"]].concat()).is_err());
+        assert!(parse(&[&mumpeer[..], &["--mumpeer-ports", "x"]].concat()).is_err());
+        assert!(parse(&[&s[..], &["--turn", "maybe"]].concat()).is_err());
+        assert!(parse(&[&s[..], &["--turn"]].concat()).unwrap().open_relay());
         assert!(parse(&[&s[..], &["--allow-any", "maybe"]].concat()).is_err());
         assert!(
             parse(&[&s[..], &["--stun-port", "0"]].concat())

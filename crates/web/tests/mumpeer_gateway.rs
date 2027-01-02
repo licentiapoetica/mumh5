@@ -113,6 +113,15 @@ async fn call(ws: &mut Ws, n: u64, mut msg: Value) -> Result<Value> {
 
 #[tokio::test]
 async fn gateway_keeps_mumpeer_links_for_browsers() -> Result<()> {
+    mumpeer_link("on").await
+}
+
+#[tokio::test]
+async fn gateway_keeps_mumpeer_links_without_an_open_relay() -> Result<()> {
+    mumpeer_link("mumpeer").await
+}
+
+async fn mumpeer_link(turn: &str) -> Result<()> {
     let (Ok(host), Ok(port)) = (
         std::env::var("MUMH5_TEST_HOST"),
         std::env::var("MUMH5_TEST_PORT"),
@@ -130,6 +139,7 @@ async fn gateway_keeps_mumpeer_links_for_browsers() -> Result<()> {
         .env("MUMH5_SERVERS", format!("{host}:{port}"))
         .env("MUMH5_STUN_PORT", stun.to_string())
         .env("MUMH5_STUN_BIND", "127.0.0.1")
+        .env("MUMH5_TURN", turn)
         .env("MUMH5_TURN_PORTS", "0-0")
         .env("MUMH5_MUMPEER_PORTS", relay_port.to_string())
         .env("MUMH5_STATIC", &assets)
@@ -150,6 +160,13 @@ async fn gateway_keeps_mumpeer_links_for_browsers() -> Result<()> {
         .json()
         .await?;
     assert_eq!(config["mumpeer"], true, "{config}");
+    assert_eq!(config["turn"], turn == "on", "{config}");
+    let relay: Value = reqwest::get(format!("http://{base}/api/relay"))
+        .await?
+        .json()
+        .await?;
+    assert_eq!(relay["port"], stun);
+    assert_eq!(relay["credential"].is_string(), turn == "on", "{relay}");
 
     let (mut ws, _) = tokio_tungstenite::connect_async(format!("ws://{base}/api/connect")).await?;
     let identity = mumh5_core::identity::generate("gateway-mumpeer-test", "")?;
